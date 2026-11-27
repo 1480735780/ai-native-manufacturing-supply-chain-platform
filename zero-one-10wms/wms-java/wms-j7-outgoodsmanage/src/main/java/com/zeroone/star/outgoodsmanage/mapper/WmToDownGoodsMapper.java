@@ -40,6 +40,24 @@ public interface WmToDownGoodsMapper extends BaseMapper<WmToDownGoods> {
      * @return 影响的总行数
      */
     int updateBatchByGoodsAndOrder(@Param("list") List<AdPickModifyBaseDTO> list);
+
+    /**
+     * S1 Day 0 流水埋点（DOWN_PICK 工序）：按 {@code (goods_name, im_cus_code)} 定位并加行锁读取下架明细。
+     *
+     * <p>为什么必须加锁读 before：{@code updateByGoodsAndOrder} / {@code updateBatchByGoodsAndOrder}
+     * 无条件写 {@code update_date = NOW()}，单看影响行数无法区分「真的发生了作业状态跃迁」
+     * 和「重复提交了同样的值」。只有把 before 读出来和提交值比对，才能保证
+     * {@code wm_ops_state_event} 里只有真实跃迁，不产出假样本。</p>
+     *
+     * <p>锁序：本语句按 {@code id ASC FOR UPDATE} 取行锁，与
+     * {@code TaskConfirMapper.selectByIdsForUpdate}、{@code LoadCheckMapper.selectNoticeForUpdate}、
+     * {@code ManyReceiptsMapper.selectByIdsForUpdate} 保持同一「业务主表按主键升序」口径，
+     * 不与 S1 全局锁序（幂等记录 → 授权消费 → 库存账本 → 业务主表 → 纯追加表）冲突。</p>
+     *
+     * @param list 定位键列表（{@code goodsName} + {@code imCusCode} 两列）
+     * @return 命中的下架明细行（未命中返回空列表，不返回 null）
+     */
+    List<WmToDownGoods> selectByGoodsAndOrderForUpdate(@Param("list") List<AdPickModifyBaseDTO> list);
     /**
      * 获取excel数据拣货单
      * @param

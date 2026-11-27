@@ -1,6 +1,8 @@
 package com.zeroone.star.outgoodsmanage.s1.controller;
 
 import com.zeroone.star.outgoodsmanage.s1.dto.S1OpsStartRequest;
+import com.zeroone.star.outgoodsmanage.s1.security.S1ServiceTokenGuard;
+import com.zeroone.star.outgoodsmanage.s1.security.S1ServiceTokenScope;
 import com.zeroone.star.outgoodsmanage.s1.service.S1OutboundOpsService;
 import com.zeroone.star.outgoodsmanage.s1.vo.S1OpsSnapshotVO;
 import com.zeroone.star.outgoodsmanage.s1.vo.S1OpsStartVO;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.annotation.Resource;
@@ -33,10 +36,9 @@ import javax.annotation.Resource;
  *     前向兼容写在代码里，避免 M1a 时再回头改鉴权逻辑。</li>
  *     <li><b>{@code GET /outbound/s1/ops-snapshot}</b> 是<b>只读</b>端点，调用方是 Python 巡检服务，
  *     走的是网关三槽服务令牌（{@code insp_read} / {@code agent_service}）。
- *     沿用仓库既有惯例——{@code /dashboard/query-pend-snapshot} 同样不在应用层加注解，
- *     权限完全由网关 {@code service-token-paths} 与 oauth2 资源角色负责。
- *     这是 M0 的<b>已知缺口</b>：应用层缺少服务令牌强类型校验，
- *     需在 M1a 随 {@code S1ExecGrantVerifier} 一起补齐。</li>
+ *     网关 {@code service-token-paths} 精确白名单是第一道；应用层由
+ *     {@link S1ServiceTokenGuard} 做第二道强校验（服务令牌类型 + {@code warehouse_scope}
+ *     仓库范围，或人类账号的 {@code insp_read} 角色）。</li>
  * </ul>
  *
  * <p>
@@ -58,6 +60,9 @@ public class S1OutboundOpsController {
 
     @Resource
     private S1OutboundOpsService s1OutboundOpsService;
+
+    @Resource
+    private S1ServiceTokenGuard s1ServiceTokenGuard;
 
     /**
      * 上报一次「作业开始」。
@@ -87,12 +92,23 @@ public class S1OutboundOpsController {
      * 下游若发现该时刻明显滞后于自己的时钟，应视为数据陈旧而不是「队列为空」。
      * </p>
      *
+     * <p>
+     * 应用层强校验由 {@link S1ServiceTokenGuard} 承担：验签后要求调用方是服务令牌
+     * （{@code token_use=agent_service}，且 {@code warehouse_scope} 覆盖本次请求的仓）
+     * 或持有 {@code insp_read} 角色的人类账号，否则 401/403。
+     * 网关的 {@code service-token-paths} 精确白名单只是第一道，不能替代这里——
+     * 否则任何一枚服务令牌都能读任意仓的水位，仓库范围声明形同摆设。
+     * </p>
+     *
+     * @param warehouseCode 目标仓库，可省略（省略时取部署仓 {@code s1.event.warehouse}）
      * @return 快照
      */
     @GetMapping("/ops-snapshot")
     @ApiOperation("S1 作业水位快照（只读，供巡检服务拉取）")
     @ResourcePermission(roles = {"insp_read"})
-    public JsonVO<S1OpsSnapshotVO> opsSnapshot() {
-        return JsonVO.success(s1OutboundOpsService.snapshot());
+    public JsonVO<S1OpsSnapshotVO> opsSnapshot(
+            @RequestParam(value = "warehouseCode", required = false) String warehouseCode) {
+        S1ServiceTokenScope scope = s1ServiceTokenGuard.verify(warehouseCode);
+        return JsonVO.success(s1OutboundOpsService.snapshot(scope.getResolvedWarehouse()));
     }
 }

@@ -41,6 +41,15 @@
   - `JsonVO.fail(T)` 把入参塞进 **data** 字段，错误响应必须用 `JsonVO.create(null, code, message)`。
   - ADR-022 门禁（`.dsh-scratch/check-resource-permissions.mjs`）只认 `@ResourcePermission` 与 Spring Security 显式注解；自定义注解（如 `@S1HardAuthorize`）不计入声明，新增端点必须另加 `@ResourcePermission`。
   - 编码约定：仓库 `core.autocrlf=true` 且无 `.gitattributes`，工作区写 LF 入库归一化为 LF，不产生整文件 EOL diff；`TaskConfirmServiceImpl` 等既有文件为 UTF-8 无 BOM + CRLF。PowerShell `Get-Content` 读中文 JSON/MD 会乱码，必须用 UTF-8 读取工具。
+- S1 M0 真实环境收口新增的工程事实（2026-11-28，dev MySQL + 真实 HTTP 已验证）：
+  - `wm_ops_state_event` 实际是 **27 列**（设计文档正文按 27 个字段描述，早前口头说 29 列是口误），唯一索引 3 个、二级索引 4 个。
+  - `wm_to_down_goods` 在 **Java 与 C++ 侧都没有 INSERT**（行由更上游波次/下架任务生成）；真实作业结果落点是 j7 `WmToDownGoodsServiceImpl.modifyAdPick`（`updateByGoodsAndOrder`，会写 `down_sta`）与 `modifyAdPickList`（`updateBatchByGoodsAndOrder`，**不写 `down_sta`**）。`AdPickModifyBaseDTO` 无 `downSta` 字段，只有子类 `AdPickModifyDTO` 有，写批量路径时若假装基类能带状态会产出假跃迁事件。
+  - `wm-java/pom.xml` 声明了 `<skipTests>true</skipTests>`：跑测试必须显式 `-DskipTests=false`，否则 surefire 静默跳过、不生成报告；`-pl <module>` 必须带 `-am`，否则父 pom 的 `${revision}` 无法解析。
+  - `mvn spring-boot:run` 在带 `-am` 时会对根聚合工程执行而报 `Unable to find a suitable main class`；起 dev 服务应 `mvn package` 出 fat jar 后 `java -jar … --spring.profiles.active=dev --spring.main.allow-bean-definition-overriding=true`（`taskexport` 匿名 recoverer 重复注册 Bean 属既有问题，需覆盖开关）。
+  - `UserHolder` 优先读请求头 `user`（网关透传的 JSON），因此真实 HTTP 鉴权探针可直接构造人类身份（`{"id":…,"user_name":…,"authorities":["cg"]}`），不必自签 JWT。
+  - 仓库**只有 `public.pem`、没有 `private.pem`**（`git log --all -- '*/private.pem'` 无历史），无法自签可被 `JwtComponent.defaultRsaVerify` 验过的令牌；`wms-oauth2/src/main/resources/jwt.jks` 与 `public.pem` 不配对，故服务令牌的成功路径无法本地验证，只能靠单测覆盖 guard 分支。
+  - dev Nacos `system.yaml` 的 `zo.cloud.starter.gateway.open-authorization: false` 只短路 **starter 自带**的角色校验；本仓自制 `GatewayAccessFilter`（`WebFilter`）仍执行 401 / 服务令牌 403 / 已登记路径角色校验，与 ADR-021 一致。
+  - 刷新 oauth2 资源角色缓存没有 HTTP 端点：`ResourcesServiceImpl` 只有 `@PostConstruct init()` → `loadData(false)`，只能重启 wms-oauth2 或直写 Redis hash `AUTH:RESOURCE_ROLES`（field=functionurl，value=rolecode 列表）。
 
 ## 环境限制
 
@@ -79,7 +88,9 @@
   - `operator_id` 一律取当前登录账号（动作执行者）；`proxy_by` 只在显式代报（`ops-start` 传 `operatorId` 且与当前账号不同）时落值。**严禁**拿 `wm_om_qm_i.assign_to` 比较：它存人名，与登录账号比较几乎必然不等，会把每次普通派工都误判成代报。
   - 流水写入器的 `append` 返回 `Outcome{WRITTEN,DISABLED,DUPLICATE,DEGRADED}` 而非 boolean：必须区分「回滚预案生效」「幂等重复」「真实降级丢弃」。回滚 `SAVEPOINT` 本身失败（连接已断）时抛 `S1EventWriteException` 要求主事务整体回滚，**fail-open 绝不伪造已断连事务成功**。
   - 埋点口径：只为「真实状态跃迁」写事件；j7 批量更新前先 `id ASC FOR UPDATE` 取真实待变更行并保持 1/-1 返回语义；回单的「完成」字面量全库无定义，故只断言状态发生跃迁，目标状态原文经 `bizSeq` 落入 `biz_key_raw`（否则同一单据先置作废再置回单完成会被唯一键误判重复而丢弃）。
-  - `GET /outbound/s1/ops-snapshot` 在单一 `REPEATABLE READ` 只读事务内取共用 `observedAt`、全有或全无，沿用 `/dashboard/query-pend-snapshot` 惯例由网关把关；`service-token-paths` 只写精确路径，不写通配符（否则放开同前缀写端点）。
+  - `GET /outbound/s1/ops-snapshot` 在单一 `REPEATABLE READ` 只读事务内取共用 `observedAt`、全有或全无；`service-token-paths` 只写精确路径，不写通配符（否则放开同前缀写端点）。（**2026-11-28 修订**：应用层已补 `S1ServiceTokenGuard` 做第二道强校验，不再只靠网关——服务令牌必须带 `warehouse_scope` 且覆盖请求仓库，人类须持配置角色（默认 `insp_read`）且仅限本仓，`token_use=agent_auto_exec` 不被视为服务令牌以防伪造绕过范围校验。）
+  - `DOWN_PICK` 埋点落 `WmToDownGoodsServiceImpl.modifyAdPick`/`modifyAdPickList`（`wm_to_down_goods` 的真实作业结果写点），`batchUpdateDownGoods`（需求量维护）/`downGoods`（硬删）/`removeDownGoods` 不埋点；批量路径不写 `down_sta`，判跃迁只能靠 `goods_quaok`/`base_goodscount`。
+  - 「刷新 oauth2 资源缓存」= 重启 wms-oauth2（`@PostConstruct` → `loadData(false)` 增量覆盖）或直写 Redis hash `AUTH:RESOURCE_ROLES`；没有 HTTP 刷新端点。
 
 ## 不要写入本文件
 

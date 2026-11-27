@@ -242,7 +242,7 @@ class S1OutboundOpsServiceTest {
         when(queryMapper.countEventsSince(eq("W01"), any(LocalDateTime.class))).thenReturn(7L);
         when(queryMapper.selectLastEventAt("W01")).thenReturn(LocalDateTime.of(2026, 11, 27, 10, 0));
 
-        S1OpsSnapshotVO snapshot = service.snapshot();
+        S1OpsSnapshotVO snapshot = service.snapshot(null);
 
         assertEquals("W01", snapshot.getWarehouseCode());
         assertNotNull(snapshot.getObservedAt());
@@ -263,9 +263,28 @@ class S1OutboundOpsServiceTest {
                 .thenThrow(new InvalidDataAccessResourceUsageException("Table doesn't exist"));
 
         S1UnavailableException error = assertThrows(S1UnavailableException.class,
-                () -> service.snapshot());
+                () -> service.snapshot(null));
         assertTrue(error.getMessage().contains("migrate_s1_day0_ops_state_event.sql"),
                 "错误提示必须指向确实的迁移脚本：" + error.getMessage());
+    }
+
+    @Test
+    @DisplayName("显式指定仓库时流水计数按该仓过滤，业务表队列不受影响（单仓部署口径）")
+    void snapshotHonorsExplicitWarehouse() {
+        when(queryMapper.countPendingDownPick()).thenReturn(1L);
+        when(queryMapper.sumPendingDownPickQty()).thenReturn(new BigDecimal("1.000"));
+        when(queryMapper.countInTransit()).thenReturn(0L);
+        when(queryMapper.sumInTransitQty()).thenReturn(BigDecimal.ZERO);
+        when(queryMapper.countPendingLoadRecheck()).thenReturn(0L);
+        when(queryMapper.countEventsSince(eq("W02"), any(LocalDateTime.class))).thenReturn(4L);
+        when(queryMapper.selectLastEventAt("W02")).thenReturn(LocalDateTime.of(2026, 11, 27, 9, 30));
+
+        S1OpsSnapshotVO snapshot = service.snapshot("W02");
+
+        assertEquals("W02", snapshot.getWarehouseCode());
+        assertEquals(4L, snapshot.getRecentEventCount().longValue());
+        verify(queryMapper).selectLastEventAt("W02");
+        verify(queryMapper, never()).selectLastEventAt("W01");
     }
 
     private S1OpsStartRequest validRequest() {

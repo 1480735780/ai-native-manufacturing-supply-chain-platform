@@ -31,6 +31,11 @@ import com.zeroone.star.project.dto.j7.downgoods.DownGoodsDTO;
 import com.zeroone.star.project.dto.j7.zccheck.CheckListDTO;
 import com.zeroone.star.project.query.j7.adpick.AdPickQuery;
 import com.zeroone.star.project.query.j7.zccheck.ZcCheckQuery;
+import com.zeroone.star.project.s1.event.S1ActorResolver;
+import com.zeroone.star.project.s1.event.S1EventProperties;
+import com.zeroone.star.project.s1.event.S1EventType;
+import com.zeroone.star.project.s1.event.S1OpStateEvent;
+import com.zeroone.star.project.s1.event.S1OpsStateEventWriter;
 import com.zeroone.star.project.vo.JsonVO;
 import com.zeroone.star.project.vo.j7.adPick.AdPickDeatilVO;
 import com.zeroone.star.project.vo.j7.adPick.AdPickVO;
@@ -49,6 +54,10 @@ import javax.annotation.Resource;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -73,6 +82,15 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
 
     @Resource
     EasyExcelComponent easyExcelComponent;
+
+    @Resource
+    private S1OpsStateEventWriter s1EventWriter;
+
+    @Resource
+    private S1ActorResolver s1ActorResolver;
+
+    @Resource
+    private S1EventProperties s1EventProperties;
 
     @Override
     public JsonVO<AdPickDeatilVO> setectOneDeatil(String id) {
@@ -149,18 +167,27 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
     }
 
     // 批量修改下架商品信息
+    //
+    // 刻意不写 S1 流水：这里改的是 goods_qua（应下架数量，即需求量）与 base_goodscount，
+    // 属于单据数量维护，不是「下架作业发生了状态跃迁」。把它记成 DOWN_PICK 事件会产出
+    // 一批没有真实作业发生的假样本，直接毒化 M1a 的工时配对。
     @Override
     public int batchUpdateDownGoods(List<DownGoodsDTO> downGoodsDTOList) {
         return wmToDownGoodsMapper.batchUpdateDownGoods(downGoodsDTOList);
     }
 
-    // 下架商品
+    // 下架商品（硬删 wm_to_down_goods）
+    //
+    // 刻意不写 S1 流水：这是删除动作，删除行无法再作为后续配对样本；且当前没有权威的
+    // 「撤销原因」可供落 REVERTED 语义。等 M1a 把撤销链路（谁撤的、撤的原因）补全后再埋。
     @Override
     public int downGoods(List<String> ids) {
         return wmToDownGoodsMapper.downGoods(ids);
     }
 
-    // 删除下架任务
+    // 删除下架任务（硬删 wm_om_qm_i）
+    //
+    // 同上，硬删路径不埋点。
     @Override
     public int removeDownGoods(String id) {
         return wmToDownGoodsMapper.deleteDownGoods(id);
@@ -358,20 +385,161 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
     }
 
 
+    /**
+     * 修改单条拣货单：这是下架（拣货）作业的真实写入点。
+     *
+     * <p>写入的 {@code goods_quaok}（实际完成数量）与 {@code down_sta}（下架状态）就是作业结果本身，
+     * 因此在这里落 {@code DOWN_PICK} 流水。但更新语句按 {@code (goods_name, im_cus_code)} 定位，
+     * 一次可能命中多行、且无条件写 {@code update_date = NOW()}，所以必须先用
+     * {@link WmToDownGoodsMapper#selectByGoodsAndOrderForUpdate} 加行锁读出 before，
+     * 只对「提交值确实和 before 不同」的行写事件。</p>
+     */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public boolean modifyAdPick(AdPickModifyDTO adPickModifyDTO) {
+        if (adPickModifyDTO == null) {
+            return false;
+        }
+        List<AdPickModifyBaseDTO> targets = Collections.<AdPickModifyBaseDTO>singletonList(adPickModifyDTO);
+        List<WmToDownGoods> beforeRows = wmToDownGoodsMapper.selectByGoodsAndOrderForUpdate(targets);
         int affectedRows = wmToDownGoodsMapper.updateByGoodsAndOrder(adPickModifyDTO);
+        appendDownPickEvents(beforeRows, targets);
         return affectedRows > 0;
     }
+
+    /**
+     * 批量修改拣货单：同为下架作业的真实写入点，埋点口径见 {@link #modifyAdPick(AdPickModifyDTO)}。
+     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean modifyAdPickList(List<AdPickModifyBaseDTO> dtos) {
         if (CollectionUtils.isEmpty(dtos)) {
             return false;
         }
+        // 先加锁读 before，再批量更新，最后只为真实跃迁落流水
+        List<WmToDownGoods> beforeRows = wmToDownGoodsMapper.selectByGoodsAndOrderForUpdate(dtos);
         // 执行批量更新
         int totalRows = wmToDownGoodsMapper.updateBatchByGoodsAndOrder(dtos);
+        appendDownPickEvents(beforeRows, dtos);
         return totalRows >= dtos.size();
+    }
+
+    /**
+     * 为真实发生跃迁的下架明细写 {@code DOWN_PICK} 流水。
+     *
+     * <p>「跃迁」的判定口径：{@code goods_quaok}、{@code down_sta}、{@code base_goodscount}
+     * 三者中至少一项，提交后的解析值（未提交则沿用 before）与 before 不同。
+     * 三者全等则说明是重复提交，不写事件——这是避免假样本的关键一步。</p>
+     *
+     * <p>为什么把结果指纹拼进 {@code bizSeq}：{@code down_sta} 是无枚举约束的
+     * {@code varchar(32)}，值完全由调用方传入，代码库里也没有任何地方为「下架完成」定义字面量。
+     * 因此这里只断言「发生了作业结果跃迁」，不断言「已下架完成」；把跃迁后的真实取值
+     * 落到 {@code biz_key_raw} 尾段留档，既能让后续口径核验有据可查，也能避免
+     * 「同一行先置 A 再置 B」时第二次被唯一键误判成重复上报而丢弃。</p>
+     *
+     * @param beforeRows 加锁读出的下架明细（更新前）
+     * @param dtos       本次提交的定位键与目标值
+     * @return 实际写入的事件条数（重复提交、开关关闭、降级丢弃均不计入）
+     */
+    private int appendDownPickEvents(List<WmToDownGoods> beforeRows, List<AdPickModifyBaseDTO> dtos) {
+        if (beforeRows == null || beforeRows.isEmpty() || dtos == null || dtos.isEmpty()) {
+            return 0;
+        }
+        Map<String, AdPickModifyBaseDTO> targetByPair = new HashMap<>();
+        for (AdPickModifyBaseDTO dto : dtos) {
+            if (dto == null || StrUtil.isBlank(dto.getGoodsName()) || StrUtil.isBlank(dto.getImCusCode())) {
+                continue;
+            }
+            targetByPair.put(pairKey(dto.getGoodsName(), dto.getImCusCode()), dto);
+        }
+        if (targetByPair.isEmpty()) {
+            return 0;
+        }
+
+        String warehouseCode = resolveWarehouse();
+        int written = 0;
+        for (WmToDownGoods row : beforeRows) {
+            if (row == null || StrUtil.isBlank(row.getId())) {
+                continue;
+            }
+            AdPickModifyBaseDTO dto = targetByPair.get(pairKey(row.getGoodsName(), row.getImCusCode()));
+            if (dto == null) {
+                continue;
+            }
+            String afterGoodsQuaok = StrUtil.isBlank(dto.getGoodsQuaok()) ? row.getGoodsQuaok() : dto.getGoodsQuaok();
+            String requestedDownSta = requestedDownSta(dto);
+            String afterDownSta = StrUtil.isBlank(requestedDownSta) ? row.getDownSta() : requestedDownSta;
+            String afterBaseGoodscount = StrUtil.isBlank(dto.getBaseGoodscount())
+                    ? row.getBaseGoodscount() : dto.getBaseGoodscount();
+            if (StrUtil.equals(afterGoodsQuaok, row.getGoodsQuaok())
+                    && StrUtil.equals(afterDownSta, row.getDownSta())
+                    && StrUtil.equals(afterBaseGoodscount, row.getBaseGoodscount())) {
+                // 重复提交同样的值，没有真实跃迁
+                continue;
+            }
+
+            int attemptSeq = s1EventWriter.nextAttemptSeq(
+                    warehouseCode, S1EventType.EntityType.WM_TO_DOWN, row.getId(), S1EventType.Stage.DOWN_PICK);
+            S1OpStateEvent event = S1OpStateEvent.builder()
+                    .warehouseCode(warehouseCode)
+                    .stage(S1EventType.Stage.DOWN_PICK)
+                    .action(S1EventType.Action.COMPLETED)
+                    .entityType(S1EventType.EntityType.WM_TO_DOWN)
+                    .entityId(row.getId())
+                    .orderId(row.getOrderId())
+                    .cusCode(row.getCusCode())
+                    .operatorId(s1ActorResolver.currentUserKey())
+                    .attemptSeq(attemptSeq)
+                    .bizSeq("ds=" + StrUtil.nullToEmpty(afterDownSta) + "|qk=" + StrUtil.nullToEmpty(afterGoodsQuaok))
+                    .totalQty(parseDecimal(afterBaseGoodscount))
+                    .occurredAt(LocalDateTime.now())
+                    .build();
+            if (s1EventWriter.append(event) == S1OpsStateEventWriter.Outcome.WRITTEN) {
+                written++;
+            }
+        }
+        return written;
+    }
+
+    /**
+     * 取出本次提交的目标 {@code down_sta}。
+     *
+     * <p>为什么只认子类：{@code down_sta} 只声明在 {@link AdPickModifyDTO} 上，
+     * 基类 {@link AdPickModifyBaseDTO} 没有该字段；而批量更新语句
+     * {@code updateBatchByGoodsAndOrder} 也<b>根本不会写 down_sta</b>。
+     * 若在这里假装基类也能带状态，就会在批量路径上产出一条「状态跃迁」的假事件。
+     * 因此批量路径的 down_sta 恒视为未提交。</p>
+     */
+    private String requestedDownSta(AdPickModifyBaseDTO dto) {
+        if (dto instanceof AdPickModifyDTO) {
+            return ((AdPickModifyDTO) dto).getDownSta();
+        }
+        return null;
+    }
+
+    /**
+     * 定位键拼接。用 {@code \u0000} 做分隔符，避免商品名里出现普通分隔符（如 {@code -}、{@code |}）
+     * 造成两对不同键拼成同一个字符串。
+     */
+    private String pairKey(String goodsName, String imCusCode) {
+        return StrUtil.nullToEmpty(goodsName) + '\u0000' + StrUtil.nullToEmpty(imCusCode);
+    }
+
+    private String resolveWarehouse() {
+        String configured = s1EventProperties.getWarehouse();
+        return StrUtil.isBlank(configured) ? "W01" : configured;
+    }
+
+    private BigDecimal parseDecimal(String raw) {
+        String text = StrUtil.trimToNull(raw);
+        if (text == null) {
+            return null;
+        }
+        try {
+            return new BigDecimal(text);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
     @Override
     public List<AdPickExportDTO> queryExportData(List<AdPickQuery> queries) {

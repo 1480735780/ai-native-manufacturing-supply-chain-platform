@@ -189,12 +189,21 @@ public class S1OutboundOpsService {
      * 也不能让它拿一份缺了队列的快照去算产能。
      * </p>
      *
+     * <p>
+     * 仓库口径：{@code wm_om_qm_i} / {@code wm_to_down_goods} / {@code wm_om_notice_h} 三张业务表
+     * 都没有仓库列（本库是单仓部署，仓标识只存在于 {@code wm_ops_state_event.warehouse_code}），
+     * 因此 {@code warehouseCode} 只用于流水计数与回显，<b>不是</b>业务表的行级过滤条件。
+     * 调用方的仓库范围强校验发生在 {@code S1ServiceTokenGuard}，不在这里。
+     * </p>
+     *
+     * @param warehouseCode 本次生效的仓库代码；为空时回落到 {@code s1.event.warehouse}
      * @return 快照
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
             propagation = Propagation.REQUIRED)
-    public S1OpsSnapshotVO snapshot() {
-        String warehouseCode = defaultWarehouse();
+    public S1OpsSnapshotVO snapshot(String warehouseCode) {
+        String effectiveWarehouse = trimToNull(warehouseCode) == null
+                ? defaultWarehouse() : warehouseCode.trim();
         LocalDateTime observedAt = LocalDateTime.now();
         try {
             Long pendingDownPickCount = s1OpsQueryMapper.countPendingDownPick();
@@ -202,13 +211,13 @@ public class S1OutboundOpsService {
             Long inTransitCount = s1OpsQueryMapper.countInTransit();
             BigDecimal inTransitQty = s1OpsQueryMapper.sumInTransitQty();
             Long pendingLoadRecheckCount = s1OpsQueryMapper.countPendingLoadRecheck();
-            Long recentEventCount = s1OpsQueryMapper.countEventsSince(warehouseCode, observedAt.minusMinutes(30));
+            Long recentEventCount = s1OpsQueryMapper.countEventsSince(effectiveWarehouse, observedAt.minusMinutes(30));
             Long todayEventCount = s1OpsQueryMapper.countEventsSince(
-                    warehouseCode, LocalDate.now().atStartOfDay());
-            LocalDateTime lastEventAt = s1OpsQueryMapper.selectLastEventAt(warehouseCode);
+                    effectiveWarehouse, LocalDate.now().atStartOfDay());
+            LocalDateTime lastEventAt = s1OpsQueryMapper.selectLastEventAt(effectiveWarehouse);
 
             return S1OpsSnapshotVO.builder()
-                    .warehouseCode(warehouseCode)
+                    .warehouseCode(effectiveWarehouse)
                     .observedAt(observedAt)
                     .pendingDownPick(S1QueueStatVO.builder()
                             .count(nullToZero(pendingDownPickCount))
