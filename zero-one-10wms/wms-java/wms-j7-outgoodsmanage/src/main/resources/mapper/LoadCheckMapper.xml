@@ -15,4 +15,25 @@
         </foreach>
     </update>
 
+    <!-- S1 Day 0 流水埋点：一键复核前的通知单快照，按 id ASC 固定加锁顺序 -->
+    <select id="selectNoticeForUpdate" resultType="com.zeroone.star.outgoodsmanage.entity.WmOmNoticeH">
+        SELECT id,
+               om_notice_id AS omNoticeId,
+               om_sta       AS omSta,
+               cus_code     AS cusCode,
+               ocus_code    AS ocusCode,
+               order_type_code AS orderTypeCode,
+               delv_data    AS delvData,
+               delv_member  AS delvMember,
+               fh_user      AS fhUser,
+               jh_user      AS jhUser
+        FROM wm_om_notice_h
+        WHERE om_notice_id IN
+        <foreach item="omNoticeId" collection="omNoticeIds" open="(" separator="," close=")">
+            #{omNoticeId}
+        </foreach>
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
+
 </mapper>

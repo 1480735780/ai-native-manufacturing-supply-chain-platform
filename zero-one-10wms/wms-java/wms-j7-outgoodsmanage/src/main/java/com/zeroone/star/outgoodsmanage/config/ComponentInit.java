@@ -7,6 +7,12 @@ import org.springframework.context.annotation.Configuration;
  * <p>
  * 描述：初始化需要的组件
  * </p>
+ * <p>
+ * {@code com.zeroone.star.project.s1} 是 wms-common 内新增的 S1 基础件包
+ * （硬鉴权切面、作业人解析、状态流水写入器）。wms-common 没有
+ * {@code META-INF/spring.factories}，其中的 {@code @Component} 不会自动注册，
+ * 因此必须在这里显式列出，否则 S1 埋点注入时会启动即失败。
+ * </p>
  * <p>版权：&copy;01星球</p>
  * <p>地址：01星球总部</p>
  * @author 阿伟学长
@@ -17,6 +23,7 @@ import org.springframework.context.annotation.Configuration;
         "com.zeroone.star.project.components.easyexcel",
         "com.zeroone.star.project.components.user",
         "com.zeroone.star.project.components.jwt",
-        "com.zeroone.star.project.components.pdf"})
+        "com.zeroone.star.project.components.pdf",
+        "com.zeroone.star.project.s1"})
 public class ComponentInit {
 }

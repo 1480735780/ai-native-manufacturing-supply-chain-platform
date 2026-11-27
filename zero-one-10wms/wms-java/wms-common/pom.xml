@@ -38,6 +38,15 @@
             <artifactId>spring-boot-starter-web</artifactId>
             <scope>provided</scope>
         </dependency>
+        <!-- S1 硬鉴权切面运行时依赖：
+             这里刻意使用默认 compile 作用域（不随其他 starter 用 provided）。
+             原因：wms-common 内的 @Aspect 类在被业务模块 @ComponentScan 扫到时会加载，
+             若 aspectjweaver 只在编译期可见，运行期会直接 NoClassDefFoundError。
+             compile 作用域可保证任何引用 wms-common 的模块在运行期都具备切面运行时。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
         <!-- nimbus jwt -->
         <dependency>
             <groupId>com.nimbusds</groupId>

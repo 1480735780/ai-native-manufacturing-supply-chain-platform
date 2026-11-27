@@ -50,4 +50,56 @@
             #{taskId}
         </foreach>
     </update>
+
+    <!-- S1 Day 0 流水埋点：变更前快照（列名显式别名，不依赖 map-underscore-to-camel-case 全局开关） -->
+    <select id="selectByIdForUpdate" resultType="com.zeroone.star.outgoodsmanage.entity.WmOmQmI">
+        SELECT id,
+               om_notice_id    AS omNoticeId,
+               iom_notice_item AS iomNoticeItem,
+               goods_id        AS goodsId,
+               om_quat         AS omQuat,
+               qm_ok_quat      AS qmOkQuat,
+               bin_id          AS binId,
+               tin_id          AS tinId,
+               bin_sta         AS binSta,
+               assign_to       AS assignTo,
+               cus_code        AS cusCode,
+               wave_id         AS waveId,
+               goods_batch     AS goodsBatch,
+               pro_data        AS proData,
+               base_goodscount AS baseGoodscount,
+               base_unit       AS baseUnit,
+               rec_deg         AS recDeg
+        FROM wm_om_qm_i
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <!-- S1 Day 0 流水埋点：批量变更前快照，按 id ASC 固定加锁顺序（S1 全局锁序第 4 级） -->
+    <select id="selectByIdsForUpdate" resultType="com.zeroone.star.outgoodsmanage.entity.WmOmQmI">
+        SELECT id,
+               om_notice_id    AS omNoticeId,
+               iom_notice_item AS iomNoticeItem,
+               goods_id        AS goodsId,
+               om_quat         AS omQuat,
+               qm_ok_quat      AS qmOkQuat,
+               bin_id          AS binId,
+               tin_id          AS tinId,
+               bin_sta         AS binSta,
+               assign_to       AS assignTo,
+               cus_code        AS cusCode,
+               wave_id         AS waveId,
+               goods_batch     AS goodsBatch,
+               pro_data        AS proData,
+               base_goodscount AS baseGoodscount,
+               base_unit       AS baseUnit,
+               rec_deg         AS recDeg
+        FROM wm_om_qm_i
+        WHERE id IN
+        <foreach item="id" collection="ids" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
 </mapper>

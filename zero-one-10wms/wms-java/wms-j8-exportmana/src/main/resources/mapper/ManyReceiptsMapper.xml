@@ -28,4 +28,20 @@
             <result property="omNoticeId" column="om_notice_id" />
             <result property="imCusCode" column="IM_CUS_CODE" />
     </resultMap>
+
+    <!-- S1 Day 0 流水埋点：回单批量更新前的状态快照，按 id ASC 固定加锁顺序 -->
+    <select id="selectByIdsForUpdate" resultMap="BaseResultMap">
+        SELECT id,
+               om_sta       AS om_sta,
+               om_notice_id AS om_notice_id,
+               cus_code     AS cus_code,
+               delv_data    AS delv_data
+        FROM wm_om_notice_h
+        WHERE id IN
+        <foreach item="id" collection="ids" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
 </mapper>

@@ -215,6 +215,11 @@ zo:
           # 站内通知（已读状态按用户隔离，权限同样由 Agent 侧校验）
           - "/agent/notifications"
           - "/agent/notifications/**"
+          # S1 每日巡检与异常自愈 Agent（形态 B 右侧抽屉 + 决策卡）。
+          # 权限由 Agent 侧五角色 RBAC 与数据范围表（agent_user_team_scope /
+          # agent_user_customer_scope）校验；网关只负责凭证验签，不再叠加资源角色，
+          # 否则新增 S1 端点时会被未登记清单误拦。
+          - "/agent/s1/**"
         # ADR-021：未在 AUTH:RESOURCE_ROLES 登记的路径是否拒绝。
         # 2026-11-26 实测（证据 .runtime_tmp/adr021_deny_unregistered_feasibility.json）：
         # t_s_function 中 functiontype=1 且带角色的资源仅 8 条；前端 src/apis 的 535 个接口路径里
@@ -331,6 +336,10 @@ zo:
           - "/daycheck/temperature/query"
           - "/stock/expiry-warning/query-all"
           - "/dashboard/query-pend-snapshot"
+          # S1 Day 0：作业水位快照（只读）。Python 巡检服务用 insp_read 槽（agent_service）
+          # 以 REPEATABLE READ 单快照拉取，只读不写。
+          # 注意：这是精确路径白名单，不要写通配符，避免放开 /outbound/s1/** 下的写端点。
+          - "/outbound/s1/ops-snapshot"
         # 401/403 也要带 CORS 头，否则浏览器只能看到 CORS 错误、读不到统一 JSON。
         allowed-origins:
           - "*"

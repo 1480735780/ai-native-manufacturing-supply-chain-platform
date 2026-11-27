@@ -1,7 +1,6 @@
 package com.zeroone.star.outgoodsmanage.controller;
 
 
-import com.zeroone.star.outgoodsmanage.entity.WmOmNoticeH;
 import com.zeroone.star.outgoodsmanage.service.IWmOmNoticeHService;
 import com.zeroone.star.outgoodsmanage.service.IWmToDownGoodsService;
 import com.zeroone.star.project.dto.PageDTO;
@@ -37,9 +36,6 @@ import java.util.stream.Collectors;
 public class LoadCheckController implements LoadCheckApis, LoadingReviewApis, CheckApis {
 
     @Resource
-    private IWmOmNoticeHService wmOmNoticeHService;
-
-    @Resource
     ILoadCheckService iService;
 
     @Autowired
@@ -68,14 +64,10 @@ public class LoadCheckController implements LoadCheckApis, LoadingReviewApis, Ch
     public JsonVO<String> oneClickReview(@RequestBody OneClickReviewDTO oneClickReviewDTO) {
         List<String> reviewIds = oneClickReviewDTO.getOmNoticeIds();
         if (reviewIds == null || reviewIds.isEmpty()) {
-            return JsonVO.fail("请选择要复核的通知单");
+            return JsonVO.create(null, 400, "请选择要复核的通知单");
         }
-        for (String omNoticeId : reviewIds) {
-            com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WmOmNoticeH> wrapper =
-                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<>();
-            wrapper.eq("om_notice_id", omNoticeId).set("om_sta", "复核完成");
-            wmOmNoticeHService.update(new WmOmNoticeH(), wrapper);
-        }
+        // 事务、加锁顺序与流水埋点全部在服务层完成，控制器只负责参数校验与响应包装
+        iService.oneClickReview(reviewIds);
         return JsonVO.success("一键复核成功！");
     }
 

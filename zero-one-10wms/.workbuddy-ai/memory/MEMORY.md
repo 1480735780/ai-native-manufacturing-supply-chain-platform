@@ -33,6 +33,14 @@
   - `TaskConfirmServiceImpl.batchConfirmTask`（j7）无 `@Transactional` 且仅置 `bin_sta='Y'`，非库存分配时点；回单写入归 `wms-j8-exportmana`（`ReceiptServiceImpl`→`wm_notice_conf`，`ManyReceiptsServiceImpl`→`wm_om_notice_h`）；仓库不存在 Java `/cost` 服务（计费在 C++ `wms-c5-costmanagement`）；
   - C++ `wms-c4-icmanagement` `AdjustlistDAO.cpp:148` 直接 `UPDATE wm_to_up_goods SET goods_qua=...` 而未同步 `base_goodscount`，而 `wv_stock` 汇总 `base_goodscount`；
   - `wms-common` `JwtComponent.java:84` 对 HMAC 密钥做 MD5 且 `exp` 按毫秒计算，不可复用于标准 JWT 验签；`ResourcePermission` 仅为静态声明注解，运行时拦截须独立 AOP 且外包 `@Transactional`；`GatewayAccessFilter` 当前仅识别 `token_use=agent_service`；`wms-agent/pyproject.toml` 当前未安装 `psycopg-pool`。
+- S1 M0 落地后新增的工程事实（2026-11-27，编译 + 单测 + 门禁已验证）：
+  - `wms-common` 与各业务模块都没有 `META-INF/spring.factories`，`@Component` 不会自动注册：新增包必须显式加入各模块 `config/ComponentInit.java` 的 `@ComponentScan`。j8-exportmana 原只扫 easyexcel/pdf，用 `S1ActorResolver` 时必须**同时补 jwt 与 user**（`UserHolder` 依赖 `JwtComponent`）。
+  - `wms-java/pom.xml` 在 `<dependencies>`（非 dependencyManagement）里声明了 `spring-boot-starter-test`，所有模块继承 JUnit 5 + Mockito + `ReflectionTestUtils`，新模块写单测无需改 pom。
+  - 事务内写第二张表要共享**同一 JDBC Connection**：`DataSourceUtils.getConnection` + 原生 JDBC，`JdbcTemplate` 在非事务场景会另取连接使 `SAVEPOINT` 语义失效。
+  - `GatewayAccessFilter.decide()` 的真实语序：white-paths → `isServiceToken`（校 iss + 必须命中 `service-token-paths`，命中即 `allow()` 并 return，**不受 audit 开关影响**，是硬边界）→ `inner-paths` → 未登记路径（`audit-authorization=true` 时只写 `AUTHZ_AUDIT` 并放行）→ 角色不匹配（同样 audit 放行）。因此 `audit-authorization: true` 下应用层注解才是新增端点的真实门禁；`unregistered-allow-paths` 清单不含 `/outbound/**`。
+  - `JsonVO.fail(T)` 把入参塞进 **data** 字段，错误响应必须用 `JsonVO.create(null, code, message)`。
+  - ADR-022 门禁（`.dsh-scratch/check-resource-permissions.mjs`）只认 `@ResourcePermission` 与 Spring Security 显式注解；自定义注解（如 `@S1HardAuthorize`）不计入声明，新增端点必须另加 `@ResourcePermission`。
+  - 编码约定：仓库 `core.autocrlf=true` 且无 `.gitattributes`，工作区写 LF 入库归一化为 LF，不产生整文件 EOL diff；`TaskConfirmServiceImpl` 等既有文件为 UTF-8 无 BOM + CRLF。PowerShell `Get-Content` 读中文 JSON/MD 会乱码，必须用 UTF-8 读取工具。
 
 ## 环境限制
 
@@ -65,6 +73,13 @@
   - 在现有 `wms-agent` 平滑演进（新增 `app/s1/`、`/agent/s1/**`、PG `V013~V019`），保持 `app/scan/` 与 588 passed 零退化；纯 Python 轻量自研，**先逐个完成单领域 Agent，全领域完成后再做顶层 Supervisor-Worker 编排**；
   - 严守 ADR-005（Python 不直读 MySQL），通过网关调 Java 端点；前端复用 `wms-frontend`，**既有问数悬浮球（`components/ai-assistant/index.vue`）保持原样不动**，S1 新增独立形态 B 右侧抽屉与动作级权限组合式函数（不扩大全站 `WRITABLE_ROLES`）；
   - 角色范围落 PG（不动 `wms-oauth2` 登录 JWT）；写动作按动作级独立控 `disabled | dry_run | live`（默认 `dry_run`），受 `CHECK(live ⇒ ready)` 与逐动作安全评审约束；不侵入任何 `wms-cpp` 服务。
+- S1 M0 实施期决策（2026-11-27 定稿）：
+  - `spring-boot-starter-aop` 用默认 compile 作用域（**不**用 provided）：`@Aspect` 会被业务模块 `@ComponentScan` 加载，provided 只保证编译期可见，运行期会 `NoClassDefFoundError`。
+  - 服务令牌语义：`@S1HardAuthorize` 的 `allowServiceToken=true` 表示「机器端点」，通过令牌校验后**不再比对人类角色码**——`agent_*` authorities 永不等于 `rolecode`，继续比对必然 403；面对人时 `roles` 仍生效。
+  - `operator_id` 一律取当前登录账号（动作执行者）；`proxy_by` 只在显式代报（`ops-start` 传 `operatorId` 且与当前账号不同）时落值。**严禁**拿 `wm_om_qm_i.assign_to` 比较：它存人名，与登录账号比较几乎必然不等，会把每次普通派工都误判成代报。
+  - 流水写入器的 `append` 返回 `Outcome{WRITTEN,DISABLED,DUPLICATE,DEGRADED}` 而非 boolean：必须区分「回滚预案生效」「幂等重复」「真实降级丢弃」。回滚 `SAVEPOINT` 本身失败（连接已断）时抛 `S1EventWriteException` 要求主事务整体回滚，**fail-open 绝不伪造已断连事务成功**。
+  - 埋点口径：只为「真实状态跃迁」写事件；j7 批量更新前先 `id ASC FOR UPDATE` 取真实待变更行并保持 1/-1 返回语义；回单的「完成」字面量全库无定义，故只断言状态发生跃迁，目标状态原文经 `bizSeq` 落入 `biz_key_raw`（否则同一单据先置作废再置回单完成会被唯一键误判重复而丢弃）。
+  - `GET /outbound/s1/ops-snapshot` 在单一 `REPEATABLE READ` 只读事务内取共用 `observedAt`、全有或全无，沿用 `/dashboard/query-pend-snapshot` 惯例由网关把关；`service-token-paths` 只写精确路径，不写通配符（否则放开同前缀写端点）。
 
 ## 不要写入本文件
 
