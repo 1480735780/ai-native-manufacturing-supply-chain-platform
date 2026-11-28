@@ -104,18 +104,23 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
     public JsonVO<PageDTO<AdPickVO>> selectPage(AdPickPageDTO adPickPageDTO) {
         System.out.println("查询参数："+adPickPageDTO);
         IPage<WmToDownGoods> page = new Page<>();
-        page.setCurrent(adPickPageDTO.getPageIndex());
-        page.setSize(adPickPageDTO.getPageSize());
+        // S1 M0：pageIndex/pageSize 是 Long 且在 PageDTO 里可空，直接拆箱会在不带分页参数的
+        // 请求上抛 NullPointerException（实测 /adpick/query-all 无参时 500）。这里补默认值。
+        page.setCurrent(adPickPageDTO.getPageIndex() == null ? 1L : adPickPageDTO.getPageIndex());
+        page.setSize(adPickPageDTO.getPageSize() == null ? 10L : adPickPageDTO.getPageSize());
         QueryWrapper<WmToDownGoods> queryWrapper = new QueryWrapper<>();
+        // S1 M0：拣货页会把所有筛选框以空串形式提交（?orderId=&goodsName=…），原来用 `!= null`
+        // 判断会把 `bin_id_from = ''` 之类的空条件拼进 SQL，把整页数据过滤成 0 行；这里改用
+        // 空白判断，空串与纯空白一律视为"未筛选"。
         queryWrapper
-                .eq(adPickPageDTO.getOrderId() != null, "order_id", adPickPageDTO.getOrderId())
-                .eq(adPickPageDTO.getGoodsId() != null, "goods_id", adPickPageDTO.getGoodsId())
-                .eq(adPickPageDTO.getGoodsName() != null, "goods_name", adPickPageDTO.getGoodsName())
-                .eq(adPickPageDTO.getImCusCode() != null, "im_cus_code", adPickPageDTO.getImCusCode())
-                .eq(adPickPageDTO.getOmBeiZhu() != null, "om_bei_zhu", adPickPageDTO.getOmBeiZhu())
-                .eq(adPickPageDTO.getCusCode() != null, "cus_code", adPickPageDTO.getCusCode())
-                .eq(adPickPageDTO.getBinIdTo() != null, "bin_id_to", adPickPageDTO.getBinIdTo())
-                .eq(adPickPageDTO.getBinIdFrom()!=null, "bin_id_from", adPickPageDTO.getBinIdFrom());
+                .eq(StrUtil.isNotBlank(adPickPageDTO.getOrderId()), "order_id", adPickPageDTO.getOrderId())
+                .eq(StrUtil.isNotBlank(adPickPageDTO.getGoodsId()), "goods_id", adPickPageDTO.getGoodsId())
+                .eq(StrUtil.isNotBlank(adPickPageDTO.getGoodsName()), "goods_name", adPickPageDTO.getGoodsName())
+                .eq(StrUtil.isNotBlank(adPickPageDTO.getImCusCode()), "im_cus_code", adPickPageDTO.getImCusCode())
+                .eq(StrUtil.isNotBlank(adPickPageDTO.getOmBeiZhu()), "om_bei_zhu", adPickPageDTO.getOmBeiZhu())
+                .eq(StrUtil.isNotBlank(adPickPageDTO.getCusCode()), "cus_code", adPickPageDTO.getCusCode())
+                .eq(StrUtil.isNotBlank(adPickPageDTO.getBinIdTo()), "bin_id_to", adPickPageDTO.getBinIdTo())
+                .eq(StrUtil.isNotBlank(adPickPageDTO.getBinIdFrom()), "bin_id_from", adPickPageDTO.getBinIdFrom());
         System.out.println("查询条件："+queryWrapper.getSqlSegment());
         Page<WmToDownGoods> wmToDownGoodsIPage = (Page<WmToDownGoods>) wmToDownGoodsMapper.selectPage(page, queryWrapper);
         List<WmToDownGoods> records = wmToDownGoodsIPage.getRecords();
@@ -127,10 +132,18 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
                 .collect(Collectors.toSet());
         System.out.println("货主编码："+cusCodes);
 //        拿到相关货主的姓名
-        QueryWrapper<MvCus> queryMvCusWrapper = new QueryWrapper<>();
-        queryMvCusWrapper.in("cus_code", cusCodes);
-        System.out.println("测试的sql语句：======="+queryMvCusWrapper.getSqlSegment());
-        List<MvCus> mvCusInfo = mvCusMapper.selectList(queryMvCusWrapper);
+        // S1 M0：当筛选结果为空时 cusCodes 也是空集合，MyBatis-Plus 仍会拼出 `IN ()`，
+        // MySQL 直接报语法错（BadSqlGrammarException，报错点 near '))'），把"没查到数据"
+        // 变成 500。空集合时直接跳过这次查询，返回空页。
+        List<MvCus> mvCusInfo;
+        if (cusCodes.isEmpty()) {
+            mvCusInfo = java.util.Collections.emptyList();
+        } else {
+            QueryWrapper<MvCus> queryMvCusWrapper = new QueryWrapper<>();
+            queryMvCusWrapper.in("cus_code", cusCodes);
+            System.out.println("测试的sql语句：======="+queryMvCusWrapper.getSqlSegment());
+            mvCusInfo = mvCusMapper.selectList(queryMvCusWrapper);
+        }
         Map<String, String> cusNames = mvCusInfo
                 .stream()
                 .collect(Collectors.toMap(MvCus::getCusCode, MvCus::getCusName));
@@ -138,6 +151,10 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
 //        把分页查询的WmToDownGoods转化为AdPickVO
         List<AdPickVO> collect = records.stream().map(wmToDownGoods -> {
             AdPickVO adPickVO = new AdPickVO();
+            // S1 M0：拣货页「开始拣货」要按下架明细主键上报作业开始（POST /outbound/s1/ops-start
+            // entityType=WM_TO_DOWN + entityId），前端拿到的是 AdPickVO。此前该 VO 声明了 id 却
+            // 从未赋值，导致页面 row.id 为 undefined、上报被前端 `if (!row.id) continue` 静默跳过。
+            adPickVO.setId(wmToDownGoods.getId());
             adPickVO.setOrderId(wmToDownGoods.getOrderId());
             adPickVO.setGoodsId(wmToDownGoods.getGoodsId());
             adPickVO.setGoodsName(wmToDownGoods.getGoodsName());
