@@ -59,6 +59,13 @@ class GatewayAccessFilterTest {
                 "/daycheck/temperature/query",
                 "/stock/expiry-warning/query-all"
         ));
+        properties.setAutoExecTokenPaths(Arrays.asList(
+                "/outbound/s1/task/reassign",
+                "/stock/s1/reservation/release",
+                "/stock/s1/lot/check-draft",
+                "/stock/s1/lot/temp-channel-lock"
+        ));
+        properties.setFallbackExecTokenPaths(Collections.singletonList("/outbound/s1/lot/gray-hold"));
         properties.setAllowedOrigins(Collections.singletonList("*"));
 
         jwtDecoder = Mockito.mock(ReactiveJwtDecoder.class);
@@ -413,6 +420,69 @@ class GatewayAccessFilterTest {
     }
 
     @Test
+    @DisplayName("auto 令牌只允许 R1/R2 白名单")
+    void autoTokenUsesOwnWhitelist() {
+        properties.setAuditAuthorization(true);
+        Mockito.when(jwtDecoder.decode("auto")).thenReturn(Mono.just(serviceToken("agent_auto_exec", "auto")));
+
+        MockServerWebExchange allowed = exchange("/outbound/s1/task/reassign", "Bearer auto");
+        filter.filter(allowed, chain()).block();
+        assertTrue(forwarded.get(), "auto 白名单动作应放行");
+
+        forwarded.set(false);
+        MockServerWebExchange r3 = exchange("/outbound/s1/lot/gray-special-release", "Bearer auto");
+        filter.filter(r3, chain()).block();
+        assertEquals(HttpStatus.FORBIDDEN, r3.getResponse().getStatusCode());
+        assertFalse(forwarded.get(), "auto 令牌必须物理拒绝 R3");
+    }
+
+    @Test
+    @DisplayName("fallback 令牌只允许保守兜底")
+    void fallbackTokenUsesOwnWhitelist() {
+        properties.setAuditAuthorization(true);
+        Mockito.when(jwtDecoder.decode("fb")).thenReturn(Mono.just(serviceToken("agent_fallback_exec", "fallback")));
+
+        MockServerWebExchange allowed = exchange("/outbound/s1/lot/gray-hold", "Bearer fb");
+        filter.filter(allowed, chain()).block();
+        assertTrue(forwarded.get(), "保守兜底动作应放行");
+
+        forwarded.set(false);
+        MockServerWebExchange release = exchange("/outbound/s1/lot/gray-special-release", "Bearer fb");
+        filter.filter(release, chain()).block();
+        assertEquals(HttpStatus.FORBIDDEN, release.getResponse().getStatusCode());
+        assertFalse(forwarded.get(), "fallback 令牌不得放行特批");
+    }
+
+    @Test
+    @DisplayName("auto 与 fallback 都不能借用 insp 只读白名单")
+    void writeSlotsCannotBorrowReadWhitelist() {
+        Mockito.when(jwtDecoder.decode("auto")).thenReturn(Mono.just(serviceToken("agent_auto_exec", "auto")));
+        Mockito.when(jwtDecoder.decode("fb")).thenReturn(Mono.just(serviceToken("agent_fallback_exec", "fallback")));
+
+        MockServerWebExchange autoRead = exchange("/agent/scan", "Bearer auto");
+        filter.filter(autoRead, chain()).block();
+        assertEquals(HttpStatus.FORBIDDEN, autoRead.getResponse().getStatusCode());
+
+        MockServerWebExchange fallbackRead = exchange("/outbound/s1/ops-snapshot", "Bearer fb");
+        filter.filter(fallbackRead, chain()).block();
+        assertEquals(HttpStatus.FORBIDDEN, fallbackRead.getResponse().getStatusCode());
+        assertFalse(forwarded.get());
+    }
+
+    @Test
+    @DisplayName("未知 token_use 在审计模式下仍失败关闭")
+    void unknownTokenUseFailsClosedEvenInAuditMode() {
+        properties.setAuditAuthorization(true);
+        Mockito.when(jwtDecoder.decode("unknown")).thenReturn(Mono.just(serviceToken("agent_unknown", "unknown")));
+
+        MockServerWebExchange exchange = exchange("/agent/scan", "Bearer unknown");
+        filter.filter(exchange, chain()).block();
+
+        assertEquals(HttpStatus.FORBIDDEN, exchange.getResponse().getStatusCode());
+        assertFalse(forwarded.get());
+    }
+
+    @Test
     @DisplayName("配置 issuer 后服务令牌签发者不匹配返回 401")
     void issuerMismatchReturns401() {
         properties.setIssuer("wms-login-agent");
@@ -462,11 +532,17 @@ class GatewayAccessFilterTest {
     }
 
     private Jwt serviceToken() {
+        return serviceToken("agent_service", "insp");
+    }
+
+    private Jwt serviceToken(String tokenUse, String slot) {
         Instant now = Instant.parse("2026-11-26T05:00:00Z");
         return Jwt.withTokenValue("svc")
                 .header("alg", "RS256")
-                .claim("authorities", Arrays.asList("insp_read"))
-                .claim("token_use", "agent_service")
+                .claim("authorities", Arrays.asList(slot))
+                .claim("token_use", tokenUse)
+                .claim("slot", slot)
+                .claim("jti", "jti-" + slot)
                 .claim("user_name", "agent-inspector")
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(1800))

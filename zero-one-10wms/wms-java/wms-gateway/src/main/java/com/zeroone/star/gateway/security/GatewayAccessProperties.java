@@ -70,6 +70,18 @@ public class GatewayAccessProperties {
     /** 服务令牌允许访问的路径（Ant 风格）；清单外一律 403。 */
     private List<String> serviceTokenPaths = new ArrayList<>();
 
+    /** S1 自动执行令牌用途，默认 agent_auto_exec。 */
+    private String autoExecTokenValue = "agent_auto_exec";
+
+    /** S1 自动执行令牌白名单，仅 R1/R2；清单外一律 403。 */
+    private List<String> autoExecTokenPaths = new ArrayList<>();
+
+    /** S1 保守兜底令牌用途，默认 agent_fallback_exec。 */
+    private String fallbackExecTokenValue = "agent_fallback_exec";
+
+    /** S1 保守兜底令牌白名单，仅可逆兜底动作。 */
+    private List<String> fallbackExecTokenPaths = new ArrayList<>();
+
     /** 开发观察模式：记录未登记/角色不匹配并放行，不改变服务令牌硬边界。 */
     private boolean auditAuthorization = false;
 

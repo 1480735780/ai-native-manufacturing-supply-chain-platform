@@ -29,7 +29,7 @@ import java.util.List;
  * <p>OAuth2 签发的令牌有效期是全局 24 小时，无法为服务账号单独收紧，
  * 因此这里用同一把 RSA 私钥自签一个真实短时效的 JWT：
  * - exp 真实等于 now + tokenTtlSeconds（Redis TTL 只是第二道保险）；
- * - 带 token_use=agent_service 用途标识，与普通用户令牌区分；
+ * - 带 token_use/slot 用途标识，与普通用户令牌区分；
  * - 带 warehouse_scope 仓库范围声明，由调用方（wms-agent）消费并校验。
  *
  * <p>私钥不复制到本模块：密钥库路径由 agent.service.jks-path 配置，
@@ -51,7 +51,10 @@ public class AgentTokenSigner {
             String realname,
             List<String> authorities,
             List<String> warehouseScope,
-            int ttlSeconds
+            int ttlSeconds,
+            String jti,
+            String slot,
+            String tokenUse
     ) throws Exception {
         long now = System.currentTimeMillis() / 1000L;
         JSONObject payload = new JSONObject();
@@ -62,7 +65,9 @@ public class AgentTokenSigner {
         payload.set("id", userId);
         payload.set("realname", realname);
         payload.set("authorities", authorities);
-        payload.set("token_use", properties.getTokenUse());
+        payload.set("jti", jti);
+        payload.set("slot", slot);
+        payload.set("token_use", tokenUse);
         payload.set("warehouse_scope", warehouseScope);
         if (properties.getIssuer() != null && !properties.getIssuer().trim().isEmpty()) {
             payload.set("iss", properties.getIssuer().trim());

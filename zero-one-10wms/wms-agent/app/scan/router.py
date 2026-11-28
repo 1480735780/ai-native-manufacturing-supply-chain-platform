@@ -830,7 +830,7 @@ async def _transition(
             alert_id, to_state,
             reason=body.reason if body else None,
             ignored_until=ignored_until,
-            actor_type="service" if principal.token_use == "agent_service" else "user",
+            actor_type="service" if is_service_account(principal) else "user",
             actor_id=principal.user_name,
             actor_user_id=principal.user_id or None,
         )

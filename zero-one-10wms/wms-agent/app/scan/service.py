@@ -65,7 +65,7 @@ from app.scan.sources.expiry import fetch_expiry
 from app.scan.sources.no_up import fetch_no_up
 from app.scan.sources.outbound import fetch_outbound
 from app.scan.sources.temperature import fetch_temperature
-from app.security import Principal, check_warehouse_scope
+from app.security import Principal, check_warehouse_scope, is_service_account
 from app.tools.gateway_client import GatewayClient
 
 if TYPE_CHECKING:  # 仅类型标注，避免编排层在导入期依赖 LLM 实现
@@ -335,7 +335,7 @@ async def enqueue_scan(
     worker 之后统一用服务账号短时令牌取数。
     """
     types = list(dict.fromkeys(scan_types))
-    actor_type = "service" if principal.token_use == "agent_service" else "user"
+    actor_type = "service" if is_service_account(principal) else "user"
     resolved_trigger = trigger or ("schedule" if actor_type == "service" else "manual")
     if resolved_trigger == "retry" and not retry_of:
         # 不允许出现「标成重试却追溯不到原扫描」的记录。
@@ -403,7 +403,7 @@ def compute_scan_key(
     会撞成同一个 key；仓库纳入键中，不同仓库的同一槽位互不覆盖。
     """
     normalized = ",".join(dict.fromkeys(scan_types))
-    if principal.token_use == "agent_service":
+    if is_service_account(principal):
         if not schedule_slot:
             return ""
         basis = f"schedule|{schedule_slot}|{warehouse or ''}|{config_hash_value}|{normalized}"
@@ -474,7 +474,7 @@ async def run_scan(
         actor_id = actor_id or base.get("actorId")
         dry_run = bool(base.get("dryRun", dry_run))
     # worker 执行身份是服务账号，但扫描记录要保留发起用户与触发来源。
-    actor_type = actor_type or ("service" if principal.token_use == "agent_service" else "user")
+    actor_type = actor_type or ("service" if is_service_account(principal) else "user")
     trigger = trigger or ("schedule" if actor_type == "service" else "manual")
     started = _now_iso()
     trace_id = base.get("traceId") or new_trace_id()

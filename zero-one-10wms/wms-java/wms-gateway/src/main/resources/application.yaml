@@ -340,6 +340,18 @@ zo:
           # 以 REPEATABLE READ 单快照拉取，只读不写。
           # 注意：这是精确路径白名单，不要写通配符，避免放开 /outbound/s1/** 下的写端点。
           - "/outbound/s1/ops-snapshot"
+          - "/stock/s1/idempotency/**"
+          - "/outbound/s1/idempotency/**"
+          - "/msgmw/s1/idempotency/**"
+        auto-exec-token-value: agent_auto_exec
+        auto-exec-token-paths:
+          - "/outbound/s1/task/reassign"
+          - "/stock/s1/reservation/release"
+          - "/stock/s1/lot/check-draft"
+          - "/stock/s1/lot/temp-channel-lock"
+        fallback-exec-token-value: agent_fallback_exec
+        fallback-exec-token-paths:
+          - "/outbound/s1/lot/gray-hold"
         # 401/403 也要带 CORS 头，否则浏览器只能看到 CORS 错误、读不到统一 JSON。
         allowed-origins:
           - "*"

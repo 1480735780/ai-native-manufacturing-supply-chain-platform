@@ -29,6 +29,7 @@ from app.scan.router import router as scan_router
 from app.scan.scheduler import ScanScheduler
 from app.scan.worker import ScanWorker
 from app.security import AuthError
+from app.service_token import ServiceTokenCache, reset_service_token_cache, set_service_token_cache
 from app.storage import build_store
 from app.tools.gateway_client import GatewayClient
 
@@ -75,6 +76,13 @@ def create_app() -> FastAPI:
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("ensure %s schema failed: %s", label, type(exc).__name__)
 
+        token_cache = ServiceTokenCache(
+            refresh_skew_seconds=settings.service_token_refresh_skew_seconds,
+            fallback_ttl_seconds=settings.service_token_ttl_seconds,
+        )
+        set_service_token_cache(token_cache)
+        await token_cache.start(settings)
+
         worker = ScanWorker(
             store=app.state.scan_store,
             settings=settings,
@@ -97,6 +105,8 @@ def create_app() -> FastAPI:
             await retention.stop()
             await scheduler.stop()
             await worker.stop()
+            await token_cache.stop()
+            reset_service_token_cache()
 
     app = FastAPI(title="WMS Agent", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings

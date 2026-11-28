@@ -6,6 +6,7 @@ import com.zeroone.cloud.starter.gateway.service.TokenExtendsValidate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.text.ParseException;
 import java.util.Objects;
@@ -28,13 +29,19 @@ public class TokenExtendsValidateImpl implements TokenExtendsValidate {
 
     @Override
     public boolean isLogout(String token) {
-        String realToekn = token.replace("Bearer", "");
         try {
             JWSObject jwsObject = JWSObject.parse(token);
-            String userStr = jwsObject.getPayload().toString();
-            JSONObject jsonObject = new JSONObject(userStr);
+            JSONObject jsonObject = new JSONObject(jwsObject.getPayload().toString());
+            String slot = jsonObject.getStr("slot");
+            String jti = jsonObject.getStr("jti");
+            if (StringUtils.hasText(slot) && StringUtils.hasText(jti)) {
+                return !Objects.equals(redisTemplate.opsForValue().get("agent:tok:" + slot + ":" + jti), token);
+            }
+            String tokenUse = jsonObject.getStr("token_use");
+            if (StringUtils.hasText(tokenUse) && tokenUse.startsWith("agent_")) {
+                return true;
+            }
             String username = jsonObject.getStr("user_name");
-            // TODO：判断凭证是否注销需要在此补充逻辑
             return !Objects.equals(redisTemplate.opsForValue().get(username + ":" + LOGIN_TOKEN), token);
         } catch (ParseException e) {
             return true;

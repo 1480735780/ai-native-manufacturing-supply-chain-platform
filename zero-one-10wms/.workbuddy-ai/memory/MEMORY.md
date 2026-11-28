@@ -65,6 +65,11 @@
   - **本仓编译目标是 JDK8，测试代码不能用 `var`**（`-source 1.8`，报「找不到符号 类 var」）；`mvn -pl <module>` 必须在 `zero-one-10wms/wms-java` 目录下执行，否则报 `Could not find the selected project in the reactor`。
   - **dev 用户口令实况**：`t_s_base_user` 仅 8 个账号，`admin`(`gly`) 与 `ckjl001`(`ckjl`) 口令为 `123456`（bcrypt）；`cangku001`(`cg`) 的 `PASSWORD` 是 32 位小写 MD5 `e45e1f91…`（与其余账号不同源），常见口令均不匹配，故 **cg 分支无法用真实登录覆盖**。角色绑定表为 `t_s_role_user`（列名小写 `roleid`/`userid`）。
 
+  - **S1 服务令牌三槽的稳定事实（2026-11-28，F-018）**：登录侧按槽签 `insp_read`/`s1_auto`/`s1_fallback`，JWT 带 `jti`/`slot`/`token_use`，Redis 键为 `agent:tok:{slot}:{jti}`（TTL 与 exp 同源），logout 先解析 `slot`+`jti` 再精准删单键、解析不到才回落普通用户 `username:token` 逻辑。同一 API Key 命中多个槽时 `resolveServiceSlot` 返回 null（401 拒绝），避免 Key 归属歧义。槽的 `apiKey` 为空时该槽不可用（`constantTimeEquals(key, "")` 恒 false），故 auto/fallback 默认关闭。
+  - **网关三路分流是「只要 `token_use` 有值就分流，未知类型 403」**（2026-11-28）：`service-token-value`/`auto-exec-token-value`/`fallback-exec-token-value` 三选一命中对应白名单，全不命中直接 `403 未知服务令牌类型`，**在 `audit-authorization=true` 下也不放行**（与未登记路径/角色不匹配的 audit 放行分支不同）。全仓没有任何地方给人类令牌写 `token_use`，故该放宽不会误伤人类令牌。`TokenExtendsValidateImpl.isLogout` 对「有 `slot`+`jti`」比对 `agent:tok:{slot}:{jti}`，对「无 `slot/jti` 但 `token_use` 以 `agent_` 开头」直接判已注销（fail-closed，旧令牌必然失效）。
+  - **Python `ServiceTokenCache` 的缓存键是 `(slot, keyId, warehouse)`，不含 jti**（2026-11-28）：jti 每次签发都变，入键会让缓存永远失效；换 Key（keyId 变）才换缓存项。刷新失败但旧令牌未过期时保留旧令牌并告警；`refresh_skew_seconds=300` 提前预刷新，`_refresh_loop` 每 60s 扫 `configured_slots`。
+  - **复跑 Python 契约测试的正确姿势（2026-11-28 复验）**：`WMS_AGENT_TEST_DB_URL` 必须指向**库名含 `test`** 的独立库（本机 `postgresql://postgres:<口令>@127.0.0.1:5432/wms_agent_scan_test`，该库已存在）。指向业务库 `ragent` 会被 `tests/test_scan_store_contract.py:85` 的守护直接 `pytest.fail`，表现为 **55 errors**；完全不设则 skip 掉契约测试，表现为 **535 passed/71 skipped**；正确设置后为 **594 passed/12 skipped**（约 2m45s）。另 `pyproject.toml` 已有 `addopts="-q"`，外面再加 `-q` 会变成 `-qq` 把汇总行吞掉，取汇总应写 `-o addopts="" -q`。
+
 ## 环境限制
 
 - Windows + PowerShell 5；`bash` 不在 PATH，`init.sh` 需用 Git Bash 执行。

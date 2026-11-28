@@ -222,8 +222,11 @@ def is_scan_admin(principal: Principal) -> bool:
     return has_any_authority(principal, ADMIN_AUTHORITIES)
 
 
+SERVICE_TOKEN_USES = frozenset({"agent_service", "agent_auto_exec", "agent_fallback_exec"})
+
+
 def is_service_account(principal: Principal) -> bool:
-    return principal.token_use == "agent_service"
+    return principal.token_use in SERVICE_TOKEN_USES
 
 
 def can_trigger_scan(principal: Principal) -> bool:
@@ -244,7 +247,7 @@ def can_view_scan(principal: Principal, run: dict[str, Any]) -> bool:
     """查询扫描：只能查本人且仓库在令牌范围内；服务账号扫描仅管理员可见。"""
     if run.get("actorType") == "service":
         return is_scan_admin(principal)
-    if principal.token_use == "agent_service":
+    if is_service_account(principal):
         return False
     if principal.warehouse_scope and run.get("warehouse") not in principal.warehouse_scope:
         return False

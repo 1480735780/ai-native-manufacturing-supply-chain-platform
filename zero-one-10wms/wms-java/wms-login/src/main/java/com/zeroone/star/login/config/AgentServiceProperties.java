@@ -69,4 +69,28 @@ public class AgentServiceProperties {
 
     /** 服务令牌签发者，写入 JWT iss；网关对服务令牌强制校验。 */
     private String issuer = "";
+
+    /** S1 自动执行槽，只允许网关 auto-exec-token-paths。 */
+    private SlotProperties auto = defaultSlot("agent_auto_exec", "s1_auto");
+
+    /** S1 保守兜底槽，只允许网关 fallback-exec-token-paths。 */
+    private SlotProperties fallback = defaultSlot("agent_fallback_exec", "s1_fallback");
+
+    private static SlotProperties defaultSlot(String tokenUse, String role) {
+        SlotProperties slot = new SlotProperties();
+        slot.setTokenUse(tokenUse);
+        slot.setRole(role);
+        return slot;
+    }
+
+    /** 每个写槽独立 API Key 与轮换键；账号、IP、仓库和签名密钥仍复用服务账号主配置。 */
+    @Data
+    public static class SlotProperties {
+        private String apiKey = "";
+        private String apiKeyId = "";
+        private String apiKeyPrevious = "";
+        private String apiKeyPreviousId = "";
+        private String tokenUse = "";
+        private String role = "";
+    }
 }

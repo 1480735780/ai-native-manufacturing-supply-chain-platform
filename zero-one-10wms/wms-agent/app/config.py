@@ -110,6 +110,20 @@ class Settings(BaseSettings):
     )
     service_api_key: str = Field(default="", validation_alias="WMS_AGENT_SERVICE_API_KEY")
     service_key_id: str = Field(default="", validation_alias="WMS_AGENT_SERVICE_KEY_ID")
+    service_token_ttl_seconds: int = Field(
+        default=1800, validation_alias="WMS_AGENT_SERVICE_TOKEN_TTL_SECONDS"
+    )
+    service_token_refresh_skew_seconds: int = Field(
+        default=300, validation_alias="WMS_AGENT_SERVICE_TOKEN_REFRESH_SKEW_SECONDS"
+    )
+    s1_auto_api_key: str = Field(default="", validation_alias="WMS_AGENT_S1_AUTO_API_KEY")
+    s1_auto_key_id: str = Field(default="", validation_alias="WMS_AGENT_S1_AUTO_KEY_ID")
+    s1_fallback_api_key: str = Field(
+        default="", validation_alias="WMS_AGENT_S1_FALLBACK_API_KEY"
+    )
+    s1_fallback_key_id: str = Field(
+        default="", validation_alias="WMS_AGENT_S1_FALLBACK_KEY_ID"
+    )
     service_warehouse: str | None = Field(
         default=None, validation_alias="WMS_AGENT_SERVICE_WAREHOUSE"
     )

@@ -51,6 +51,14 @@ RULES: Dict[str, Rule] = {
     "FASTDFS_HTTP_SECRET_KEY": Rule("secret", min_length=12),
     "AGENT_SERVICE_API_KEY_PREVIOUS": Rule("secret", required=False, min_length=12),
     "AGENT_SERVICE_API_KEY_PREVIOUS_ID": Rule("id", required=False),
+    "AGENT_S1_AUTO_API_KEY": Rule("secret", required=False, min_length=12),
+    "AGENT_S1_AUTO_API_KEY_ID": Rule("id", required=False),
+    "AGENT_S1_AUTO_API_KEY_PREVIOUS": Rule("secret", required=False, min_length=12),
+    "AGENT_S1_AUTO_API_KEY_PREVIOUS_ID": Rule("id", required=False),
+    "AGENT_S1_FALLBACK_API_KEY": Rule("secret", required=False, min_length=12),
+    "AGENT_S1_FALLBACK_API_KEY_ID": Rule("id", required=False),
+    "AGENT_S1_FALLBACK_API_KEY_PREVIOUS": Rule("secret", required=False, min_length=12),
+    "AGENT_S1_FALLBACK_API_KEY_PREVIOUS_ID": Rule("id", required=False),
     "AGENT_SERVICE_PRIVATE_KEY_PATH": Rule("path", required=False),
     "AGENT_SERVICE_JKS_PATH": Rule("path", required=False),
     "AGENT_SERVICE_JKS_PASSWORD": Rule("secret", required=False, min_length=12),
@@ -297,6 +305,39 @@ def validate_environment(values: Mapping[str, str], signing: str = "any") -> Lis
             issues.append(("AGENT_SERVICE_API_KEY_PREVIOUS", "must_differ_from_current"))
         if previous_id.casefold() == (values.get("AGENT_SERVICE_API_KEY_ID") or "").strip().casefold():
             issues.append(("AGENT_SERVICE_API_KEY_PREVIOUS_ID", "must_differ_from_current"))
+
+    for prefix in ("AGENT_S1_AUTO", "AGENT_S1_FALLBACK"):
+        key_name = prefix + "_API_KEY"
+        id_name = prefix + "_API_KEY_ID"
+        previous_name = prefix + "_API_KEY_PREVIOUS"
+        previous_id_name = prefix + "_API_KEY_PREVIOUS_ID"
+        key = (values.get(key_name) or "").strip()
+        key_id = (values.get(id_name) or "").strip()
+        slot_previous = (values.get(previous_name) or "").strip()
+        slot_previous_id = (values.get(previous_id_name) or "").strip()
+        if bool(key) != bool(key_id):
+            issues.append((id_name if key else key_name, "missing_pair"))
+        if bool(slot_previous) != bool(slot_previous_id):
+            issues.append((previous_id_name if slot_previous else previous_name, "missing_pair"))
+        if key and key_id:
+            if key == (values.get("AGENT_SERVICE_API_KEY") or "").strip():
+                issues.append((key_name, "must_differ_from_insp"))
+            if key_id.casefold() == (values.get("AGENT_SERVICE_API_KEY_ID") or "").strip().casefold():
+                issues.append((id_name, "must_differ_from_insp"))
+        if slot_previous and slot_previous_id:
+            if slot_previous == key:
+                issues.append((previous_name, "must_differ_from_current"))
+            if slot_previous_id.casefold() == key_id.casefold():
+                issues.append((previous_id_name, "must_differ_from_current"))
+
+    auto_key = (values.get("AGENT_S1_AUTO_API_KEY") or "").strip()
+    fallback_key = (values.get("AGENT_S1_FALLBACK_API_KEY") or "").strip()
+    if auto_key and auto_key == fallback_key:
+        issues.append(("AGENT_S1_FALLBACK_API_KEY", "must_differ_from_auto"))
+    auto_id = (values.get("AGENT_S1_AUTO_API_KEY_ID") or "").strip()
+    fallback_id = (values.get("AGENT_S1_FALLBACK_API_KEY_ID") or "").strip()
+    if auto_id and auto_id.casefold() == fallback_id.casefold():
+        issues.append(("AGENT_S1_FALLBACK_API_KEY_ID", "must_differ_from_auto"))
 
     # Keep output deterministic and avoid duplicate diagnostics.
     return list(dict.fromkeys(issues))
