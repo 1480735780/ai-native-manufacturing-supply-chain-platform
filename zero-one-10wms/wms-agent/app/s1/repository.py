@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Mapping, Sequence
 
 from app.s1.state_machine import (
@@ -163,6 +163,45 @@ class PostgresS1CardStore:
 
     async def list_timeout_candidates(self, now: datetime, *, limit: int = 100) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._list_timeout_candidates_sync, now, limit)
+
+    # ---------------- F-023：tick 租约 / 能力开关 / 运行熔断 ----------------
+
+    async def acquire_tick_lease(
+        self, warehouse: str, owner: str, now: datetime, *, lease_seconds: int
+    ) -> tuple[bool, int]:
+        """CAS 抢租约：只有无租约或租约已过期（崩溃自动释放）才接管，接管时 fencing_token +1。"""
+        return await asyncio.to_thread(
+            self._acquire_tick_lease_sync, warehouse, owner, now, lease_seconds
+        )
+
+    async def renew_tick_lease(
+        self,
+        warehouse: str,
+        owner: str,
+        fencing_token: int,
+        now: datetime,
+        *,
+        lease_seconds: int,
+    ) -> bool:
+        """续约：owner 与 fencing_token 必须同时匹配，否则视为已被接管（不再续）。"""
+        return await asyncio.to_thread(
+            self._renew_tick_lease_sync, warehouse, owner, fencing_token, now, lease_seconds
+        )
+
+    async def release_tick_lease(
+        self, warehouse: str, owner: str, fencing_token: int, now: datetime
+    ) -> bool:
+        """释放租约：置 lease_until=NULL，让下一拍可立即接管。"""
+        return await asyncio.to_thread(
+            self._release_tick_lease_sync, warehouse, owner, fencing_token, now
+        )
+
+    async def load_capability_switches(self, warehouse: str) -> dict[str, str]:
+        """返回 {capability_key: execution_mode}；未配置的键不出现在结果里（调用方按 disabled 处理）。"""
+        return await asyncio.to_thread(self._load_capability_switches_sync, warehouse)
+
+    async def load_runtime_guard(self, warehouse: str) -> dict[str, Any] | None:
+        return await asyncio.to_thread(self._load_runtime_guard_sync, warehouse)
 
     def _get_card_sync(self, card_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -482,6 +521,75 @@ class PostgresS1CardStore:
                 "ORDER BY created_at, card_id LIMIT %s",
                 (now, now, now, limit),
             ).fetchall()
+
+    def _acquire_tick_lease_sync(
+        self, warehouse: str, owner: str, now: datetime, lease_seconds: int
+    ) -> tuple[bool, int]:
+        moment = utc_now(now)
+        until = moment + timedelta(seconds=lease_seconds)
+        with self._connect() as conn:
+            row = conn.execute(
+                f"INSERT INTO {SCHEMA}.agent_s1_tick_leases "
+                "(warehouse, lease_owner, fencing_token, lease_until, updated_at) "
+                "VALUES (%s, %s, 1, %s, %s) "
+                f"ON CONFLICT (warehouse) DO UPDATE SET "
+                "lease_owner = EXCLUDED.lease_owner, "
+                f"fencing_token = {SCHEMA}.agent_s1_tick_leases.fencing_token + 1, "
+                "lease_until = EXCLUDED.lease_until, updated_at = EXCLUDED.updated_at "
+                f"WHERE {SCHEMA}.agent_s1_tick_leases.lease_until IS NULL "
+                f"OR {SCHEMA}.agent_s1_tick_leases.lease_until < %s "
+                "RETURNING fencing_token",
+                (warehouse, owner, until, moment, moment),
+            ).fetchone()
+        if row is None:
+            return False, 0
+        return True, int(row["fencing_token"])
+
+    def _renew_tick_lease_sync(
+        self,
+        warehouse: str,
+        owner: str,
+        fencing_token: int,
+        now: datetime,
+        lease_seconds: int,
+    ) -> bool:
+        moment = utc_now(now)
+        until = moment + timedelta(seconds=lease_seconds)
+        with self._connect() as conn:
+            cursor = conn.execute(
+                f"UPDATE {SCHEMA}.agent_s1_tick_leases SET lease_until = %s, updated_at = %s "
+                "WHERE warehouse = %s AND lease_owner = %s AND fencing_token = %s",
+                (until, moment, warehouse, owner, int(fencing_token)),
+            )
+        return cursor.rowcount == 1
+
+    def _release_tick_lease_sync(
+        self, warehouse: str, owner: str, fencing_token: int, now: datetime
+    ) -> bool:
+        moment = utc_now(now)
+        with self._connect() as conn:
+            cursor = conn.execute(
+                f"UPDATE {SCHEMA}.agent_s1_tick_leases SET lease_until = NULL, updated_at = %s "
+                "WHERE warehouse = %s AND lease_owner = %s AND fencing_token = %s",
+                (moment, warehouse, owner, int(fencing_token)),
+            )
+        return cursor.rowcount == 1
+
+    def _load_capability_switches_sync(self, warehouse: str) -> dict[str, str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT capability_key, execution_mode "
+                f"FROM {SCHEMA}.agent_s1_capability_switches WHERE warehouse = %s",
+                (warehouse,),
+            ).fetchall()
+        return {str(row["capability_key"]): str(row["execution_mode"]) for row in rows}
+
+    def _load_runtime_guard_sync(self, warehouse: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            return conn.execute(
+                f"SELECT * FROM {SCHEMA}.agent_s1_runtime_guard WHERE warehouse = %s",
+                (warehouse,),
+            ).fetchone()
 
     @staticmethod
     def _json_text(value: Any) -> str:

@@ -24,6 +24,30 @@ def _split_csv(value: Any) -> Any:
     return [item.strip() for item in text.split(",") if item.strip()]
 
 
+def _parse_headcount_map(value: Any) -> Any:
+    """人力基线映射：接受 JSON 对象，也接受 `DOWN_PICK=3,IN_TRANSIT=2`。
+
+    环境变量里写 JSON 需要双引号，shell 里很容易被吃掉；这里两种写法都支持，
+    避免配置写错直接让服务起不来。
+    """
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text:
+        return {}
+    if text.startswith("{"):
+        return json.loads(text)
+    result: dict[str, int] = {}
+    for item in text.split(","):
+        if not item.strip():
+            continue
+        key, _, raw = item.partition("=")
+        if not key.strip() or not raw.strip():
+            raise ValueError(f"人力基线格式非法：{item}")
+        result[key.strip()] = int(raw.strip())
+    return result
+
+
 class Settings(BaseSettings):
     """服务配置。"""
 
@@ -136,6 +160,42 @@ class Settings(BaseSettings):
     s1_exec_grant_previous_secret: str = Field(
         default="", validation_alias="WMS_AGENT_S1_EXEC_GRANT_PREVIOUS_SECRET"
     )
+    # S1 tick 运行链路（F-023）：读能力开关 → 接真实数据源 → 抢租约 → 落卡。
+    # 默认关闭：开启前必须先在 agent_s1_capability_switches 里配好各轴 execution_mode。
+    s1_tick_enabled: bool = Field(default=False, validation_alias="WMS_AGENT_S1_TICK_ENABLED")
+    # 节拍步长（秒）：设计口径固定 5 分钟一拍。
+    s1_tick_interval_seconds: int = Field(
+        default=300, validation_alias="WMS_AGENT_S1_TICK_INTERVAL_SECONDS"
+    )
+    # 租约时长（秒）：超过该时长无心跳视为进程崩溃，租约自动释放（设计口径 90 秒）。
+    s1_tick_lease_seconds: int = Field(
+        default=90, validation_alias="WMS_AGENT_S1_TICK_LEASE_SECONDS"
+    )
+    # 租约心跳续约周期（秒）：设计口径 30 秒续一次。
+    s1_tick_heartbeat_seconds: int = Field(
+        default=30, validation_alias="WMS_AGENT_S1_TICK_HEARTBEAT_SECONDS"
+    )
+    # 单拍总预算（秒）：设计口径 15 秒（取数 + 算式 + 落库），超时整拍放弃。
+    s1_tick_budget_seconds: float = Field(
+        default=15.0, validation_alias="WMS_AGENT_S1_TICK_BUDGET_SECONDS"
+    )
+    # 各工序人力基线（JSON，如 {"DOWN_PICK": 3}）：尚未接真实工时系统前的显式配置值，
+    # 卡片一律带 cold_start 徽标，不允许当成实测。也接受 DOWN_PICK=3,IN_TRANSIT=2 这种写法。
+    s1_tick_headcount_by_stage: Annotated[dict[str, int], NoDecode] = Field(
+        default_factory=dict, validation_alias="WMS_AGENT_S1_TICK_HEADCOUNT_BY_STAGE"
+    )
+    # 人均基准节拍（件/分钟·人）：同样是显式配置基线。
+    s1_tick_base_rate_per_minute: float = Field(
+        default=1.0, validation_alias="WMS_AGENT_S1_TICK_BASE_RATE_PER_MINUTE"
+    )
+    # 策略版本号：进入快照与卡片指纹，换版本即换一批新卡。
+    s1_tick_policy_version: str = Field(
+        default="v1", validation_alias="WMS_AGENT_S1_TICK_POLICY_VERSION"
+    )
+    # 冷启动降级（TBD-1）：为真时轴一只出 WIP 红黄灯，不自动切线。
+    s1_tick_cold_start: bool = Field(
+        default=True, validation_alias="WMS_AGENT_S1_TICK_COLD_START"
+    )
     service_warehouse: str | None = Field(
         default=None, validation_alias="WMS_AGENT_SERVICE_WAREHOUSE"
     )
@@ -189,6 +249,11 @@ class Settings(BaseSettings):
     @classmethod
     def _parse_list_env(cls, value: Any) -> Any:
         return _split_csv(value)
+
+    @field_validator("s1_tick_headcount_by_stage", mode="before")
+    @classmethod
+    def _parse_headcount_env(cls, value: Any) -> Any:
+        return _parse_headcount_map(value)
 
     @property
     def bind(self) -> str:

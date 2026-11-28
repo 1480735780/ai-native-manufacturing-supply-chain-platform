@@ -1,0 +1,311 @@
+"""S1 tick 运行链路：能力开关 → 运行熔断 → 租约 → 真实数据源 → 落卡。
+
+这一层把 F-021（轴引擎）与 F-022（落库 + 抽屉）接成真正会自己跑的链路：
+每 5 分钟一拍，先读能力开关与运行熔断闸，再抢节拍租约，最后取真实作业水位、
+算候选卡并落库。
+
+刻意不做的事：
+- 不引入通用 cron（固定 5 分钟步长，槽位按 epoch 对齐，重启落在同一槽位即幂等重放）；
+- 不在拿不到真实数据时用默认值凑一拍的 WIP（宁可这一拍不出卡）；
+- 不在熔断态推新卡（`degraded=true` 只采不推：快照照落，卡片不建）；
+- 不碰 ExecGrant 业务端点、前端与 live 放行（用户已明确本片不做）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Callable
+
+from app.config import Settings
+from app.s1.card_service import S1CardService, build_snapshot_row
+from app.s1.ops_source import OpsSnapshotSource, OpsSourceUnavailable
+from app.s1.repository import PostgresS1CardStore
+from app.s1.tick import evaluate, freeze_snapshot
+from app.scan.worker import worker_identity
+
+logger = logging.getLogger(__name__)
+
+# 一拍的结果状态。
+RUN_OK = "ok"
+RUN_DEGRADED = "degraded"
+RUN_SKIPPED = "skipped"
+RUN_FAILED = "failed"
+
+# 工序顺序：下架段 → 在途段 → 复核段（与 PRD §5 轴二三段口径一致）。
+STAGE_ORDER = ("DOWN_PICK", "IN_TRANSIT", "LOAD_RECHECK")
+
+
+@dataclass(frozen=True)
+class TickRunOutcome:
+    """一拍的结果摘要；供日志、测试断言与后续观测使用。"""
+
+    status: str
+    reason: str
+    warehouse: str
+    tick_at: datetime
+    cards_created: int = 0
+    cards_replayed: int = 0
+    blocked: int = 0
+    snapshot_saved: bool = False
+    warnings: tuple[str, ...] = ()
+
+
+class S1TickRunner:
+    """执行一拍：读开关与熔断 → 抢租约 → 取数 → 算 → 落卡。"""
+
+    def __init__(
+        self,
+        store: PostgresS1CardStore,
+        card_service: S1CardService,
+        source: OpsSnapshotSource,
+        settings: Settings,
+        *,
+        owner: str | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._store = store
+        self._card_service = card_service
+        self._source = source
+        self._settings = settings
+        # 仓库在数据源构造时就固定了，这里缓存一份避免每拍再取。
+        self._warehouse = source.warehouse
+        # 租约持有者标识沿用巡检 worker 的约定（主机 + 进程 + 随机后缀）。
+        self._owner = owner or worker_identity()
+        self._clock = clock or (lambda: datetime.now().astimezone())
+
+    @property
+    def owner(self) -> str:
+        return self._owner
+
+    @property
+    def warehouse(self) -> str:
+        return self._warehouse
+
+    async def run_once(self, tick_at: datetime | None = None) -> TickRunOutcome:
+        """跑一拍。
+
+        ``tick_at`` 是快照的业务时刻（调度器给槽位对齐值）；租约与熔断判断用真实当前时刻。
+        """
+        warehouse = self._warehouse
+        now = self._clock()
+        moment = tick_at or now
+        switches = await self._store.load_capability_switches(warehouse)
+        guard = await self._store.load_runtime_guard(warehouse)
+        degraded = bool(guard and guard.get("degraded"))
+        degrade_reason = str(guard.get("degrade_reason") or "") if guard else ""
+
+        acquired, fencing_token = await self._store.acquire_tick_lease(
+            warehouse, self._owner, now, lease_seconds=self._settings.s1_tick_lease_seconds
+        )
+        if not acquired:
+            return TickRunOutcome(
+                status=RUN_SKIPPED,
+                reason="lease_held_by_other_worker",
+                warehouse=warehouse,
+                tick_at=moment,
+            )
+
+        lease_lost = asyncio.Event()
+        heartbeat = asyncio.create_task(
+            self._heartbeat(warehouse, fencing_token, lease_lost),
+            name="s1-tick-heartbeat",
+        )
+        try:
+            async with asyncio.timeout(self._settings.s1_tick_budget_seconds):
+                return await self._run_tick(
+                    moment=moment,
+                    switches=switches,
+                    degraded=degraded,
+                    degrade_reason=degrade_reason,
+                    lease_lost=lease_lost,
+                )
+        except TimeoutError:
+            logger.warning("S1 tick 超预算（%.1fs）：仓库=%s", self._settings.s1_tick_budget_seconds, warehouse)
+            return TickRunOutcome(
+                status=RUN_FAILED,
+                reason="budget_exceeded",
+                warehouse=warehouse,
+                tick_at=moment,
+            )
+        finally:
+            heartbeat.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await heartbeat
+            with contextlib.suppress(Exception):
+                await self._store.release_tick_lease(warehouse, self._owner, fencing_token, now)
+
+    async def _run_tick(
+        self,
+        *,
+        moment: datetime,
+        switches: dict[str, str],
+        degraded: bool,
+        degrade_reason: str,
+        lease_lost: asyncio.Event,
+    ) -> TickRunOutcome:
+        warehouse = self._warehouse
+        try:
+            ops = await self._source.fetch()
+        except OpsSourceUnavailable as exc:
+            # 拿不到真实作业水位就不算这一拍：宁可不出卡，也不推虚构的瓶口。
+            logger.warning("S1 tick 数据源不可用：仓库=%s 原因=%s", warehouse, exc.reason)
+            return TickRunOutcome(
+                status=RUN_SKIPPED,
+                reason=f"ops_source_unavailable:{exc.reason}",
+                warehouse=warehouse,
+                tick_at=moment,
+            )
+        if lease_lost.is_set():
+            return TickRunOutcome(
+                status=RUN_SKIPPED,
+                reason="lease_lost",
+                warehouse=warehouse,
+                tick_at=moment,
+            )
+
+        snapshot = freeze_snapshot(
+            warehouse=warehouse,
+            tick_at=moment,
+            wip=ops.wip,
+            headcount_by_stage=self._settings.s1_tick_headcount_by_stage,
+            base_rate_per_minute=self._settings.s1_tick_base_rate_per_minute,
+            policy_version=self._settings.s1_tick_policy_version,
+            capability=switches,
+            in_flight=ops.in_flight,
+            stage_order=STAGE_ORDER,
+            notes=self._notes(ops),
+        )
+        result = evaluate(snapshot, cold_start=self._settings.s1_tick_cold_start)
+
+        if degraded:
+            # 只采不推：熔断闸拉响时冻结并落快照，但不建任何新卡。
+            await self._store.save_snapshot(build_snapshot_row(snapshot))
+            logger.warning(
+                "S1 tick 处于降级态（只采不推）：仓库=%s 原因=%s", warehouse, degrade_reason or "degraded"
+            )
+            return TickRunOutcome(
+                status=RUN_DEGRADED,
+                reason=degrade_reason or "degraded",
+                warehouse=warehouse,
+                tick_at=moment,
+                snapshot_saved=True,
+                warnings=result.warnings,
+            )
+
+        persisted = await self._card_service.persist_tick(result)
+        created = sum(1 for item in persisted.cards if item.created)
+        replayed = sum(1 for item in persisted.cards if not item.created)
+        return TickRunOutcome(
+            status=RUN_OK,
+            reason="ok",
+            warehouse=warehouse,
+            tick_at=moment,
+            cards_created=created,
+            cards_replayed=replayed,
+            blocked=len(persisted.blocked),
+            snapshot_saved=True,
+            warnings=persisted.warnings,
+        )
+
+    async def _heartbeat(
+        self, warehouse: str, fencing_token: int, lease_lost: asyncio.Event
+    ) -> None:
+        """按心跳周期续约；续约失败说明租约已被别人接管，本拍随即中止。"""
+        interval = max(1.0, float(self._settings.s1_tick_heartbeat_seconds))
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                renewed = await self._store.renew_tick_lease(
+                    warehouse,
+                    self._owner,
+                    fencing_token,
+                    self._clock(),
+                    lease_seconds=self._settings.s1_tick_lease_seconds,
+                )
+            except Exception as exc:  # noqa: BLE001 - 心跳失败不能拖垮整拍
+                logger.warning("S1 tick 心跳异常：%s", type(exc).__name__)
+                continue
+            if not renewed:
+                logger.warning("S1 tick 租约续约失败（已被接管）：仓库=%s", warehouse)
+                lease_lost.set()
+                return
+
+    def _notes(self, ops) -> dict[str, object]:
+        """快照附注：数据来源与观测时刻都进快照，便于事后核对。"""
+        notes: dict[str, object] = dict(ops.notes)
+        notes["recent_event_count"] = ops.recent_event_count
+        notes["today_event_count"] = ops.today_event_count
+        notes["headcount_source"] = "config_baseline"
+        notes["base_rate_source"] = "config_baseline"
+        return notes
+
+
+class S1TickScheduler:
+    """固定 5 分钟步长的节拍调度；同一槽位只跑一次。"""
+
+    def __init__(
+        self,
+        runner: S1TickRunner,
+        *,
+        interval_seconds: float = 300.0,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._runner = runner
+        self._interval_seconds = float(interval_seconds)
+        self._clock = clock or (lambda: datetime.now().astimezone())
+        self._task: asyncio.Task[None] | None = None
+        self._last_slot_id: int | None = None
+
+    @property
+    def last_slot_id(self) -> int | None:
+        return self._last_slot_id
+
+    def slot_id(self, now: datetime) -> int:
+        return int(now.timestamp() // self._interval_seconds)
+
+    def slot_start(self, now: datetime) -> datetime:
+        """槽位起点：与 epoch 对齐，保证重启后同一槽位得到同一个 tick_at。"""
+        epoch = int(now.timestamp())
+        return datetime.fromtimestamp(
+            epoch - (epoch % int(self._interval_seconds)), tz=now.tzinfo
+        )
+
+    async def start(self) -> None:
+        if self._task is None:
+            self._task = asyncio.create_task(self._run(), name="s1-tick-scheduler")
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
+
+    async def run_slot(self, now: datetime | None = None) -> TickRunOutcome | None:
+        """处理当前槽位；同一槽位重复触发直接跳过。"""
+        moment = now or self._clock()
+        slot = self.slot_id(moment)
+        if slot == self._last_slot_id:
+            return None
+        self._last_slot_id = slot
+        return await self._runner.run_once(self.slot_start(moment))
+
+    async def _run(self) -> None:
+        while True:
+            try:
+                outcome = await self.run_slot()
+                if outcome is not None:
+                    logger.info(
+                        "S1 tick 完成：状态=%s 原因=%s 新卡=%d 重放=%d",
+                        outcome.status,
+                        outcome.reason,
+                        outcome.cards_created,
+                        outcome.cards_replayed,
+                    )
+            except Exception as exc:  # noqa: BLE001 - 调度失败不能拖垮服务
+                logger.warning("S1 tick 调度失败: %s", type(exc).__name__)
+            await asyncio.sleep(self._interval_seconds)

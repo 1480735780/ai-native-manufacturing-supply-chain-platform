@@ -8,7 +8,7 @@
 - `POST /agent/scan`、`GET /agent/scans/{id}`、`POST /agent/scans/{id}/retry`、
   `GET /agent/alerts`、`POST /agent/alerts/{id}/{ack,resolve,ignore}`（F-015，需合法 JWT）
 - `GET /agent/s1/drawer/feed`（F-022，需人类 JWT，服务令牌 403）
-- 巡检配置强制单仓（多仓拒绝启动）；队列 worker、SLA 超时看门狗与最小内部调度随 lifespan 启停
+- 巡检配置强制单仓（多仓拒绝启动）；队列 worker、SLA 超时看门狗、S1 tick 节拍调度与最小内部调度随 lifespan 启停
 """
 
 from __future__ import annotations
@@ -33,8 +33,10 @@ from app.security import AuthError
 from app.service_token import ServiceTokenCache, reset_service_token_cache, set_service_token_cache
 from app.s1.card_service import S1CardService
 from app.s1.lifecycle import S1LifecycleScheduler, S1TimeoutWatcher
+from app.s1.ops_source import OpsSnapshotSource
 from app.s1.router import router as s1_router
 from app.s1.repository import PostgresS1CardStore
+from app.s1.tick_runner import S1TickRunner, S1TickScheduler
 from app.storage import build_store
 from app.tools.gateway_client import GatewayClient
 
@@ -74,6 +76,28 @@ def create_app() -> FastAPI:
         if s1_store is not None
         else None
     )
+    s1_card_service = S1CardService(s1_store) if s1_store is not None else None
+    # S1 tick 运行链路：只有 PG 后端且显式开启才装配，避免误发新卡。
+    s1_tick_runner = None
+    s1_tick_scheduler = None
+    if s1_store is not None and s1_card_service is not None and settings.s1_tick_enabled:
+        s1_warehouse = settings.service_warehouse or (
+            settings.scan_warehouses[0] if settings.scan_warehouses else ""
+        )
+        s1_source = OpsSnapshotSource(
+            GatewayClient(settings.gateway_url, timeout_seconds=settings.tool_timeout_seconds),
+            settings,
+            warehouse=s1_warehouse,
+        )
+        s1_tick_runner = S1TickRunner(
+            store=s1_store,
+            card_service=s1_card_service,
+            source=s1_source,
+            settings=settings,
+        )
+        s1_tick_scheduler = S1TickScheduler(
+            s1_tick_runner, interval_seconds=settings.s1_tick_interval_seconds
+        )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -122,9 +146,13 @@ def create_app() -> FastAPI:
         await retention.start()
         if app.state.s1_lifecycle is not None:
             await app.state.s1_lifecycle.start()
+        if app.state.s1_tick_scheduler is not None:
+            await app.state.s1_tick_scheduler.start()
         try:
             yield
         finally:
+            if app.state.s1_tick_scheduler is not None:
+                await app.state.s1_tick_scheduler.stop()
             if app.state.s1_lifecycle is not None:
                 await app.state.s1_lifecycle.stop()
             await retention.stop()
@@ -139,8 +167,10 @@ def create_app() -> FastAPI:
     app.state.store = store
     app.state.scan_store = scan_store
     app.state.s1_store = s1_store
-    app.state.s1_card_service = S1CardService(s1_store) if s1_store is not None else None
+    app.state.s1_card_service = s1_card_service
     app.state.s1_lifecycle = s1_lifecycle
+    app.state.s1_tick_runner = s1_tick_runner
+    app.state.s1_tick_scheduler = s1_tick_scheduler
     app.include_router(health.router, prefix="/agent")
     app.include_router(tools.router, prefix="/agent")
     app.include_router(query.router, prefix="/agent")
