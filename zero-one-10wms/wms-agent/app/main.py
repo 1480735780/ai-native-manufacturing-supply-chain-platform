@@ -7,7 +7,8 @@
 - `GET /agent/trace/{traceId}`（需合法 JWT，F-010）
 - `POST /agent/scan`、`GET /agent/scans/{id}`、`POST /agent/scans/{id}/retry`、
   `GET /agent/alerts`、`POST /agent/alerts/{id}/{ack,resolve,ignore}`（F-015，需合法 JWT）
-- 巡检配置强制单仓（多仓拒绝启动）；队列 worker 与最小内部调度随 lifespan 启停
+- `GET /agent/s1/drawer/feed`（F-022，需人类 JWT，服务令牌 403）
+- 巡检配置强制单仓（多仓拒绝启动）；队列 worker、SLA 超时看门狗与最小内部调度随 lifespan 启停
 """
 
 from __future__ import annotations
@@ -30,6 +31,10 @@ from app.scan.scheduler import ScanScheduler
 from app.scan.worker import ScanWorker
 from app.security import AuthError
 from app.service_token import ServiceTokenCache, reset_service_token_cache, set_service_token_cache
+from app.s1.card_service import S1CardService
+from app.s1.lifecycle import S1LifecycleScheduler, S1TimeoutWatcher
+from app.s1.router import router as s1_router
+from app.s1.repository import PostgresS1CardStore
 from app.storage import build_store
 from app.tools.gateway_client import GatewayClient
 
@@ -59,17 +64,33 @@ def create_app() -> FastAPI:
     settings.alert_recipients = list(scan_config.document.notifications.recipients)
     store = build_store(settings)
     scan_store = build_scan_store(settings.store_backend, settings.db_url)
+    s1_store = (
+        PostgresS1CardStore(settings.db_url)
+        if settings.store_backend == "postgres" and settings.db_url
+        else None
+    )
+    s1_lifecycle = (
+        S1LifecycleScheduler(S1TimeoutWatcher(s1_store))
+        if s1_store is not None
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         """启动时确保 PG schema 存在；巡检 store 故障则拒绝启动。"""
-        for label, target in (("trace", app.state.store), ("scan", app.state.scan_store)):
+        for label, target in (
+            ("trace", app.state.store),
+            ("scan", app.state.scan_store),
+            ("s1", app.state.s1_store),
+        ):
+            if target is None:
+                continue
             ensure_schema = getattr(target, "ensure_schema", None)
             if ensure_schema is not None:
                 try:
                     logger.info("%s schema ready: %s", label, await ensure_schema())
                 except ScanStoreUnavailableError:
-                    if label == "scan":
+                    if label in {"scan", "s1"}:
                         # PG 故障拒绝：巡检依赖持久队列，不允许降级内存
                         raise
                     logger.warning("trace schema unavailable")
@@ -99,9 +120,13 @@ def create_app() -> FastAPI:
         # 保留与归档（ADR-020）：retention_enabled=false（默认）时 start() 只记一条日志
         retention = RetentionScheduler(store=app.state.scan_store, settings=settings)
         await retention.start()
+        if app.state.s1_lifecycle is not None:
+            await app.state.s1_lifecycle.start()
         try:
             yield
         finally:
+            if app.state.s1_lifecycle is not None:
+                await app.state.s1_lifecycle.stop()
             await retention.stop()
             await scheduler.stop()
             await worker.stop()
@@ -113,10 +138,14 @@ def create_app() -> FastAPI:
     app.state.scan_config = scan_config
     app.state.store = store
     app.state.scan_store = scan_store
+    app.state.s1_store = s1_store
+    app.state.s1_card_service = S1CardService(s1_store) if s1_store is not None else None
+    app.state.s1_lifecycle = s1_lifecycle
     app.include_router(health.router, prefix="/agent")
     app.include_router(tools.router, prefix="/agent")
     app.include_router(query.router, prefix="/agent")
     app.include_router(scan_router, prefix="/agent")
+    app.include_router(s1_router, prefix="/agent")
 
     @app.exception_handler(AuthError)
     async def _auth_error_handler(request: Request, exc: AuthError) -> JSONResponse:

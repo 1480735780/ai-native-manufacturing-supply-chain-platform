@@ -276,7 +276,12 @@ def evaluate(
                         data_source_badge=_badge(axis3_mode),
                         executable=False,
                         cold_start=cold_start,
-                        target_scope={"stage": signals.stage, "scope": verdict.scope},
+                        target_scope={
+                            "stage": signals.stage,
+                            "scope": verdict.scope,
+                            "team_code": signals.team_code,
+                            "person_id": signals.person_id,
+                        },
                         children=("IT",),
                     )
                 )
@@ -300,7 +305,12 @@ def evaluate(
                     data_source_badge=_badge(axis3_mode),
                     executable=axis3_mode == MODE_LIVE,
                     cold_start=cold_start,
-                    target_scope={"stage": signals.stage, "scope": verdict.scope},
+                    target_scope={
+                        "stage": signals.stage,
+                        "scope": verdict.scope,
+                        "team_code": signals.team_code,
+                        "person_id": signals.person_id,
+                    },
                 )
             )
             stall_delta[signals.stage] = (

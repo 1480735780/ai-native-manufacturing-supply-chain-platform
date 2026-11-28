@@ -46,6 +46,8 @@ class TransitionContext:
     cooldown_active: bool = False
     first_stage_minutes: int | None = None
     second_stage_minutes: int | None = None
+    initial_escalate_at: datetime | None = None
+    initial_fallback_at: datetime | None = None
     hard_rule_passed: bool = False
     anomaly_exists: bool = False
     anomaly_cleared: bool = False
@@ -224,10 +226,17 @@ def resolve_transition(
     elif rule_no == 4:
         if not context.threshold_met or not context.hard_rule_passed or context.cooldown_active:
             raise TransitionConflict("规则 4 要求命中阈值、通过硬规则且不在冷却期")
-        first = _minutes(context.first_stage_minutes, "first_stage_minutes")
-        second = _minutes(context.second_stage_minutes, "second_stage_minutes")
-        effects["escalate_at"] = now + timedelta(minutes=first)
-        effects["fallback_at"] = now + timedelta(minutes=first + second)
+        if context.initial_escalate_at is not None:
+            effects["escalate_at"] = utc_now(context.initial_escalate_at)
+        else:
+            first = _minutes(context.first_stage_minutes, "first_stage_minutes")
+            effects["escalate_at"] = now + timedelta(minutes=first)
+        if context.initial_fallback_at is not None:
+            effects["fallback_at"] = utc_now(context.initial_fallback_at)
+        else:
+            second = _minutes(context.second_stage_minutes, "second_stage_minutes")
+            first_minutes = int((effects["escalate_at"] - now).total_seconds() // 60)
+            effects["fallback_at"] = now + timedelta(minutes=first_minutes + second)
         effects["escalation_level"] = 0
     elif rule_no == 5:
         if int(card.get("escalation_level") or 0) != 0:

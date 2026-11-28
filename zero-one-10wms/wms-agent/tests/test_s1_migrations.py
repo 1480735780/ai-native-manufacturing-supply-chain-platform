@@ -119,9 +119,9 @@ def _insert_metric(conn, metrics: dict) -> None:
 
 def test_s1_migrations_are_discovered_in_order_and_paired() -> None:
     migrations = {item.version: item for item in migration_runner.discover_migrations()}
-    assert set(range(13, 21)).issubset(migrations)
-    assert sorted(migrations)[:20] == list(range(1, 21))
-    for version in range(13, 21):
+    assert set(range(13, 22)).issubset(migrations)
+    assert sorted(migrations)[:21] == list(range(1, 22))
+    for version in range(13, 22):
         migration = migrations[version]
         assert migration.up_path.is_file()
         assert migration.down_path.is_file()
@@ -152,10 +152,10 @@ def test_s1_schema_catalog_and_idempotent_apply_on_postgres() -> None:
         versions = {
             row[0]
             for row in conn.execute(
-                "SELECT version FROM wms_agent.schema_migrations WHERE version BETWEEN 13 AND 20"
+                "SELECT version FROM wms_agent.schema_migrations WHERE version BETWEEN 13 AND 21"
             ).fetchall()
         }
-        assert versions == set(range(13, 21))
+        assert versions == set(range(13, 22))
 
         snapshot_fk_count = conn.execute(
             """
@@ -484,6 +484,13 @@ def test_s1_down_scripts_backup_every_table_in_reverse_order_on_postgres() -> No
             """
         )
 
+        conn.execute(migrations[21].down_path.read_text(encoding="utf-8"))
+        assert conn.execute(
+            """
+            SELECT count(*) FROM pg_indexes
+            WHERE schemaname = 'wms_agent' AND indexname = 'uq_s1_active_card_fingerprint'
+            """
+        ).fetchone()[0] == 0
         conn.execute(migrations[20].down_path.read_text(encoding="utf-8"))
         assert conn.execute(
             """

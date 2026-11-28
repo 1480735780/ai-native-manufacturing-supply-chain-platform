@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass, replace
-from typing import Any, Mapping
+from datetime import datetime
+from typing import Any, Mapping, Sequence
 
 from app.s1.state_machine import (
     Actor,
@@ -31,6 +33,15 @@ CARD_COLUMNS = (
 JSON_CARD_COLUMNS = frozenset(
     {"snapshot_summary", "evidence_checklist", "formula_trace", "plans"}
 )
+TERMINAL_CARD_STATES = ("CLOSED_EXITED", "CLOSED_MANUAL", "CLOSED_CLEARED", "CLOSED_HEALED")
+DRAWER_CARD_STATES = (
+    "OBSERVING", "PENDING_ACTION", "ESCALATED", "FALLBACK_TRIGGERED", "CLAIMED",
+    "VERIFYING", "EXECUTING", "PARTIAL_FAILED", "ESCALATED_RELAPSE",
+)
+JSON_SNAPSHOT_COLUMNS = frozenset(
+    {"wip_payload", "operator_rates", "in_flight_tasks", "slow_budget_hours",
+     "policy_snapshot", "capability_snapshot"}
+)
 
 
 @dataclass(frozen=True)
@@ -38,6 +49,10 @@ class TransitionResult:
     card: dict[str, Any]
     event: dict[str, Any]
     replayed: bool
+
+
+class SnapshotConflict(StateMachineError):
+    """同仓同拍已存在内容不同的快照。"""
 
 
 class PostgresS1CardStore:
@@ -70,6 +85,7 @@ class PostgresS1CardStore:
         actor: Actor,
         context: TransitionContext,
         idempotency_token: str,
+        evidence: Sequence[Mapping[str, Any]] = (),
     ) -> TransitionResult:
         return await asyncio.to_thread(
             self._create_card_sync,
@@ -78,6 +94,7 @@ class PostgresS1CardStore:
             actor=actor,
             context=context,
             idempotency_token=idempotency_token,
+            evidence=[dict(item) for item in evidence],
         )
 
     async def transition(
@@ -107,6 +124,46 @@ class PostgresS1CardStore:
     async def get_card(self, card_id: str) -> dict[str, Any] | None:
         return await asyncio.to_thread(self._get_card_sync, card_id)
 
+    async def save_snapshot(self, snapshot: Mapping[str, Any]) -> dict[str, Any]:
+        return await asyncio.to_thread(self._save_snapshot_sync, dict(snapshot))
+
+    async def find_active_card(self, warehouse: str, fingerprint: str) -> dict[str, Any] | None:
+        return await asyncio.to_thread(self._find_active_card_sync, warehouse, fingerprint)
+
+    async def append_evidence(self, card_id: str, evidence: Sequence[Mapping[str, Any]]) -> None:
+        await asyncio.to_thread(self._append_evidence_sync, card_id, [dict(item) for item in evidence])
+
+    async def list_drawer_cards(
+        self,
+        *,
+        warehouse: str,
+        team_codes: list[str] | None = None,
+        cus_codes: list[str] | None = None,
+        card_types: list[str] | None = None,
+        states: list[str] | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], datetime]:
+        return await asyncio.to_thread(
+            self._list_drawer_cards_sync,
+            warehouse=warehouse,
+            team_codes=team_codes,
+            cus_codes=cus_codes,
+            card_types=card_types,
+            states=states,
+            limit=limit,
+            offset=offset,
+        )
+
+    async def scoped_team_codes(self, user_id: str, warehouse: str) -> list[str]:
+        return await asyncio.to_thread(self._scoped_team_codes_sync, user_id, warehouse)
+
+    async def scoped_customer_codes(self, user_id: str, warehouse: str, role_code: str) -> list[str]:
+        return await asyncio.to_thread(self._scoped_customer_codes_sync, user_id, warehouse, role_code)
+
+    async def list_timeout_candidates(self, now: datetime, *, limit: int = 100) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._list_timeout_candidates_sync, now, limit)
+
     def _get_card_sync(self, card_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
             return conn.execute(
@@ -122,6 +179,7 @@ class PostgresS1CardStore:
         actor: Actor,
         context: TransitionContext,
         idempotency_token: str,
+        evidence: Sequence[Mapping[str, Any]],
     ) -> TransitionResult:
         self._validate_token(idempotency_token)
         card_id = str(card.get("card_id") or "")
@@ -170,6 +228,7 @@ class PostgresS1CardStore:
                         self._assert_same_request(replay, digest)
                         return TransitionResult(existing, replay, True)
                     raise TransitionConflict("card_id 已存在且不是同一幂等请求")
+                self._insert_evidence_rows(conn, card_id, evidence)
                 event = self._insert_event(
                     conn,
                     card_id=card_id,
@@ -278,6 +337,166 @@ class PostgresS1CardStore:
                     request_hash=digest,
                 )
                 return TransitionResult(updated, event, False)
+
+    def _save_snapshot_sync(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        columns = (
+            "snapshot_id", "warehouse", "tick_at", "wip_payload", "operator_rates",
+            "in_flight_tasks", "slow_budget_hours", "policy_version", "policy_hash",
+            "policy_snapshot", "capability_snapshot", "expires_at",
+        )
+        values = {column: snapshot.get(column) for column in columns}
+        placeholders = ", ".join(["%s"] * len(columns))
+        params = [self._adapt_snapshot_value(column, values[column]) for column in columns]
+        with self._connect() as conn:
+            with conn.transaction():
+                inserted = conn.execute(
+                    f"INSERT INTO {SCHEMA}.agent_s1_snapshots ({', '.join(columns)}) "
+                    f"VALUES ({placeholders}) ON CONFLICT (warehouse, tick_at) DO NOTHING RETURNING *",
+                    tuple(params),
+                ).fetchone()
+                if inserted is not None:
+                    return inserted
+                existing = conn.execute(
+                    f"SELECT * FROM {SCHEMA}.agent_s1_snapshots "
+                    "WHERE warehouse = %s AND tick_at = %s",
+                    (values["warehouse"], values["tick_at"]),
+                ).fetchone()
+                if existing is None:
+                    raise SnapshotConflict("快照并发写入后无法读取")
+                for key in columns:
+                    if key in JSON_SNAPSHOT_COLUMNS:
+                        same = self._json_text(existing[key]) == self._json_text(values[key])
+                    else:
+                        same = existing[key] == values[key]
+                    if not same:
+                        raise SnapshotConflict(f"同仓同拍快照内容冲突：{key}")
+                return existing
+
+    def _find_active_card_sync(self, warehouse: str, fingerprint: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            return conn.execute(
+                f"SELECT * FROM {SCHEMA}.agent_s1_cards "
+                "WHERE warehouse = %s AND fingerprint = %s "
+                "AND state NOT IN ('CLOSED_EXITED','CLOSED_MANUAL','CLOSED_CLEARED','CLOSED_HEALED') "
+                "ORDER BY created_at DESC LIMIT 1",
+                (warehouse, fingerprint),
+            ).fetchone()
+
+    def _append_evidence_sync(self, card_id: str, evidence: list[dict[str, Any]]) -> None:
+        with self._connect() as conn:
+            with conn.transaction():
+                self._insert_evidence_rows(conn, card_id, evidence, ignore_conflict=True)
+
+    def _list_drawer_cards_sync(
+        self,
+        *,
+        warehouse: str,
+        team_codes: list[str] | None,
+        cus_codes: list[str] | None,
+        card_types: list[str] | None,
+        states: list[str] | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[dict[str, Any]], datetime]:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise StateMachineError("limit 必须在 1..100，offset 不能为负")
+        with self._connect() as conn:
+            server_now = conn.execute("SELECT clock_timestamp() AS server_now").fetchone()["server_now"]
+            if team_codes == [] or cus_codes == [] or card_types == [] or states == []:
+                return [], server_now
+            where = ["warehouse = %s", "state = ANY(%s)"]
+            params: list[Any] = [warehouse, list(states or DRAWER_CARD_STATES)]
+            if card_types is not None:
+                where.append("card_type = ANY(%s)")
+                params.append(card_types)
+            if team_codes is not None:
+                where.append("team_code = ANY(%s)")
+                params.append(team_codes)
+            if cus_codes is not None:
+                where.append("cus_code = ANY(%s)")
+                params.append(cus_codes)
+            params.extend((limit, offset))
+            rows = conn.execute(
+                f"SELECT * FROM {SCHEMA}.agent_s1_cards WHERE {' AND '.join(where)} "
+                "ORDER BY escalate_at NULLS LAST, fallback_at NULLS LAST, created_at, card_id "
+                "LIMIT %s OFFSET %s",
+                tuple(params),
+            ).fetchall()
+            return rows, server_now
+
+    def _scoped_team_codes_sync(self, user_id: str, warehouse: str) -> list[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT DISTINCT team_code FROM {SCHEMA}.agent_user_team_scope "
+                "WHERE user_id = %s AND warehouse = %s AND revoked_at IS NULL "
+                "AND effective_from <= now() AND (effective_to IS NULL OR effective_to > now())",
+                (user_id, warehouse),
+            ).fetchall()
+            return [row["team_code"] for row in rows]
+
+    def _scoped_customer_codes_sync(self, user_id: str, warehouse: str, role_code: str) -> list[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT DISTINCT cus_code FROM {SCHEMA}.agent_user_customer_scope "
+                "WHERE user_id = %s AND warehouse = %s AND role_code = %s AND revoked_at IS NULL "
+                "AND effective_from <= now() AND (effective_to IS NULL OR effective_to > now())",
+                (user_id, warehouse, role_code),
+            ).fetchall()
+            return [row["cus_code"] for row in rows]
+
+    @staticmethod
+    def _insert_evidence_rows(
+        conn,
+        card_id: str,
+        evidence: Sequence[Mapping[str, Any]],
+        *,
+        ignore_conflict: bool = False,
+    ) -> None:
+        from psycopg.types.json import Jsonb
+
+        conflict_sql = " ON CONFLICT (card_id, doc_id) DO NOTHING" if ignore_conflict else ""
+        for item in evidence:
+            doc_id = str(item.get("doc_id") or "")
+            doc_kind = str(item.get("doc_kind") or "")
+            if not doc_id or not doc_kind or item.get("payload") is None:
+                raise StateMachineError("证据切片缺少 doc_id/doc_kind/payload")
+            conn.execute(
+                f"INSERT INTO {SCHEMA}.agent_s1_evidence_slices "
+                "(card_id, doc_id, doc_kind, source_ref, payload, content_hash, captured_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)" + conflict_sql,
+                (
+                    card_id, doc_id, doc_kind, item.get("source_ref"),
+                    Jsonb(item["payload"]), item.get("content_hash"),
+                    item.get("captured_at") or datetime.now().astimezone(),
+                ),
+            )
+
+    def _list_timeout_candidates_sync(self, now: datetime, limit: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            return conn.execute(
+                f"SELECT card_id, state, version, escalation_level, escalate_at, fallback_at, "
+                f"claim_deadline_at FROM {SCHEMA}.agent_s1_cards WHERE "
+                "(state = 'PENDING_ACTION' AND escalation_level = 0 AND escalate_at <= %s) OR "
+                "(state = 'ESCALATED' AND escalation_level = 1 AND fallback_at <= %s) OR "
+                "(state = 'CLAIMED' AND claim_deadline_at <= %s) "
+                "ORDER BY created_at, card_id LIMIT %s",
+                (now, now, now, limit),
+            ).fetchall()
+
+    @staticmethod
+    def _json_text(value: Any) -> str:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+
+    @staticmethod
+    def _adapt_snapshot_value(column: str, value: Any) -> Any:
+        if column in {
+            "wip_payload", "operator_rates", "in_flight_tasks", "slow_budget_hours",
+            "policy_snapshot", "capability_snapshot",
+        } and value is not None:
+            from psycopg.types.json import Jsonb
+
+            return Jsonb(value)
+        return value
 
     def _insert_card(self, conn, values: Mapping[str, Any]) -> dict[str, Any] | None:
         columns = [column for column in CARD_COLUMNS if values.get(column) is not None]

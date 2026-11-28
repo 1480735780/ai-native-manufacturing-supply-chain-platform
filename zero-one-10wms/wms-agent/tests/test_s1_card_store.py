@@ -218,8 +218,8 @@ async def test_concurrent_identical_retry_returns_replayed_result(store: Postgre
 async def test_execution_status_update_is_bound_to_card(store: PostgresS1CardStore) -> None:
     card_a = PREFIX + "exec-card-a"
     card_b = PREFIX + "exec-card-b"
-    await _create(store, card_a, evidence_complete=True)
-    await _create(store, card_b, evidence_complete=True)
+    await _create(store, card_a, evidence_complete=True, fingerprint="fp-" + card_a)
+    await _create(store, card_b, evidence_complete=True, fingerprint="fp-" + card_b)
 
     async def start(card_id: str, execution_id: str, token: str) -> None:
         await store.transition(

@@ -35,7 +35,9 @@
       "F-017",
       "F-018",
       "F-019",
-      "F-020"
+      "F-020",
+      "F-021",
+      "F-022"
     ]
   },
   "source_of_truth": [
@@ -681,7 +683,34 @@
         "2026-11-28 实现与验证：新增 wms-agent/app/s1/axes.py（816 行，全纯函数无 I/O）与 app/s1/tick.py（488 行，确定性编排）；轴三 evaluate_stall 采用「相对个人基线达成率 <30% + 积压斜率 >0 + 同区对照正常」三条件，满 5 分钟黄灯、满 15 分钟且三条件同时成立才红灯，基线缺失时降级黄灯（不退化绝对产出判据），peer_output_normal=false 时 scope=ALL_STAGE 且 it_notified=true 并进 checklist；措辞常量 STALL_WORDING=「节点作业异常停摆，请现场排查」+ 三项证据清单（时段核验/上游供货核验/范围对照）。轴二 effective_capacity/net_capacity/queue_wait_minutes（净产能为 0 返回 None，杜绝 Infinity）/wip_forecast/locate_bottleneck（无增长返回 None），调岗按上游支援瓶口、三锁按幅度→观察窗→震荡顺序校验并各自返回阻断原因。轴一 slack_minutes/cut_line（仅 Slack≤0 进切线，ρ=L/t 降序装入 C_rem(T)，放不下即进认赔队列并记 cut_rho）+ DelayCostParts 四项加总。apply_damping 超限只置 degrade_to_r2=True 且 candidates_retained=True。tick.freeze_snapshot 对 wip/人数/能力开关/在途任务全量 deepcopy，TickSnapshot.effective_wip() 把在途任务以 WIP 计入（它们已释放不可重规划）。测试 tests/test_s1_axes.py（33 例）+ tests/test_s1_tick.py（15 例）共 48 例覆盖 verification 全部 8 条；门禁结果：定向 48 passed、带真实 PG 全量见下一行、./init.sh --quick 见本轮记录。",
         "2026-11-28 全量门禁：Python `uv run pytest -o addopts=\"\" -q`（WMS_AGENT_TEST_DB_URL=postgresql://…/wms_agent_scan_test）通过；`./init.sh --quick` 通过；Java 门禁未改动（本片无 Java 变更）。"
       ],
-      "notes": "本片只做轴引擎纯函数与 tick 编排（不落库、不调 LLM、不暴露 HTTP），卡片落库与抽屉 API 属下一片；轴一在冷启动期按 TBD-1 降级（关闭自动切线、只出 WIP 红黄灯与人工拍板），本片以显式入参表达该降级，不隐式假定排班技能表已存在。已知边界：①轴三的 abnormal_minutes 与信号由调用方累计传入，本片不做跨拍状态记忆；②调岗历史需由上层落库后回灌，本片只接受显式 history；③能力开关矩阵以入参 capability 表达，未接 agent_s1_capability_switches 表；④卡片只到候选层，未生成 card_id、未写 agent_s1_cards、未接 HardRuleGateway。测试覆盖 48 例（axes 33 + tick 15），期间修掉三处实现缺陷：reasons 列表与元组拼接的 TypeError（观察窗/震荡熔断两处）、trace.extend(字符串) 逐字符拆分导致算式溯源丢行、以及两处测试口径与三锁顺序不符。"
+      "notes": "本片只做轴引擎纯函数与 tick 编排（不落库、不调 LLM、不暴露 HTTP），卡片落库与抽屉 API 已由 F-022 补齐；轴一在冷启动期按 TBD-1 降级（关闭自动切线、只出 WIP 红黄灯与人工拍板），本片以显式入参表达该降级，不隐式假定排班技能表已存在。已知边界：①轴三的 abnormal_minutes 与信号由调用方累计传入，本片不做跨拍状态记忆；②调岗历史需由上层落库后回灌，本片只接受显式 history；③能力开关矩阵以入参 capability 表达，未接 agent_s1_capability_switches 表；④卡片只到候选层，card_id/落库/硬规则门由 F-022 补齐。测试覆盖 48 例（axes 33 + tick 15），期间修掉三处实现缺陷：reasons 列表与元组拼接的 TypeError（观察窗/震荡熔断两处）、trace.extend(字符串) 逐字符拆分导致算式溯源丢行、以及两处测试口径与三锁顺序不符。"
+    },
+    {
+      "id": "F-022",
+      "priority": 22,
+      "area": "ai-agent",
+      "title": "S1 M1a 第五片：候选卡片落库与抽屉 feed",
+      "user_visible_behavior": "五分钟 tick 的冻结快照与候选卡被持久化，生成稳定 card_id/fingerprint、SLA 升级/兜底时间和原始证据切片；同一活动异常不重复建卡。人类用户可通过 GET /agent/s1/drawer/feed 读取本人角色与数据范围内的卡片，响应必带 serverNow 和实时倒计时，服务令牌被拒绝。",
+      "status": "passing",
+      "verification_level": "unit_pass",
+      "verification": [
+        "TickSnapshot 以确定性 snapshot_id 写入 agent_s1_snapshots，包含 WIP/人员速率/在途任务/策略与能力快照及 7 天 expires_at；同仓同拍内容冲突拒绝复用",
+        "CardCandidate 映射为 card_id/fingerprint、状态、角色、P×R、SLA、算式溯源与证据清单；WIP 红黄灯入观察池，其余阈值卡经 dry-run 硬规则门进入待处置",
+        "卡片、创建事件与 snapshot/formula/checklist/candidate 证据切片在同一 PG 事务写入；证据失败时卡片和事件同回滚",
+        "活动卡片按 warehouse+fingerprint 部分唯一索引去重，重复 tick 返回原卡且不重复事件；结案后允许新复发卡",
+        "按九类卡片 SLA 矩阵设置 escalate_at/fallback_at，STALL_LEADER 认领后启用 30 分钟 claim_deadline_at",
+        "GET /agent/s1/drawer/feed 返回 serverNow、escalate/fallback/claim/verify 倒计时；按 s1_ldr 班组、s1_ops/s1_cs 货主、主管/管理层层级过滤，未知角色与三类服务令牌 403",
+        "真实 PG 验证快照/卡片/证据/事件、活动指纹并发去重、feed 范围与 serverNow；运行 Python 全量与 ./init.sh --quick",
+        "明确未接业务写动作、前端抽屉渲染、live HardRuleGateway 与端点级 ExecGrant E2E"
+      ],
+      "evidence": [
+        "2026-11-28 开工基线：父仓 main @ 7d19e44，zero-one-10wms 为 040000 tree；./init.sh --quick --snapshot PASS；仅保留用户 6 项 baseline。",
+        "2026-11-28 实现：新增 V021 活动指纹部分唯一索引、S1CardService/DryRunHardRuleGateway、快照/证据/feed/SLA 看门狗仓储与生命周期调度；TickResult 可落 agent_s1_snapshots/cards/card_events/evidence_slices，卡片/事件/证据同事务，活动异常去重，TTL_NOTICE 使用到期前 24h/到期绝对 SLA。GET /agent/s1/drawer/feed 返回 serverNow、四类倒计时、20s 轮询提示，按角色—卡型—状态矩阵和班组/货主范围过滤，服务令牌/未知角色 403，受限角色脱敏 snapshotSummary。",
+        "2026-11-28 独立复核修复：live 门改为按候选所属轴能力 fail-closed；R2 降级候选保留；补 s1_ldr/LOW_TRUST_CHECK、s1_ops/TTL_NOTICE 等角色矩阵；轴三 StallSignals 携带 team_code/person_id；货主范围按 role_code 过滤；JSONB tuple/list 归一化避免快照重放误报；SLA 超时看门狗接入 lifespan。",
+        "2026-11-28 验证：F-022 定向 35 passed；Python 带真实 PG 全量 734 passed/12 skipped/1 warning，不带 PG 649 passed/97 skipped；真实 PG 覆盖落卡/证据回滚/并发去重/范围/角色矩阵/serverNow/超时迁移/TTL SLA。本片变更随本轮提交入库。",
+        "2026-11-28 提交方独立复核（与实施方非同一执行者）：逐文件复核 card_service/router/lifecycle/repository/main/V021 与两份新测试，门禁独立复跑——S1 六文件定向 102 passed/15.34s；带真实 PG（wms_agent_scan_test）全量 734 passed/12 skipped/181.09s；./init.sh --quick EXIT=0、40 PASS/0 FAIL（含既有 python 存根误报）；check-feature-json.cjs features=22、in_progress=0、ids 升序、priority 连续 1..22。复核确认：活动卡去重由 V021 部分唯一索引兜底而非应用层先查后插；同拍同指纹 card_id 确定性幂等；live 按候选所属轴能力 fail-closed；服务令牌在任何查询前 403；serverNow 取自 PG clock_timestamp()；受限角色 snapshotSummary 仅剩 tickAt/policyVersion；PG 故障时 s1 ensure_schema 失败拒绝启动不降级。非阻断提示：persist_tick() 尚未进入真实 5 分钟调度，应用当前不会自动产生新卡；DRAWER_CARD_STATES 与 TERMINAL_CARD_STATES 两处终态列表为重复字面量，后续应收敛到单一常量；hasMore 以 len(cards)==limit 推断，恰满一页时多一次空轮询。"
+      ],
+      "notes": "本片收口 passing/unit_pass：快照/候选卡/证据、活动去重、SLA 看门狗和只读 feed 已有真实 PG/HTTP 契约证据，但未接上游 tick 数据源适配器，因此应用不会自动产生新 tick；也未开放审批/执行/补偿/撤销写端点、未实现前端抽屉渲染或 M3 live。HardRuleGateway 仅 dry-run 候选门，真实业务动作仍需后续切片声明 requireExecGrant 并补端点级 E2E。"
     }
   ],
   "_template": {

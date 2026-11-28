@@ -99,6 +99,8 @@ class StallSignals:
     baseline_rate_per_minute: float
     backlog_slope_per_minute: float
     peer_output_normal: bool
+    team_code: str | None = None
+    person_id: str | None = None
 
     @property
     def rate_ratio(self) -> float | None:

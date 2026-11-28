@@ -144,6 +144,8 @@ def _stall_signals(stage: str = "PICK", peers: bool = True) -> StallSignals:
         baseline_rate_per_minute=10.0,
         backlog_slope_per_minute=2.0,
         peer_output_normal=peers,
+        team_code="TEAM-1",
+        person_id="P1",
     )
 
 
@@ -161,6 +163,8 @@ def test_red_stall_produces_leader_card_only_when_live() -> None:
     assert cards[0].priority == "R1"
     assert cards[0].executable is True  # live 才允许一键认领
     assert cards[0].data_source_badge == BADGE_LIVE
+    assert cards[0].target_scope["team_code"] == "TEAM-1"
+    assert cards[0].target_scope["person_id"] == "P1"
 
 
 def test_yellow_stall_only_produces_warning() -> None:
