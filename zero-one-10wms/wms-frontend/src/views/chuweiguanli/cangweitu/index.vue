@@ -13,13 +13,17 @@ definePage({
 
 interface BinCell {
 	bin_store: string;
-	ku_wei_bian_ma: string;
+	/** 后端 SQL 别名 binid（md.ku_wei_bian_ma AS binid），响应里没有 ku_wei_bian_ma 字段 */
+	binid: string;
 	xnode: string;
 	ynode: string;
 	znode: string;
 	colour: string;
 	tincount: string;
 }
+
+/** 格子与 tooltip 显示的储位编码：只认后端别名 binid */
+const cellLabel = (cell: BinCell) => String(cell?.binid ?? "");
 
 const loading = ref(false);
 const allBins = ref<BinCell[]>([]);
@@ -112,6 +116,8 @@ const cellText = (value: any) =>
 
 const loadData = () => {
 	loading.value = true;
+	// 注意：后端 StoreDAO 的 ? 占位符未绑定，带 bin_store/znode 等条件时会 SQL 报错并被吞成空列表；
+	// 因此过滤一律在前端做（storeFilter/znodeFilter），请求永远不带条件
 	queryCangweiMap(
 		{},
 		data => {
@@ -167,7 +173,7 @@ onMounted(() => {
 					<el-tooltip
 						v-for="y in yNodes"
 						:key="'c' + x + '-' + y"
-						:content="cellAt(x, y) ? `${cellAt(x, y)!.bin_id || cellAt(x, y)!.ku_wei_bian_ma}  ${cellText(cellAt(x, y)!.bin_store)}  托盘:${cellText(cellAt(x, y)!.tincount)}  颜色:${cellText(cellAt(x, y)!.colour)}` : '无储位'"
+						:content="cellAt(x, y) ? `${cellLabel(cellAt(x, y)!)}  ${cellText(cellAt(x, y)!.bin_store)}  托盘:${cellText(cellAt(x, y)!.tincount)}  颜色:${cellText(cellAt(x, y)!.colour)}` : '无储位'"
 						placement="top"
 					>
 						<div
@@ -175,7 +181,7 @@ onMounted(() => {
 							:class="{ occupied: cellAt(x, y) }"
 							:style="cellAt(x, y) ? { background: cellColor(cellAt(x, y)!) } : {}"
 						>
-							<span v-if="cellAt(x, y)">{{ cellAt(x, y)!.bin_id || cellAt(x, y)!.ku_wei_bian_ma }}</span>
+							<span v-if="cellAt(x, y)">{{ cellLabel(cellAt(x, y)!) }}</span>
 						</div>
 					</el-tooltip>
 				</template>

@@ -68,14 +68,15 @@ const handleExport = () => {
 			saveBlob(blob, `储位明细_${Date.now()}.xlsx`);
 			ElMessage.success("导出成功，已开始下载");
 		},
-		() => {
+		err => {
 			exporting.value = false;
-			ElMessage.error("导出失败，请稍后重试");
+			// apis 层已把非 Excel 的响应体（JSON 错误体 / 404 文本）读成文本放进 message
+			ElMessage.error(err && err.message && err.message.startsWith("导出返回非 Excel") ? err.message : "导出失败，请稍后重试");
 		},
 	);
 };
 
-/** 导入储位明细 */
+/** 导入储位明细：后端只记录最后一行写入结果，空响应体 = 末行写入失败（apis 层已归一成 IMPORT_PARTIAL_FAIL） */
 const importing = ref(false);
 const uploadRef = ref();
 const handleImportFile = (uploadFile: any) => {
@@ -89,15 +90,17 @@ const handleImportFile = (uploadFile: any) => {
 		file,
 		res => {
 			importing.value = false;
-			if (res.data !== undefined && res.data !== null) {
-				ElMessage.success("导入成功");
-				handleSearch();
-			} else {
-				ElMessage.error("导入失败：" + (res.message || "请检查文件内容格式"));
-			}
+			ElMessage.success("导入成功");
+			void res;
+			handleSearch();
 		},
-		() => {
+		err => {
 			importing.value = false;
+			if (err && err.code === "IMPORT_PARTIAL_FAIL") {
+				ElMessage.warning("部分储位写入失败：后端返回空响应体，请核对文件末尾行内容后重试");
+				handleSearch();
+				return;
+			}
 			ElMessage.error("导入失败，请稍后重试");
 		},
 	);
@@ -144,14 +147,15 @@ onMounted(() => {
 			<el-table-column prop="ku_wei_tiao_ma" label="库位条码" min-width="130" show-overflow-tooltip />
 			<el-table-column prop="ku_wei_lei_xing" label="库位类型" min-width="100" />
 			<el-table-column prop="ku_wei_shu_xing" label="库位属性" min-width="100" />
-			<el-table-column prop="shang_jia_ci_xu" label="上架次序" width="90" />
-			<el-table-column prop="qu_huo_ci_xu" label="取货次序" width="90" />
+			<el-table-column prop="CHP_SHU_XING" label="产品属性" min-width="100">
+				<template #default="{ row }">{{ detailText(row.CHP_SHU_XING) }}</template>
+			</el-table-column>
 			<el-table-column prop="suo_shu_ke_hu" label="所属客户" min-width="110" show-overflow-tooltip />
-			<el-table-column prop="zui_da_ti_ji" label="最大体积" width="90" />
-			<el-table-column prop="zui_da_zhong_liang" label="最大重量" width="90" />
-			<el-table-column prop="zui_da_tuo_pan" label="最大托盘" width="90" />
 			<el-table-column prop="ting_yong" label="是否停用" width="90">
 				<template #default="{ row }">{{ detailText(row.ting_yong) }}</template>
+			</el-table-column>
+			<el-table-column prop="ming_xi" label="备注" min-width="140" show-overflow-tooltip>
+				<template #default="{ row }">{{ detailText(row.ming_xi) }}</template>
 			</el-table-column>
 		</el-table>
 
