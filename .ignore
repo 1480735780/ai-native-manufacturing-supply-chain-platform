@@ -1,0 +1,59 @@
+# .ignore —— 给 rg / fd / 类 ripgrep 的检索忽略表（git 不读本文件）
+#
+# 背景：git 有 .gitignore，但检索类工具（ripgrep、fd、部分 AI 工具的目录遍历）
+# 只认本文件或自身的忽略配置。本仓库内 node_modules(30万文件/3.58GB)、
+# node_modules.bak(23万文件/4.41GB)、.venv、.uv、.runtime_tmp 合计约 54 万文件/8.2GB，
+# 一旦被无过滤遍历，单次工具输出会直接打爆上下文并拖慢命令到超时。
+#
+# 语法：与 .gitignore 相同（每行一个 glob，! 前缀表示重新纳入）。
+
+# --- 依赖与虚拟环境（体积最大，优先屏蔽）---
+node_modules/
+node_modules.bak/
+.venv/
+venv/
+.uv/
+.pnpm-store/
+.yarn/
+
+# --- Python 缓存与临时 ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest-of-*/
+pytest-of-*/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- 构建产物（二进制/压缩包，检索无意义）---
+target/
+dist/
+build/
+coverage/
+*.class
+*.jar
+*.war
+*.ear
+*.zip
+*.7z
+*.log
+
+# --- 本地运行时与工具状态（含 token/HAR/截图，不入库也不入检索）---
+.runtime_tmp/
+.wms-harness-state/
+.screenshots/
+
+# 注意：不屏蔽 .dsh-scratch/ —— 里面有 AGENTS.md 引用的校验脚本
+# （check_feature_list.py / check-vue.js / check-resource-permissions.mjs 等），
+# 只靠上面的 *.class / *.jar / *.zip 规则排除其二进制产物。
+
+# --- VCS 与 IDE ---
+.git/
+.idea/
+.vs/
+
+# --- 系统垃圾 ---
+.DS_Store
+Thumbs.db

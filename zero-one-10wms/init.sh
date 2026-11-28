@@ -47,6 +47,7 @@ usage() {
   - 本机无 C++ 编译器时只做静态检查，不把结果写成“通过”。
   - --verify 会跑较慢的编译/构建；失败时按输出修复，不要跳过。
   - --quick 固定运行 Java 接口权限静态门禁及自测；baseline 只豁免存量，不会自动更新。
+  - --quick 还会做 harness 热路径体积门禁：AGENTS.md / PROGRESS.md / feature_list.json 超限打印 [WARN]，不判 FAIL。
   - --agent 需要 uv；依赖缓存写在 wms-agent/.uv/cache，不污染用户目录。
 EOF
 }
@@ -168,6 +169,11 @@ check_key_files() {
 		"$ROOT/process.md"
 		"$ROOT/feature_list.json"
 		"$ROOT/PROGRESS.md"
+		"$ROOT/wms-java/AGENTS.md"
+		"$ROOT/wms-cpp/AGENTS.md"
+		"$ROOT/wms-frontend/AGENTS.md"
+		"$ROOT/wms-agent/AGENTS.md"
+		"$ROOT/harness/progress-archive/README.md"
 		"$ROOT/wms-java/pom.xml"
 		"$ROOT/wms-java/wms-common/src/main/java/com/zeroone/star/project/security/ResourcePermission.java"
 		"$ROOT/.dsh-scratch/check-resource-permissions.mjs"
@@ -181,6 +187,62 @@ check_key_files() {
 			ok "存在: ${f#"$PARENT_ROOT/"}"
 		else
 			fail "缺少关键文件: ${f#"$PARENT_ROOT/"}"
+		fi
+	done
+}
+
+# 防膨胀门禁：开工热路径文件超限即告警。
+# 阈值来自 harness 渐进式披露约定；超限不判 FAIL（内容超限不是构建失败），
+# 但必须在同一轮把正文外置到 harness/evidence/ 或 harness/progress-archive/。
+check_harness_size() {
+	say "检查 harness 热路径体积"
+
+	local f lines bytes limit
+	# 相对路径 | 行数上限 | 字节上限(0 表示不限)
+	local targets=(
+		"AGENTS.md|120|0"
+		"$ROOT/AGENTS.md|120|0"
+		"$ROOT/wms-java/AGENTS.md|120|0"
+		"$ROOT/wms-cpp/AGENTS.md|120|0"
+		"$ROOT/wms-frontend/AGENTS.md|120|0"
+		"$ROOT/wms-agent/AGENTS.md|120|0"
+		"$ROOT/PROGRESS.md|150|0"
+		"$ROOT/feature_list.json|0|30720"
+	)
+
+	for f in "${targets[@]}"; do
+		local rel line_limit byte_limit
+		rel="${f%%|*}"
+		local rest="${f#*|}"
+		line_limit="${rest%%|*}"
+		byte_limit="${rest##*|}"
+
+		if [ "$rel" = "AGENTS.md" ]; then
+			rel="$PARENT_ROOT/AGENTS.md"
+		fi
+
+		[ -f "$rel" ] || continue
+
+		lines="$(wc -l <"$rel" 2>/dev/null | tr -d ' ')"
+		bytes="$(wc -c <"$rel" 2>/dev/null | tr -d ' ')"
+
+		local over=0
+		if [ "$line_limit" != "0" ] && [ -n "$lines" ] && [ "$lines" -gt "$line_limit" ]; then
+			over=1
+		fi
+		if [ "$byte_limit" != "0" ] && [ -n "$bytes" ] && [ "$bytes" -gt "$byte_limit" ]; then
+			over=1
+		fi
+
+		local byte_limit_text="$byte_limit"
+		if [ "$byte_limit" = "0" ]; then
+			byte_limit_text="不限"
+		fi
+
+		if [ "$over" = "1" ]; then
+			warn "热路径超限: ${rel#"$PARENT_ROOT/"} (${lines} 行 / ${bytes} 字节; 上限 ${line_limit} 行 / ${byte_limit_text} 字节) —— 请把正文外置到 harness/evidence/ 或 harness/progress-archive/"
+		else
+			ok "体积合规: ${rel#"$PARENT_ROOT/"} (${lines} 行 / ${bytes} 字节)"
 		fi
 	done
 }
@@ -670,6 +732,7 @@ write_snapshot() {
 say "root: $ROOT"
 check_tools
 check_key_files
+check_harness_size
 check_credentials
 check_json
 check_git

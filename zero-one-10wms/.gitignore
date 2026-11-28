@@ -82,3 +82,21 @@ auto-imports.d.ts
 components.d.ts
 package-lock.json
 node_modules
+
+# ---- Python / 问数 Agent（ADR-013：uv + Python 3.14）----
+# 说明：父仓库根 .gitignore 已有同名规则，此处必须再写一份。
+# 原因：当编辑器/AI 工具把工作区根直接开在 zero-one-10wms/ 时读不到父级规则，
+# 会把 .venv(~2.9k 文件)、.uv(~2.8k 文件)、pytest 临时目录全部扫进来。
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.uv/
+.pytest_cache/
+.pytest-of-*/
+pytest-of-*/
+.ruff_cache/
+.mypy_cache/
+
+# 本地联调临时目录（含 token/HAR，绝不入库）
+.runtime_tmp/
