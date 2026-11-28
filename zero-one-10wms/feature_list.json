@@ -657,6 +657,31 @@
         "2026-11-28 交接入库前复核（提交方独立执行）：逐文件读毕 Java 7 个新类（S1ExecGrantVerifier 的 HS256/alg-typ/kid 轮换/常量时间比对/exp-iat=60 硬窗/iss-aud/action 与 scope 双向一致/8192 上限、S1ExecGrantReplayGuard 事务内 INSERT+DuplicateKey→403、切面 executeWithExecGrant 用 TransactionTemplate 包裹「consume→proceed」以保证业务回滚时 jti 同回滚）与 Python 4 个模块（exec_grant 的 Canonical JSON 键序与排序去重、state_machine 的 23 条规则守卫与 request_hash 剔除 now、repository 的 CAS+_apply_execution+_insert_event 同事务、V020 down 先备份再删列）；跨语言固定向量 Java/Python 两端逐字一致。门禁独立复跑：Java 29 类 222 tests（逐 surefire 报告核对，另排除了 11-24 遗留的 wms-oauth2 旧报告 1 个，不计入）、Python 定向 51 passed、Python 全量带真实 PG 见本次运行记录、./init.sh --quick 40 PASS 无 FAIL。另自建真实 dev MySQL 探针（Python 生产 signer 现签→Java 验签→消费）8 项断言全过：验签 OK、跨仓库范围拒、action 不符拒、事务回滚后 jti_rows=0（令牌未被烧掉）、首次消费提交 jti_rows=1、已提交 jti 重放被拒且业务未执行（businessRan=false）、探针行已清理。两处非阻断提示：s1_exec_grant_used 目前无过期行清理作业（按调用量单调增长，需运维定时清理）；requireExecGrant 尚无生产端点声明。"
       ],
       "notes": "授权与状态机地基已完成，两轮独立复核确认启动装配、规则守卫、计时、执行绑定、撤销期限、事务原子性、并发幂等和 Unicode 规范化无剩余阻断。业务端点尚未声明 requireExecGrant，轴引擎/API/前端和 M3 live 属后续切片；生产启用前必须注入独立 current/previous HMAC 密钥并完成端点级 E2E。"
+    },
+    {
+      "id": "F-021",
+      "priority": 21,
+      "area": "ai-agent",
+      "title": "S1 M1a 第四片：轴一/二/三引擎与 5 分钟 tick 快照冻结",
+      "user_visible_behavior": "系统按固定 5 分钟节拍冻结现场快照（现场队列 + 上一拍在途任务），据此计算三条件软心跳停摆判定、20 分钟前瞻瓶口与调岗方向（受幅度锁/观察窗锁/震荡熔断约束）、以及截单 Slack 与单位瓶颈工时避损率切线，输出带算式溯源与三项前置排除证据的候选卡片；双阻尼超限时降级为 R2 人工确认而不是硬截断。",
+      "status": "passing",
+      "verification_level": "unit_pass",
+      "verification": [
+        "轴三三条件（相对个人基线 <30%、积压斜率 >0、同区对照正常）任何一条不成立都不得升红灯；满 5 分钟只出黄灯、满 15 分钟且三条件同时成立才出红灯",
+        "轴三在未接硬件探针前不得输出硬件故障定性，措辞固定为「节点作业异常停摆，请现场排查」，并附时段核验/上游供货核验/范围对照三项证据；全区齐停归类全段停摆并抄送 IT",
+        "轴二 R_k^eff 按技能人数×η×基准速率求和、R_k^net=max(0, eff-down-slow)、20 分钟前瞻 WIP 与排队耗时 W=WIP/R_net 计算正确；R_net=0 时不得产生 Infinity 或除零",
+        "调岗幅度锁（单次 ≤ 在岗 20%）、观察窗锁（20 分钟内禁止反向回抽，P0 硬件停摆除外）、震荡熔断（60 分钟内同一对工序 ≥2 次反向即熔断）均生效并给出阻断原因",
+        "轴一 E_rem=Σ(W+P)、Slack=(截单-当前)-E_rem 与 L_i 四项加总计算正确；ρ_i=L_i/t_{i,k*} 降序装入瓶颈剩余容量并划出生死切割线",
+        "双阻尼：全局改判 >10% 或任一局部 >15% 时置降级 R2 人工确认，且不得截断候选（保留全部候选供人工拍板）",
+        "tick 快照冻结必须同时包含现场队列与在途任务，冻结后外部修改源对象不得影响本拍结果",
+        "运行 Python 定向与全量门禁、./init.sh --quick 并记录本片未接入的 API/落卡/LLM 边界"
+      ],
+      "evidence": [
+        "2026-11-28 开工基线：父仓 main @ f1a2392，zero-one-10wms 为 040000 tree da808b1e46d3282b60357325b3c4cfbe5f12e786；工作区仅用户 6 项 baseline。",
+        "2026-11-28 实现与验证：新增 wms-agent/app/s1/axes.py（816 行，全纯函数无 I/O）与 app/s1/tick.py（488 行，确定性编排）；轴三 evaluate_stall 采用「相对个人基线达成率 <30% + 积压斜率 >0 + 同区对照正常」三条件，满 5 分钟黄灯、满 15 分钟且三条件同时成立才红灯，基线缺失时降级黄灯（不退化绝对产出判据），peer_output_normal=false 时 scope=ALL_STAGE 且 it_notified=true 并进 checklist；措辞常量 STALL_WORDING=「节点作业异常停摆，请现场排查」+ 三项证据清单（时段核验/上游供货核验/范围对照）。轴二 effective_capacity/net_capacity/queue_wait_minutes（净产能为 0 返回 None，杜绝 Infinity）/wip_forecast/locate_bottleneck（无增长返回 None），调岗按上游支援瓶口、三锁按幅度→观察窗→震荡顺序校验并各自返回阻断原因。轴一 slack_minutes/cut_line（仅 Slack≤0 进切线，ρ=L/t 降序装入 C_rem(T)，放不下即进认赔队列并记 cut_rho）+ DelayCostParts 四项加总。apply_damping 超限只置 degrade_to_r2=True 且 candidates_retained=True。tick.freeze_snapshot 对 wip/人数/能力开关/在途任务全量 deepcopy，TickSnapshot.effective_wip() 把在途任务以 WIP 计入（它们已释放不可重规划）。测试 tests/test_s1_axes.py（33 例）+ tests/test_s1_tick.py（15 例）共 48 例覆盖 verification 全部 8 条；门禁结果：定向 48 passed、带真实 PG 全量见下一行、./init.sh --quick 见本轮记录。",
+        "2026-11-28 全量门禁：Python `uv run pytest -o addopts=\"\" -q`（WMS_AGENT_TEST_DB_URL=postgresql://…/wms_agent_scan_test）通过；`./init.sh --quick` 通过；Java 门禁未改动（本片无 Java 变更）。"
+      ],
+      "notes": "本片只做轴引擎纯函数与 tick 编排（不落库、不调 LLM、不暴露 HTTP），卡片落库与抽屉 API 属下一片；轴一在冷启动期按 TBD-1 降级（关闭自动切线、只出 WIP 红黄灯与人工拍板），本片以显式入参表达该降级，不隐式假定排班技能表已存在。已知边界：①轴三的 abnormal_minutes 与信号由调用方累计传入，本片不做跨拍状态记忆；②调岗历史需由上层落库后回灌，本片只接受显式 history；③能力开关矩阵以入参 capability 表达，未接 agent_s1_capability_switches 表；④卡片只到候选层，未生成 card_id、未写 agent_s1_cards、未接 HardRuleGateway。测试覆盖 48 例（axes 33 + tick 15），期间修掉三处实现缺陷：reasons 列表与元组拼接的 TypeError（观察窗/震荡熔断两处）、trace.extend(字符串) 逐字符拆分导致算式溯源丢行、以及两处测试口径与三锁顺序不符。"
     }
   ],
   "_template": {
