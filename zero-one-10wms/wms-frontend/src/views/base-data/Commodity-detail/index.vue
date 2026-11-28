@@ -2,7 +2,6 @@
 import { onMounted, reactive, ref } from "vue";
 import { listGoods, getGoodsDetail } from "@/apis/base-data/index.js";
 import { useBaseDataPage } from "../composables/use-base-data-page";
-import { usePermission } from "@/composables/use-permission";
 
 definePage({
 	meta: {
@@ -26,9 +25,10 @@ const { loading, rows, total, pageIndex, pageSize, setQueryBuilder, loadData, ha
 		loadFailText: "商品明细数据加载失败",
 	});
 
-/** 只读页面：商品明细仅提供查看能力 */
-const { canWrite } = usePermission();
-void canWrite;
+/**
+ * 只读页面：不向 useBaseDataPage 传 removeApi/exportApi/importApi，
+ * 因此删除/导出/导入入口在结构上不存在，不依赖角色判断（与 usePermission 无关）。
+ */
 
 setQueryBuilder(() => ({
 	shpMingCheng: keyword.shpMingCheng,
@@ -80,7 +80,7 @@ onMounted(() => {
 			<el-table-column prop="shpBianMa" label="商品编码" min-width="140" show-overflow-tooltip />
 			<el-table-column prop="shpMingCheng" label="商品名称" min-width="180" show-overflow-tooltip />
 			<el-table-column prop="ywMingCheng" label="英文名" min-width="140" show-overflow-tooltip />
-			<el-table-column prop="shpPinPai" label="品牌" min-width="120" show-overflow-tooltip />
+			<!-- 品牌不在 GoodsListDTO 中（列表接口不返回 shpPinPai），只在详情抽屉展示，故表格不设此列 -->
 			<el-table-column prop="categoryCode" label="商品类目" min-width="120" show-overflow-tooltip />
 			<el-table-column prop="shlDanWei" label="计量单位" width="90" />
 			<el-table-column prop="shpGuiGe" label="规格" min-width="110" show-overflow-tooltip />
