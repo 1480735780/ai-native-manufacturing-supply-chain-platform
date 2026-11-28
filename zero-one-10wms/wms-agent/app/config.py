@@ -124,6 +124,18 @@ class Settings(BaseSettings):
     s1_fallback_key_id: str = Field(
         default="", validation_alias="WMS_AGENT_S1_FALLBACK_KEY_ID"
     )
+    s1_exec_grant_current_kid: str = Field(
+        default="s1-exec-current", validation_alias="WMS_AGENT_S1_EXEC_GRANT_CURRENT_KID"
+    )
+    s1_exec_grant_current_secret: str = Field(
+        default="", validation_alias="WMS_AGENT_S1_EXEC_GRANT_CURRENT_SECRET"
+    )
+    s1_exec_grant_previous_kid: str = Field(
+        default="", validation_alias="WMS_AGENT_S1_EXEC_GRANT_PREVIOUS_KID"
+    )
+    s1_exec_grant_previous_secret: str = Field(
+        default="", validation_alias="WMS_AGENT_S1_EXEC_GRANT_PREVIOUS_SECRET"
+    )
     service_warehouse: str | None = Field(
         default=None, validation_alias="WMS_AGENT_SERVICE_WAREHOUSE"
     )

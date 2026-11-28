@@ -59,6 +59,10 @@ RULES: Dict[str, Rule] = {
     "AGENT_S1_FALLBACK_API_KEY_ID": Rule("id", required=False),
     "AGENT_S1_FALLBACK_API_KEY_PREVIOUS": Rule("secret", required=False, min_length=12),
     "AGENT_S1_FALLBACK_API_KEY_PREVIOUS_ID": Rule("id", required=False),
+    "S1_EXEC_GRANT_CURRENT_KID": Rule("id", required=False),
+    "S1_EXEC_GRANT_CURRENT_SECRET": Rule("secret", required=False, min_length=32),
+    "S1_EXEC_GRANT_PREVIOUS_KID": Rule("id", required=False),
+    "S1_EXEC_GRANT_PREVIOUS_SECRET": Rule("secret", required=False, min_length=32),
     "AGENT_SERVICE_PRIVATE_KEY_PATH": Rule("path", required=False),
     "AGENT_SERVICE_JKS_PATH": Rule("path", required=False),
     "AGENT_SERVICE_JKS_PASSWORD": Rule("secret", required=False, min_length=12),
@@ -338,6 +342,24 @@ def validate_environment(values: Mapping[str, str], signing: str = "any") -> Lis
     fallback_id = (values.get("AGENT_S1_FALLBACK_API_KEY_ID") or "").strip()
     if auto_id and auto_id.casefold() == fallback_id.casefold():
         issues.append(("AGENT_S1_FALLBACK_API_KEY_ID", "must_differ_from_auto"))
+
+    grant_kid = (values.get("S1_EXEC_GRANT_CURRENT_KID") or "").strip()
+    grant_secret = (values.get("S1_EXEC_GRANT_CURRENT_SECRET") or "").strip()
+    grant_previous_kid = (values.get("S1_EXEC_GRANT_PREVIOUS_KID") or "").strip()
+    grant_previous_secret = (values.get("S1_EXEC_GRANT_PREVIOUS_SECRET") or "").strip()
+    if bool(grant_kid) != bool(grant_secret):
+        issues.append(("S1_EXEC_GRANT_CURRENT_SECRET" if grant_kid else "S1_EXEC_GRANT_CURRENT_KID", "missing_pair"))
+    if bool(grant_previous_kid) != bool(grant_previous_secret):
+        issues.append(("S1_EXEC_GRANT_PREVIOUS_SECRET" if grant_previous_kid else "S1_EXEC_GRANT_PREVIOUS_KID", "missing_pair"))
+    if grant_previous_kid and grant_previous_secret:
+        if grant_previous_kid.casefold() == grant_kid.casefold():
+            issues.append(("S1_EXEC_GRANT_PREVIOUS_KID", "must_differ_from_current"))
+        if grant_previous_secret == grant_secret:
+            issues.append(("S1_EXEC_GRANT_PREVIOUS_SECRET", "must_differ_from_current"))
+    if grant_secret:
+        for name in ("AGENT_SERVICE_API_KEY", "AGENT_S1_AUTO_API_KEY", "AGENT_S1_FALLBACK_API_KEY"):
+            if grant_secret == (values.get(name) or "").strip():
+                issues.append(("S1_EXEC_GRANT_CURRENT_SECRET", "must_differ_from_" + name.lower()))
 
     # Keep output deterministic and avoid duplicate diagnostics.
     return list(dict.fromkeys(issues))

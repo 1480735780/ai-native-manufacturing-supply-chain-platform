@@ -1,4 +1,4 @@
-"""S1 PG V013–V019 迁移契约。
+"""S1 PG V013–V020 迁移契约。
 
 静态用例始终执行；真实 PG 用例要求 WMS_AGENT_TEST_DB_URL 指向库名含 test 的独立库。
 约束用例与回滚用例都在事务内运行并显式回滚，不在测试库留下业务夹具。
@@ -119,9 +119,9 @@ def _insert_metric(conn, metrics: dict) -> None:
 
 def test_s1_migrations_are_discovered_in_order_and_paired() -> None:
     migrations = {item.version: item for item in migration_runner.discover_migrations()}
-    assert set(range(13, 20)).issubset(migrations)
-    assert sorted(migrations)[:19] == list(range(1, 20))
-    for version in range(13, 20):
+    assert set(range(13, 21)).issubset(migrations)
+    assert sorted(migrations)[:20] == list(range(1, 21))
+    for version in range(13, 21):
         migration = migrations[version]
         assert migration.up_path.is_file()
         assert migration.down_path.is_file()
@@ -152,10 +152,10 @@ def test_s1_schema_catalog_and_idempotent_apply_on_postgres() -> None:
         versions = {
             row[0]
             for row in conn.execute(
-                "SELECT version FROM wms_agent.schema_migrations WHERE version BETWEEN 13 AND 19"
+                "SELECT version FROM wms_agent.schema_migrations WHERE version BETWEEN 13 AND 20"
             ).fetchall()
         }
-        assert versions == set(range(13, 20))
+        assert versions == set(range(13, 21))
 
         snapshot_fk_count = conn.execute(
             """
@@ -387,6 +387,7 @@ def test_s1_down_scripts_backup_every_table_in_reverse_order_on_postgres() -> No
     migrations = {item.version: item for item in migration_runner.discover_migrations()}
     migration_runner.apply_migrations_sync(dsn)
     with psycopg.connect(dsn) as conn:
+        conn.execute("DROP TABLE IF EXISTS wms_agent.agent_s1_card_events_request_hash_v020_backup")
         for version, tables in S1_TABLES_BY_VERSION.items():
             for table in tables:
                 conn.execute(f"DROP TABLE IF EXISTS wms_agent.{table}_v{version:03d}_backup")
@@ -482,6 +483,18 @@ def test_s1_down_scripts_backup_every_table_in_reverse_order_on_postgres() -> No
             VALUES ('W02', 'down-capability', '{}'::jsonb, 'system')
             """
         )
+
+        conn.execute(migrations[20].down_path.read_text(encoding="utf-8"))
+        assert conn.execute(
+            """
+            SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'wms_agent' AND table_name = 'agent_s1_card_events'
+              AND column_name = 'request_hash'
+            """
+        ).fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT count(*) FROM wms_agent.agent_s1_card_events_request_hash_v020_backup"
+        ).fetchone()[0] == 1
 
         for version in range(19, 12, -1):
             conn.execute(migrations[version].down_path.read_text(encoding="utf-8"))

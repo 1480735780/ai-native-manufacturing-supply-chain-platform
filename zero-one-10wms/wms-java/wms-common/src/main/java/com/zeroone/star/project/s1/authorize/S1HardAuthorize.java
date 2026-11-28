@@ -58,6 +58,15 @@ public @interface S1HardAuthorize {
     boolean allowServiceToken() default false;
 
     /**
+     * 是否要求一次性 S1 ExecGrant。开启后必须同时声明 {@link #execGrantAction()}，
+     * 且方法参数中至少有一个 {@link S1ExecGrantRequestScope}。
+     */
+    boolean requireExecGrant() default false;
+
+    /** ExecGrant 绑定的原子动作编码；requireExecGrant=true 时必填。 */
+    String execGrantAction() default "";
+
+    /**
      * 用途说明，仅用于日志与排障，不参与鉴权判定。
      */
     String desc() default "";

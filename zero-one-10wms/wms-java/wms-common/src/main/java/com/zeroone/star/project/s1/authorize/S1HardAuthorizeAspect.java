@@ -12,9 +12,15 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import javax.annotation.Resource;
+import javax.servlet.http.HttpServletRequest;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -30,9 +36,8 @@ import java.util.List;
  *     <li>{@code @Order(Ordered.HIGHEST_PRECEDENCE + 10)}：必须严格包裹在 Spring
  *     {@code @Transactional}（默认 {@code Ordered.LOWEST_PRECEDENCE}）外层，
  *     保证鉴权失败时事务尚未开启。</li>
- *     <li>本切面只做「身份 + 角色」硬校验，是 M0 的最小骨架；
- *     M1a/M3 再叠加 {@code S1ExecGrantVerifier} 验签、RFC 8785
- *     {@code target_scope_hash} 比对、班组/货主范围校验与 {@code s1_exec_grant_used} 防重放。</li>
+ *     <li>默认只做「身份 + 角色」硬校验；声明 {@code requireExecGrant=true} 时，
+ *     在业务执行前追加专用 HMAC 验签、范围哈希比对与一次性 jti 消费。</li>
  *     <li>不修改任何数据库、不刷新网关缓存，与 {@code @ResourcePermission} 的声明式语义完全不同。</li>
  * </ul>
  *
@@ -59,6 +64,15 @@ public class S1HardAuthorizeAspect {
     @Resource
     private UserHolder userHolder;
 
+    @Resource
+    private S1ExecGrantVerifier execGrantVerifier;
+
+    @Resource
+    private S1ExecGrantReplayGuard execGrantReplayGuard;
+
+    @Resource
+    private PlatformTransactionManager transactionManager;
+
     @Around("@annotation(com.zeroone.star.project.s1.authorize.S1HardAuthorize)"
             + " || @within(com.zeroone.star.project.s1.authorize.S1HardAuthorize)")
     public Object around(ProceedingJoinPoint joinPoint) throws Throwable {
@@ -69,6 +83,10 @@ public class S1HardAuthorizeAspect {
             return joinPoint.proceed();
         }
         verify(joinPoint, authorize);
+        if (authorize.requireExecGrant()) {
+            S1ExecGrantClaims claims = verifyExecGrant(joinPoint, authorize);
+            return executeWithExecGrant(joinPoint, claims);
+        }
         return joinPoint.proceed();
     }
 
@@ -139,6 +157,47 @@ public class S1HardAuthorizeAspect {
         throw S1AuthorizationException.forbidden(
                 "S1 硬鉴权拒绝：当前用户角色 " + roles
                         + " 不属于允许角色 " + java.util.Arrays.toString(required));
+    }
+
+    private S1ExecGrantClaims verifyExecGrant(ProceedingJoinPoint joinPoint, S1HardAuthorize authorize) {
+        if (authorize.execGrantAction() == null || authorize.execGrantAction().trim().isEmpty()) {
+            throw S1AuthorizationException.forbidden("S1 ExecGrant 端点缺少 action_code 声明");
+        }
+        S1ExecGrantRequestScope scope = Arrays.stream(joinPoint.getArgs())
+                .filter(S1ExecGrantRequestScope.class::isInstance)
+                .map(S1ExecGrantRequestScope.class::cast)
+                .findFirst()
+                .orElseThrow(() -> S1AuthorizationException.forbidden(
+                        "S1 ExecGrant 端点请求参数未实现范围契约"));
+        if (scope.getWarehouse() == null) {
+            throw S1AuthorizationException.forbidden("S1 ExecGrant 请求范围缺少 warehouse");
+        }
+        ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes == null) {
+            throw S1AuthorizationException.forbidden("S1 ExecGrant 缺少 HTTP 请求上下文");
+        }
+        HttpServletRequest request = attributes.getRequest();
+        String token = request.getHeader("X-S1-Exec-Grant");
+        return execGrantVerifier.verify(
+                token,
+                authorize.execGrantAction(),
+                scope.getWarehouse(),
+                scope.getCusCodes(),
+                scope.getEntityIds());
+    }
+
+    private Object executeWithExecGrant(ProceedingJoinPoint joinPoint, S1ExecGrantClaims claims) {
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        return transactionTemplate.execute(status -> {
+            execGrantReplayGuard.consume(claims);
+            try {
+                return joinPoint.proceed();
+            } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Throwable e) {
+                throw new IllegalStateException("S1 ExecGrant 业务方法执行失败", e);
+            }
+        });
     }
 
     /**

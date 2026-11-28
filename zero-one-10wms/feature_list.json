@@ -34,7 +34,8 @@
       "F-016",
       "F-017",
       "F-018",
-      "F-019"
+      "F-019",
+      "F-020"
     ]
   },
   "source_of_truth": [
@@ -604,7 +605,7 @@
       "evidence": [
         "2026-11-28 F-018 M1a 第一片：①wms-login 保留原 insp_read 配置兼容，新增 auto/fallback 独立槽 API Key 当前/上一把轮换；AgentTokenSigner 写入 jti/slot/token_use，Redis 改为 agent:tok:{slot}:{jti}，logout 只删当前 jti；普通用户 username:token 逻辑保持不变。②网关新增 auto-exec-token-paths/fallback-exec-token-paths，GatewayAccessFilter 按 token_use 三路硬分流，未知类型 403，三类服务令牌均校验 issuer 且不进入 audit 分支；TokenExtendsValidateImpl 按 slot+jti 校验注销。③Python 新增共享 ServiceTokenCache，scan worker 只使用 insp 槽，auto/fallback 独立缓存，按 slot+keyId+warehouse 单飞刷新（jti 不参与缓存键，换 Key 即换缓存项）、提前 300s 预刷新，刷新失败可保留未过期旧令牌；is_service_account 覆盖三类服务令牌。④测试：AgentServiceTokenTest 18、GatewayAccessFilterTest 36、TokenExtendsValidateImplTest 4；Python 新增缓存 6 例并与 scan 回归合计 32/32；完整 Java 门禁 26 类 204 tests/0 failures/0 errors/0 skipped；Python 带真实 PG 594 passed/12 skipped；init.sh --quick PASS。⑤隔离端口真机：login 10401、gateway 10005、j7 10710；三槽均成功签发且 claims/roles 正确，同 auto 槽两次签发 jti 不同；insp 快照 200，auto/fallback 读快照 403，insp 写 403，auto R2 白名单与 fallback gray-hold 白名单转发到下游 404（证明未被网关拒绝），auto/fallback R3 特批均 403；注销 auto jti 后该令牌 401、同槽另一 jti 仍可转发；Python cache 对三槽真实登录签发、验签、claim 校验和二次缓存复用均通过。⑥收尾：探针令牌全部注销，临时令牌文件与三个隔离 jar 已删除，10401/10005/10710 已释放；用户 10001 等进程未重启、未改动。证据 .runtime_tmp/s1_m1a_runtime_result.json。"
       ],
-      "notes": "F-018 仅覆盖 M1a 第一片：三槽服务令牌、网关三路分流、Python 共享缓存。M3 R1/R2 业务写端点、ExecGrant、轴引擎、状态机、M1b/M2/M3 均未实现；PG V013~V019 在本片之后由 F-019 补齐。部署注意：auto/fallback API Key 默认关闭，必须在全部网关实例升级到三路分流后才能启用；服务令牌由旧版无 jti 升级到新版时旧令牌会失效，Python 缓存将重新获取。10001 用户网关认证链路既有问题未在本片处理，本次真机验证使用隔离 10005。"
+      "notes": "F-018 仅覆盖 M1a 第一片：三槽服务令牌、网关三路分流、Python 共享缓存。M3 R1/R2 业务写端点、轴引擎、M1b/M2/M3 均未实现；PG V013~V019 已由 F-019 补齐，ExecGrant 与 23 边状态机已由 F-020 补齐。部署注意：auto/fallback API Key 默认关闭，必须在全部网关实例升级到三路分流后才能启用；服务令牌由旧版无 jti 升级到新版时旧令牌会失效，Python 缓存将重新获取。10001 用户网关认证链路既有问题未在本片处理，本次真机验证使用隔离 10005。"
     },
     {
       "id": "F-019",
@@ -627,7 +628,35 @@
         "2026-11-28 F-019 实现与真实 PG 契约：新增 V013–V019 共 14 个配对 SQL（16 张表），覆盖快照/租约、卡片/冷热证据、事件、执行/步骤、货主/班组范围、熔断/验证/回测/日指标、能力开关/审计；卡片 snapshot_id 无物理 FK，活动执行使用 uq_s1_active_exec_per_card 部分唯一索引，live-requires-ready 与 12 项 KPI 键由 CHECK 强制。定向 tests/test_s1_migrations.py 在 wms_agent_scan_test 上 4 passed，验证升级/重复升级、目录结构与索引、正反约束、16 表事务内 V019→V013 逆序备份回滚。",
         "2026-11-28 全量与清洁库验证：Python 带真实 PG 598 passed/12 skipped/1 warning；未设置 PG DSN 时新增测试 1 passed/3 skipped；通过 PostgresScanStore.ensure_schema 在随机全新 test 库从 V001 连续应用至 V019，16 张 S1 表齐全，临时库已删除；./init.sh --quick PASS（脚本 python 命令仍命中 Windows Store 别名，但 Node JSON 与其余门禁通过）。"
       ],
-      "notes": "本片已收口为 passing/unit_pass：迁移脚本与真实 PG 契约测试通过，但尚无业务代码消费这些表，因此不宣称 API、状态机、轴引擎或端到端业务运行。只实现 v2.3-rc1 §3.2 的 PG 持久化地基；ExecGrant、23 边状态机、轴引擎、API、前端和 M3 业务写仍属后续切片。"
+      "notes": "本片已收口为 passing/unit_pass：迁移脚本与真实 PG 契约测试通过；F-020 随后已消费卡片/事件/执行表，仍无业务 API、轴引擎或端到端业务运行。只实现 v2.3-rc1 §3.2 的 PG 持久化地基；ExecGrant 与 23 边状态机已由 F-020 补齐，轴引擎、API、前端和 M3 业务写仍属后续切片。"
+    },
+    {
+      "id": "F-020",
+      "priority": 20,
+      "area": "ai-agent",
+      "title": "S1 M1a 第三片：ExecGrant 与 23 边状态机持久化",
+      "user_visible_behavior": "S1 执行授权使用 60 秒一次性 HMAC 令牌，范围哈希绑定仓库/货主/实体且防重放；卡片严格按 23 条基线规则迁移，状态、版本、审计事件在同一 PG 事务内原子更新，接管计时按设计重置。",
+      "status": "passing",
+      "verification_level": "unit_pass",
+      "verification": [
+        "Python 签发与 Java 验签使用标准 HMAC-SHA256、Unix 秒 exp、kid current/previous 轮换；篡改、过期、错误 action/scope 均失败关闭",
+        "范围哈希对 warehouse/cusCodes/entityIds 使用 Canonical JSON，数组排序去重且与 Java 跨语言结果一致",
+        "s1_exec_grant_used 迁移可重复执行；同一 jti 在真实 MySQL 事务中只能消费一次，重复消费返回已使用",
+        "23 条状态迁移基线全部有规则与测试，非法源状态、非法目标、角色/守卫不满足均拒绝",
+        "PG 状态机以 WHERE card_id/state/version 做 CAS，同事务递增 version 并写 card_events；旧版本竞争失败且不产生半提交",
+        "同一 card_id + idempotency_token 重放不重复写事件；事件插入失败时状态更新同事务回滚",
+        "接管规则重置 escalate_at/fallback_at/escalation_level/claim_deadline_at，尤其 escalation_level=1/2 不回退",
+        "运行 Python/Java 定向与全量门禁、真实 PG 契约和 ./init.sh --quick，记录未接入的业务 API 与 live 边界"
+      ],
+      "evidence": [
+        "2026-11-28 开工基线：父仓 main @ 538da80，zero-one-10wms 为 040000 tree；./init.sh --quick --snapshot PASS；仅保留用户 6 项 baseline。",
+        "2026-11-28 F-020 实现：Python 新增 app/s1 ExecGrant 签发与 Canonical JSON 范围哈希；Java 新增专用 HMAC-SHA256 S1ExecGrantVerifier、current/previous kid 配置、S1ExecGrantReplayGuard，并扩展 @S1HardAuthorize 在业务前验签、比对范围且消费 jti。新增 migrate_s1_exec_grant_used.sql 与 PG V020 request_hash，状态机实现 23 条规则和 PostgresS1CardStore 的 CAS/执行状态/事件同事务落库。",
+        "2026-11-28 独立复核修复：补验签器 Spring 注册与构造注入、规则 1–4 事实守卫、ESCALATED 认领、认领超时保留 fallback_at、执行状态按 card_id 绑定、撤销读取 DB undoable_until、jti 与业务同事务、同 token 并发重放锁后复核，以及 Python UTF-16/ASCII 空白规范化。定向 Python 61 passed、Java 29 passed；真实 MySQL 探针验证首次消费、重复 403、业务回滚后 jti=0、同 jti 重试成功。",
+        "2026-11-28 修复后全量回归：Python 带真实 PG 655 passed/12 skipped/1 warning，不带 PG 584 passed/83 skipped；init.sh --java-test 为 29 类 222 tests/0 failures/0 errors/0 skipped。",
+        "2026-11-28 第二轮独立只读复核：原 8 项 findings 全部确认修复，未发现剩余 P0/P1；F-020 收口 passing/unit_pass，不宣称业务端点 E2E。",
+        "2026-11-28 交接入库前复核（提交方独立执行）：逐文件读毕 Java 7 个新类（S1ExecGrantVerifier 的 HS256/alg-typ/kid 轮换/常量时间比对/exp-iat=60 硬窗/iss-aud/action 与 scope 双向一致/8192 上限、S1ExecGrantReplayGuard 事务内 INSERT+DuplicateKey→403、切面 executeWithExecGrant 用 TransactionTemplate 包裹「consume→proceed」以保证业务回滚时 jti 同回滚）与 Python 4 个模块（exec_grant 的 Canonical JSON 键序与排序去重、state_machine 的 23 条规则守卫与 request_hash 剔除 now、repository 的 CAS+_apply_execution+_insert_event 同事务、V020 down 先备份再删列）；跨语言固定向量 Java/Python 两端逐字一致。门禁独立复跑：Java 29 类 222 tests（逐 surefire 报告核对，另排除了 11-24 遗留的 wms-oauth2 旧报告 1 个，不计入）、Python 定向 51 passed、Python 全量带真实 PG 见本次运行记录、./init.sh --quick 40 PASS 无 FAIL。另自建真实 dev MySQL 探针（Python 生产 signer 现签→Java 验签→消费）8 项断言全过：验签 OK、跨仓库范围拒、action 不符拒、事务回滚后 jti_rows=0（令牌未被烧掉）、首次消费提交 jti_rows=1、已提交 jti 重放被拒且业务未执行（businessRan=false）、探针行已清理。两处非阻断提示：s1_exec_grant_used 目前无过期行清理作业（按调用量单调增长，需运维定时清理）；requireExecGrant 尚无生产端点声明。"
+      ],
+      "notes": "授权与状态机地基已完成，两轮独立复核确认启动装配、规则守卫、计时、执行绑定、撤销期限、事务原子性、并发幂等和 Unicode 规范化无剩余阻断。业务端点尚未声明 requireExecGrant，轴引擎/API/前端和 M3 live 属后续切片；生产启用前必须注入独立 current/previous HMAC 密钥并完成端点级 E2E。"
     }
   ],
   "_template": {
