@@ -137,6 +137,14 @@
   - 端点级 E2E 的可行组合：`AspectJProxyFactory`（`setProxyTargetClass(true)` + `addAspect`）走真实切面 + 真实 `S1ExecGrantVerifier` + 真实 `S1ExecGrantReplayGuard` + 真实 `DataSourceTransactionManager`，**只 mock JDBC 层**（`DuplicateKeyException` 是 RuntimeException，`JdbcTemplate.update` 不会包装它，可直接抛出）；本机 `.m2` 无 H2/sqlite jar，不要指望嵌入式 DB。
   - `holdId` 用 4 键范围哈希（仓库/货主/实体/实体类型，`S1CanonicalJson.canonicalize(TreeMap)` + `sha256Hex`），与 3 键的 `S1ExecGrantScope.hash` 刻意区分；跨语言签名口径用固定向量锁定（Python `tests/test_s1_exec_grant.py` 与 Java 端点测试引用同一段 token 字面量）。
   - 网关 `t_s_function`/`t_s_role_function` 资源角色种子属 M3 契约范围（ADR-022 门禁只要求 Java 侧 `@ResourcePermission`），M1a 不新增种子。
+- S1 M1a 前端形态 B 抽屉（2026-11-28 定稿，F-026）：
+  - 抽屉数据层与组件分离：`wms-frontend/src/apis/s1-drawer.ts`（纯函数 + `fetchDrawerFeed`）与 `components/s1-drawer/index.vue`（形态 B 右侧 440px 全高抽屉，挂在 `layouts/default.vue` 的 `<AiAssistant />` 旁）；既有问数悬浮球 `components/ai-assistant/index.vue` **保持原样不动**（ADR-005 要求）。
+  - 角色判定前后端口径必须一致：前端 `resolveS1Role` 多角色按「管理层 > 主管 > 班组 > 货主 > 客服」取首个命中，顺序与后端 `router.py` 的 if/elif 分支相同；前端角色只决定标题与按钮可见性，真正可见范围由后端 403 兜底。角色来源是 `/login/current-user` 返回的 `roles: string[]`（`useUserStore().getUser.roles`），不是前端常量。
+  - 倒计时必须用服务端 `serverNow` 校准：`remainingSeconds = max(0, floor(后端秒数 - (performance.now() - 锚点)/1000))`，锚点在每次成功轮询后重置；不信任浏览器 `Date.now()` 与服务器一致。`null` 倒计时不渲染（该卡没有这类 SLA），归零标红「已超时」。
+  - M1a 抽屉**只读**：所有动作按钮（认领 / 根因上报 / R2 抽调 / R3 拍板 / 对外通知）一律 `ElMessage.info("M1a 只读：…动作端点未开放")`，不发任何写请求；写端点属后续切片。班组长卡只渲染中性根因五选项（`S1_NEUTRAL_CAUSES`，PRD 固定文案），不渲染任何罚金 / 货值 / 外包单价字段；管理层无卡时显示「✅ 当前无 P0 超时熔断事件 / 管理层默认静默」。
+  - 轮询与失败语义：按后端 `pollAfterSeconds`（20s）续轮，1s 本地走秒；连续 2 次失败切红条「巡检服务连接中断」并在成功后恢复；403/401 视为物理拒绝，提示并**停止轮询**；关闭抽屉或卸载组件时清理 `setTimeout`/`setInterval`，避免后台空转。
+  - **vitest 测试坑**：假定时器默认连 `performance.now()` 一起冻结，倒计时会纹丝不动——须 `vi.useFakeTimers({ toFake: ["setTimeout","clearTimeout","setInterval","clearInterval","Date"] })` 排除 `performance`，且 `vi.spyOn(performance,"now")` 必须在 `useFakeTimers` **之后**创建；mock feed 不能永远返回同一剩余秒数（每次轮询重置锚点会把倒计时「无限续命」，掩盖走秒逻辑），要按 `perfNow` 递减以还原真实后端语义。
+  - 前端全量 vitest 有 10 个**既有**失败用例（`src/tests/login.test.js`、`apis/daycheck/temperature`、`apis/sysmanager/catagory`×4、`apis/sysmanager/typegroup`、`composables/use-request`×3）依赖真实 HTTP（jsdom preflight 400/503、阿里云 FC `MissingRequiredHeader`），与本仓库 S1 改动无关；判断回归要对比**开工前基线**的失败清单而不是看总数。`init.sh` 没有前端 vitest 门禁，`--quick` 不跑前端。
 
 ## 不要写入本文件
 

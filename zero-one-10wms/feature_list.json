@@ -793,6 +793,33 @@
         "2026-11-28 提交方独立复核确认的关键设计：ResourcePermission 是声明式、不拦截请求，真正拦请求的是 S1HardAuthorizeAspect；j7 内没有任何生效的 @RestControllerAdvice（自有 GlobalExceptionHandler 处于注释状态、其它模块的 advice 不在 j7 依赖内），故新增 assignableTypes 窄范围的 LoadCheckAuthExceptionAdvice，避免把 LoadCheckController 塞进 S1ExceptionAdvice 而顺手改掉复核端点其它异常的 500 行为；只读 query-all 刻意不加固，避免改变既有接口契约；网关 /zc-check/** 落在 unregistered-allow-paths 且 service-token-paths 不含它，服务令牌在网关层本就不可达，Java 侧再物理拒绝一次属纵深防御。"
       ],
       "notes": "本片只做设计文档 v2.3-rc1 §6.5 第 3 条点名的两个复核写端点后端鉴权，不扩到 /adpick/**、/task-confirm/** 等其它既有写端点，也不改只读 query-all，避免顺手改变既有接口契约。网关 t_s_function/t_s_role_function 侧的 /zc-check/** 资源角色绑定在数据库里、不在仓库内，需在上线前核对与声明角色一致；ADR-022 静态门禁只要求 Java 侧 @ResourcePermission。"
+    },
+    {
+      "id": "F-026",
+      "priority": 26,
+      "area": "ai-agent",
+      "title": "S1 M1a 第九片：前端形态 B 右侧 AI 抽屉（对接 drawer feed）",
+      "user_visible_behavior": "登录后的 WMS 任意页面右上角常驻一个「S1 巡检」抽屉开关；打开后在全局右侧滑出形态 B 抽屉，按当前账号角色（管理层 / 调度主管 / 班组长 / 货主运营 / 客服）只展示自己可见的卡片：卡片头部显示 P0/P1 与 R1/R2/R3 徽标、卡型与所属班组/货主，正文显示标题与摘要，底部按服务端 serverNow 校准显示四类倒计时（升级 / 兜底 / 认领 / 回检），到 0 即标红。班组长只看到「认领现场排查」与中性多选根因上报入口；调度主管看到 R2 抽调支援与 R3 拍板入口；管理层默认静默，只在 FALLBACK_TRIGGERED / ESCALATED_RELAPSE 时收到接管卡。抽屉每 20 秒轮询一次 feed，连续 2 次失败在抽屉顶部切红条并停止倒计时；受限角色看不到全仓 WIP 与人力（快照摘要脱敏为仅 tickAt / policyVersion）。抽屉里所有动作按钮在 M1a 一律只读展示 plans 与超时兜底动作，不发任何写请求。",
+      "status": "passing",
+      "verification_level": "unit_pass",
+      "verification": [
+        "抽屉组件挂在 layouts/default.vue，默认折叠只显示开关；点击开关后右侧滑出面板，再点关闭",
+        "组件挂载后按 pollAfterSeconds（默认 20s）轮询 GET /agent/s1/drawer/feed，带 Authorization: Bearer <token>；服务令牌或角色不在五类之内时后端 403，抽屉显示「当前角色无权访问 S1 抽屉」而不是空白",
+        "倒计时使用服务端 serverNow 校准：本地剩余秒数 = sla.xxxInSeconds - (本地时钟 - 收到响应的本地时刻)，不信任浏览器时钟与服务器时钟一致",
+        "四类倒计时 escalate / fallback / claim / verify 任一为 0 时对应徽标标红并显示「已超时」；为 null 时不显示该徽标",
+        "卡片按 riskLevel 显示 P0/P1 徽标、按 priority 显示 R1/R2/R3 徽标、按 cardType 显示中文卡型名；班组/货主列按角色显示 teamCode / cusCode",
+        "班组长卡片只显示「认领现场排查」入口与中性根因多选（五项固定选项），不显示任何罚金/货值/外包单价文案；管理层只在 FALLBACK_TRIGGERED / ESCALATED_RELAPSE 状态下有卡片，默认显示「当前无 P0 超时熔断事件」",
+        "连续 2 次轮询失败后抽屉顶部切红条「巡检服务连接中断」并停止倒计时；下一次成功后红条消失并恢复",
+        "vitest 组件级测试覆盖：默认折叠 / 开关切换 / 角色映射 / 倒计时校准与标红 / 连续失败红条 / 空态文案；全量 vitest 通过；./init.sh --quick 40 PASS"
+      ],
+      "evidence": [
+        "开工基线（2026-11-28）：HEAD 4ec4bca；git ls-tree HEAD zero-one-10wms = 040000 tree 8795779f6795c02a8751fcfdc0bb032055cac60b；工作区仅 baseline 6 项。前端现状：Vue3 + Element Plus + Pinia + vitest(jsdom)，已有 components/ai-assistant（问数悬浮窗，挂在 layouts/default.vue L594）与 apis/agent.ts（独立 axios 实例 + unwrapAgentEnvelope）可作模式参考；前端角色来自 /login/current-user 的 roles: string[]（LoginVO），后端 feed 用 principal.authorities 比对 MANAGEMENT_ROLES={gly,role_admin,admin,ckjl} / SUPERVISOR_ROLES={s1_sup} / TEAM_ROLES={s1_ldr} / CUSTOMER_ROLES={s1_ops,s1_cs}。",
+        "实现清单：新增 wms-frontend/src/apis/s1-drawer.ts（feed 类型、S1_ROLE_MAP/S1_ROLE_META/S1_CARD_TYPE_LABEL/S1_STATE_LABEL/S1_NEUTRAL_CAUSES 常量、resolveS1Role 多角色按管理层>主管>班组>货主>客服取最高可见范围、fetchDrawerFeed 复用 agentHttp 打 GET /agent/s1/drawer/feed?limit=50、unwrapS1Envelope/normalizeS1Error（403 单独归一为「当前角色无权访问 S1 抽屉」）、S1ClockAnchor/remainingSeconds/remainingSla 倒计时校准纯函数（剩余 = 后端秒数 - 本地 performance.now 流逝，向下取整最小 0）、formatCountdown）；新增 wms-frontend/src/components/s1-drawer/index.vue（形态 B 右侧 440px 全高抽屉：默认折叠只露右上角开关 + 待办角标；展开后按 pollAfterSeconds 轮询、1s 本地走秒、四类倒计时归零标红「已超时」且 null 不显示；卡片头部 P0/P1 + R1/R2/R3 + 中文卡型 + 班组/货主 + 中文状态；班组长 STALL_LEADER 待处理→「认领现场排查」、已认领→中性根因五选项多选 + 「提交现场根因并启动 20min 回检」、回检中→「20min 自动流水回检排队中」；主管 STALL_SUP→稳定性锁文案 + R2 抽调按钮；主管/管理层 ECON_CUTOFF 已升级→R3 拍板；客服 CS_NOTIFY→「确认经消息服务发出」；其余只展示 timeoutFallbackAction；管理层无卡→「✅ 当前无 P0 超时熔断事件 / 管理层默认静默」；连续 2 次失败→红条「巡检服务连接中断」+ 最近错误，成功后恢复；403/401→明确提示并停止轮询；所有动作按钮一律 ElMessage.info「M1a 只读：…动作端点未开放」，不发任何写请求；关闭/卸载清理定时器）；layouts/default.vue 在 <AiAssistant /> 旁挂 <S1Drawer />。",
+        "门禁（提交方独立复跑）：前端 vitest 新增 2 文件 27 例全过（apis/s1-drawer.test.ts 14 例：五类角色映射、多角色最高可见范围、大小写与空值、倒计时校准含向下取整与时钟倒退、null 透传、remainingSla、formatCountdown、外壳解析、403/401/超时/后端 message 优先、S1DrawerError 透传；components/s1-drawer/index.test.ts 13 例：默认折叠不发请求、点开拉 feed 并按 pollAfterSeconds 续轮、关闭停轮询、角色决定标题与班组列、P0/P1 与 R1/R2/R3 与中文卡型、两次轮询之间本地走秒与超时标红、班组长认领入口只读、已认领五选项与回检倒计时、管理层静默空态、连续 2 次失败红条并在成功后恢复、403 停轮询、卸载清理）；全量 vitest 78 tests：68 passed / 10 failed，10 个失败与开工前基线（51 tests：41 passed / 10 failed）逐条相同——均为依赖真实 HTTP 的既有用例（src/tests/login.test.js、apis/daycheck/temperature、apis/sysmanager/catagory×4、apis/sysmanager/typegroup、composables/use-request×3，错误为 jsdom preflight 400/503、Network Error、阿里云 FC MissingRequiredHeader），非本片引入、本片未触碰；./init.sh --quick EXIT=0、40 PASS / 0 FAIL / 1 WARN（既有 cmake 缺失 C++ runtime_unverified）。",
+        "验收判据逐条：①默认折叠只露开关、点开滑出、再点关闭——index.test.ts「默认折叠」「关闭抽屉后停止轮询」；②按 pollAfterSeconds 轮询 GET /agent/s1/drawer/feed 带 Bearer、403 显「当前角色无权访问 S1 抽屉」——fetchDrawerFeed 复用 agentHttp 的 Bearer 注入（apis/agent.ts 请求拦截器）、「403 角色无权：明确提示并停止轮询」；③serverNow 校准不信任浏览器时钟——remainingSeconds 只用 performance.now() 差值，测试含「本地时钟倒退按 0 流逝」；④四类倒计时归零标红、null 不显示——「两次轮询之间本地走秒与超时标红」断言不含「兜底」「回检」；⑤P0/P1、R1/R2/R3、中文卡型、班组/货主列——「卡片头部显示…」「角色决定标题…」；⑥班组长只见认领与中性根因五选项、不见罚金/货值/外包单价文案（组件对 leader 角色不渲染任何经济字段）、管理层无卡静默——「班组长已认领卡显示中性根因五选项」「管理层无卡时显示默认静默空态」；⑦连续 2 次失败红条停倒计时、成功恢复——「连续 2 次失败切红条…」；⑧vitest 组件级 + 全量 + init.sh --quick——见上门禁条。",
+        "关键设计确认：角色判定前后端一致——前端 resolveS1Role 的命中顺序（管理层>主管>班组>货主>客服）与后端 router.py 的 if/elif 分支顺序相同，前端只决定标题与按钮可见性，真正可见范围由后端 403 兜底；倒计时锚点在每次成功轮询后重置（serverNow 刷新），测试用按 perfNow 递减的 mock feed 还原真实后端语义，暴露并避开了「mock 永远返回 600 会把倒计时无限续命」的测试假象；vitest 假定时器默认会冻结 performance.now()，需 toFake 排除 performance 并在 useFakeTimers 之后创建 spy；动作按钮一律只读提示，因为 M1a 只受理不执行，写端点（认领/根因/抽调/拍板）属后续切片。"
+      ],
+      "notes": "本片是 M1a 最后一片，只做只读抽屉：对接 F-022 的 GET /agent/s1/drawer/feed（必返 serverNow、pollAfterSeconds=20、hasMore、cards[].sla 四类倒计时），不实现任何动作写端点调用（认领/根因上报/抽调/拍板按钮仅展示 plans 与 timeoutFallbackAction，点击只提示「M1a 只读，动作端点未开放」）。PRD L278 锁定形态 B 为唯一交互验收标准（s1_prototype_minimal_slice.html v3.1），本片复刻其角色—卡片矩阵与文案口径（班组长中性根因五选项、调度主管稳定性锁文案、管理层默认静默），不自行发明交互。角色判定以后端 feed 为准：前端只决定「默认是否展开」与「按钮是否可见」，不可见角色由后端 403 兜底。用户 m04142 明确：psycopg-pool 暂不单开一片，与能力开关种子、真实角色数据一起留作 M1a 硬化项。"
     }
   ],
   "_template": {
