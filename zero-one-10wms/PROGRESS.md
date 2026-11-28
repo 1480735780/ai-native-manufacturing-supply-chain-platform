@@ -23,16 +23,23 @@
 - 推送范围：父仓库根新增 `.gitignore`，排除 `node_modules/`、`node_modules.bak/`（**2.55 GB**，本轮明确不入库）、`target/`、`dist/`、`*.class`、`*.jar`、`*.pdb`、`*.log`、`__pycache__/`、`*.pyc`、`.venv/`、`.env`/`.env.*`、`.idea/`、`.vs/`、`.runtime_tmp/`（临时联调目录，含私钥/token/HAR）。其余文件全部入库（含 `.dsh-scratch/` 辅助脚本 6.4 MB / 210 文件）。
 - 标准启动路径：`cd zero-one-10wms && ./init.sh --quick`（Git Bash）
 - 标准验证路径：`./init.sh --quick` → `./init.sh --cpp` → 按功能跑 `--java <module>` / `--frontend` / `--verify` / `--agent`
-- 当前状态：**异常巡检 Agent dev 验收已结束；S1 M0（F-017）代码实施完成、静态门禁全绿、后端真实运行态已在 dev MySQL + 真实 HTTP 上打通**。F-014/F-015/F-016 均为 passing/e2e_pass；F-017 为 in_progress/runtime_unverified（后端流水与鉴权已验证，前端接入/网关真机探针/`ops-snapshot` 服务令牌成功路径三项未闭环）。Java 门禁 24 类 180 tests（原 18 类 116 tests，本轮新增 S1 6 类 76 tests）、Python 588 passed/12 skipped、前端 15 例+生产构建、权限 baseline 349/349 + 新增 2 个已声明端点、init.sh --quick 均通过。温度使用用户授权的 dev 合成配置；生产温区确认、518 落库强拦截、prod 凭据与运维观察不在本次 dev 收口范围。
+- 当前状态：**异常巡检 Agent dev 验收已结束；S1 M0（F-017）后端真实运行态已在 dev MySQL + 真实 HTTP 上打通，前端 ops-start 代码已接入但真实点击与 EXPLICIT_SCAN 落库未验证**。F-014/F-015/F-016 均为 passing/e2e_pass；F-017 为 in_progress/runtime_unverified（后端流水与鉴权已验证，前端真实点击与 EXPLICIT_SCAN/网关真机探针/`ops-snapshot` 服务令牌成功路径三项未闭环）。Java 门禁 24 类 180 tests（原 18 类 116 tests，本轮新增 S1 6 类 76 tests）、Python 588 passed/12 skipped、前端新增 5 例+生产构建通过（全量 Vitest 47 passed/4 个既有环境失败）、权限 baseline 349/349 + 新增 2 个已声明端点、init.sh --quick 均通过。温度使用用户授权的 dev 合成配置；生产温区确认、518 落库强拦截、prod 凭据与运维观察不在本次 dev 收口范围。
 - AI-Agent 轨道：问数 Agent F-006~F-013 已走完；异常巡检 F-014/F-015/F-016 均为 passing/e2e_pass。F-016 的 dev 温度超限/恢复、两类告警浏览器详情、六源扫描、审计模式与新增接口权限门禁已有真实证据。S1 轨道：PRD v1.0 + 原型 v3.1 + 实施设计 v2.3-rc1 已归档定稿，M0 代码已落地（F-017），M1a/M1b/M2/M3 未开工。
 - 优先级决策（2026-11-26）：`priority` 唯一连续 1..17；异常巡检前置项 `F-014`=11、v0.2.0 `F-015`=12、v0.2.1 `F-016`=16；S1 每日巡检与异常自愈 Agent `F-017`=17；传统队列 `F-002`=13、`F-003`=14、`F-004`=15；`F-005`=5 保持不变。
-- 当前工作项：**F-017（S1 M0 Day 0 流水）in_progress / runtime_unverified** —— 代码、单测、两个门禁、真实 dev MySQL 的 DDL/种子与四类流水、真实 HTTP 鉴权矩阵均已完成；**剩三项才能升级**：前端下架/拣货/复核三页面接 `ops-start`、网关真机 401/403 探针、`ops-snapshot` 服务令牌成功路径（需补 `private.pem` 或改用可配密钥）。排队项：F-017 的 M1a（需先补齐 `s1_ldr`/`s1_sup` 角色种子与 PG V013~V019，**不等 14 天样本**）、F-002 储位管理、F-003 商品明细（not_started）；F-004 运行时基线 blocked。
-- 已通过项：F-001、F-005（static_pass）；问数 Agent F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）；异常巡检 F-014/F-015/F-016（passing/e2e_pass）；S1 M0 代码 **未计入已通过项**（`runtime_unverified`：后端流水/鉴权已有真实证据，但前端接入、网关真机探针、`ops-snapshot` 服务令牌成功路径三项未闭环）。
+- 当前工作项：**F-017（S1 M0 Day 0 流水）in_progress / runtime_unverified** —— 代码、单测、两个门禁、真实 dev MySQL 的 DDL/种子与四类流水、真实 HTTP 鉴权矩阵均已完成；**剩三项才能升级**：前端三页真实点击并核对 EXPLICIT_SCAN 落库（当前仅代码与单测完成）、网关真机 401/403 探针、`ops-snapshot` 服务令牌成功路径（需补 `private.pem` 或改用可配密钥）。排队项：F-017 的 M1a（需先补齐 `s1_ldr`/`s1_sup` 角色种子与 PG V013~V019，**不等 14 天样本**）、F-002 储位管理、F-003 商品明细（not_started）；F-004 运行时基线 blocked。
+- 已通过项：F-001、F-005（static_pass）；问数 Agent F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）；异常巡检 F-014/F-015/F-016（passing/e2e_pass）；S1 M0 代码 **未计入已通过项**（`runtime_unverified`：后端流水/鉴权已有真实证据，但前端真实点击与 EXPLICIT_SCAN、网关真机探针、`ops-snapshot` 服务令牌成功路径三项未闭环）。
 - 运行时底座（本轮实测）：本机 `192.168.101.91`；虚拟机 `192.168.89.128` 提供 Nacos 8848、Redis 6379、MySQL 3306，**PG 5432 未起**；本机原生 PostgreSQL 16.15 在 5432（库 `ragent`，`postgres`/`123456`，本轮 F-012 落库用它）
 - 工具链实测：Python 3.14.7 = `D:\DownloadPackage\environment\python.exe`；uv 0.13.1 = `C:\Users\a\.local\bin\uv.exe`（**不在 PATH**）；JDK17 = `D:\DownloadPackage\environment\jdk-17.0.20.1+1`（PATH 上的 java 是 JDK8，不能用于 Spring Boot 3）；mvn = `D:\DownloadPackage\Maven\apache-maven-3.6.3-bin\apache-maven-3.6.3\bin\mvn.cmd`；Git Bash = `D:\DownloadPackage\environment\Git\Git\bin\bash.exe`（**不在 PATH**，本轮已用它跑通 `init.sh --agent`）
 - 当前 blocker：dev 验收无阻断；生产上线仍有独立待办——业务确认 prod 温度词表/阈值/间隔、518 接口角色矩阵落库后开 deny-unregistered、prod 独立凭据初始化与轮换、定时巡检/失败恢复/监控/保留观察。
 
 ## 本轮记录
+
+### 追加：F-017 S1 M0 P0-2 前端 ops-start 接入（2026-11-28）
+
+- **契约缺口修正**：原 `ops-start` 只接受 `WM_OM_QM_I`，但下架/拣货/复核三页真实行主键来自 `wm_to_down_goods`。后端扩展 `WM_TO_DOWN + DOWN_PICK/LOAD_RECHECK`，新增按主键 `FOR UPDATE` 查询；下架开始拒绝已有 `down_sta`，复核开始先锁通知单并拒绝 `om_sta=复核完成`，事件订单/货主/数量取真实下架行。
+- **前端接入**：新增 `src/apis/ops-start.ts`、`src/composables/use-ops-start.ts`；三页分别增加“开始下架/开始拣货/开始复核”，按现有 `usePermission` 失败关闭，页内按 `stage+entityId` 去重、防并发重复，上报失败不阻断原业务操作。
+- **验证**：定向 Java `S1OutboundOpsServiceTest` 20/20；前端新增 5/5；生产构建通过；新增前端文件 ESLint 通过；`./init.sh --java-test` PASS（24 类、186 tests、0 failures/errors/skipped）；`./init.sh --quick` PASS。前端全量 Vitest 47 passed/4 failed，失败全部落在既有 `typegroup.test.ts`/`temperature.test.ts`/`catagory.test.ts` 三个接口用例（后端未运行时 axios 404），与本次改动无关（两次重跑失败数在 4~5 间波动）。
+- **未验证**：内置浏览器无法创建标签页，三页真实点击未完成；新 `WM_TO_DOWN/LOAD_RECHECK` 分支尚未在真实 MySQL/HTTP 上运行，仍无前端来源 `EXPLICIT_SCAN` 样本。F-017 保持 `in_progress/runtime_unverified`，不写 passing。
 
 ### 追加：F-017 S1 M0 真实环境收口（2026-11-28，用户 m00710 收口顺序）
 

@@ -1,7 +1,11 @@
 package com.zeroone.star.outgoodsmanage.s1.service;
 
+import com.zeroone.star.outgoodsmanage.entity.WmOmNoticeH;
 import com.zeroone.star.outgoodsmanage.entity.WmOmQmI;
+import com.zeroone.star.outgoodsmanage.entity.WmToDownGoods;
+import com.zeroone.star.outgoodsmanage.mapper.LoadCheckMapper;
 import com.zeroone.star.outgoodsmanage.mapper.TaskConfirMapper;
+import com.zeroone.star.outgoodsmanage.mapper.WmToDownGoodsMapper;
 import com.zeroone.star.outgoodsmanage.s1.S1UnavailableException;
 import com.zeroone.star.outgoodsmanage.s1.dto.S1OpsStartRequest;
 import com.zeroone.star.outgoodsmanage.s1.mapper.S1OpsQueryMapper;
@@ -26,6 +30,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -45,15 +50,17 @@ import java.util.Set;
 @Service
 public class S1OutboundOpsService {
 
-    /** M0 只放行待下架任务行。其余实体的工序端点接入时再逐一放开，避免写进无人消费的样本。 */
+    /** 当前放行待下架任务行与下架明细；其余实体等对应工序端点接入时再逐一放开。 */
     private static final Set<String> SUPPORTED_ENTITY_TYPES =
             Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-                    S1EventType.EntityType.WM_OM_QM_I)));
+                    S1EventType.EntityType.WM_OM_QM_I,
+                    S1EventType.EntityType.WM_TO_DOWN)));
 
     private static final Set<String> SUPPORTED_STAGES =
             Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
                     S1EventType.Stage.TASK_CONFIRM,
-                    S1EventType.Stage.DOWN_PICK)));
+                    S1EventType.Stage.DOWN_PICK,
+                    S1EventType.Stage.LOAD_RECHECK)));
 
     private static final Set<String> SUPPORTED_ACTIONS =
             Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
@@ -72,6 +79,12 @@ public class S1OutboundOpsService {
 
     @Resource
     private TaskConfirMapper taskConfirMapper;
+
+    @Resource
+    private WmToDownGoodsMapper wmToDownGoodsMapper;
+
+    @Resource
+    private LoadCheckMapper loadCheckMapper;
 
     @Resource
     private S1OpsQueryMapper s1OpsQueryMapper;
@@ -129,17 +142,64 @@ public class S1OutboundOpsService {
         if (entityId == null) {
             throw new IllegalArgumentException("entityId 不能为空");
         }
-
-        // 前置状态守卫：加行锁读出真实状态，既防并发也防时间倒序
-        WmOmQmI task = taskConfirMapper.selectByIdForUpdate(entityId);
-        if (task == null) {
-            throw new IllegalArgumentException("待下架任务不存在：" + entityId);
+        if (S1EventType.EntityType.WM_OM_QM_I.equals(entityType)
+                && S1EventType.Stage.LOAD_RECHECK.equals(stage)) {
+            throw new IllegalArgumentException("WM_OM_QM_I 不支持 LOAD_RECHECK，请使用 WM_TO_DOWN");
         }
-        if (BIN_STA_CONFIRMED.equals(task.getBinSta())) {
-            throw new IllegalStateException("该任务已确认下架（bin_sta=Y），不能再上报作业开始：" + entityId);
+        if (S1EventType.EntityType.WM_TO_DOWN.equals(entityType)
+                && S1EventType.Stage.TASK_CONFIRM.equals(stage)) {
+            throw new IllegalArgumentException("WM_TO_DOWN 不支持 TASK_CONFIRM，请使用 WM_OM_QM_I");
         }
 
         String warehouseCode = defaultWarehouse();
+        String orderId;
+        String waveId = trimToNull(request.getWaveId());
+        String cusCode;
+        String totalQty;
+
+        if (S1EventType.EntityType.WM_OM_QM_I.equals(entityType)) {
+            WmOmQmI task = taskConfirMapper.selectByIdForUpdate(entityId);
+            if (task == null) {
+                throw new IllegalArgumentException("待下架任务不存在：" + entityId);
+            }
+            if (BIN_STA_CONFIRMED.equals(task.getBinSta())) {
+                throw new IllegalStateException("该任务已确认下架（bin_sta=Y），不能再上报作业开始：" + entityId);
+            }
+            orderId = task.getOmNoticeId();
+            if (waveId == null) {
+                waveId = trimToNull(task.getWaveId());
+            }
+            cusCode = task.getCusCode();
+            totalQty = task.getBaseGoodscount();
+        } else {
+            if (S1EventType.Stage.LOAD_RECHECK.equals(stage)) {
+                WmToDownGoods preview = wmToDownGoodsMapper.selectById(entityId);
+                if (preview == null) {
+                    throw new IllegalArgumentException("下架明细不存在：" + entityId);
+                }
+                List<WmOmNoticeH> notices = loadCheckMapper.selectNoticeForUpdate(
+                        Collections.singletonList(preview.getOrderId()));
+                if (notices.isEmpty()) {
+                    throw new IllegalArgumentException("下架明细关联的通知单不存在：" + preview.getOrderId());
+                }
+                if ("复核完成".equals(notices.get(0).getOmSta())) {
+                    throw new IllegalStateException("该通知单已完成复核，不能再上报复核开始：" + entityId);
+                }
+            }
+
+            WmToDownGoods row = wmToDownGoodsMapper.selectByIdForUpdate(entityId);
+            if (row == null) {
+                throw new IllegalArgumentException("下架明细不存在：" + entityId);
+            }
+            if (S1EventType.Stage.DOWN_PICK.equals(stage)
+                    && trimToNull(row.getDownSta()) != null) {
+                throw new IllegalStateException("该下架明细已有作业状态，不能重复上报开始：" + entityId);
+            }
+            orderId = row.getOrderId();
+            cusCode = row.getCusCode();
+            totalQty = row.getBaseGoodscount();
+        }
+
         int attemptSeq = s1EventWriter.nextAttemptSeq(
                 warehouseCode, entityType, entityId, stage);
         String proxyBy = s1ActorResolver.resolveProxyBy(request.getOperatorId());
@@ -152,16 +212,16 @@ public class S1OutboundOpsService {
                 .startSource(startSource)
                 .entityType(entityType)
                 .entityId(entityId)
-                .orderId(task.getOmNoticeId())
-                .waveId(trimToNull(request.getWaveId()) != null ? request.getWaveId() : task.getWaveId())
-                .cusCode(task.getCusCode())
+                .orderId(orderId)
+                .waveId(waveId)
+                .cusCode(cusCode)
                 .operatorId(s1ActorResolver.currentUserKey())
                 .proxyBy(proxyBy)
                 .teamCode(trimToNull(request.getTeamCode()))
                 .binArea(trimToNull(request.getBinArea()))
                 .attemptSeq(attemptSeq)
                 .occurredAt(occurredAt)
-                .totalQty(parseDecimal(task.getBaseGoodscount()))
+                .totalQty(parseDecimal(totalQty))
                 .build();
 
         S1OpsStateEventWriter.Outcome outcome = s1EventWriter.append(event);

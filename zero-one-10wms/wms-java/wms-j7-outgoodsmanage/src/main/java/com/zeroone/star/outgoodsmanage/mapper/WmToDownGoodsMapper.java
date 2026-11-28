@@ -28,6 +28,10 @@ public interface WmToDownGoodsMapper extends BaseMapper<WmToDownGoods> {
     int downGoods(@Param("ids") List<String> ids);
     // 删除下架任务
     int deleteDownGoods(String id);
+
+    /** S1 作业开始上报：按主键加锁读取下架明细。 */
+    WmToDownGoods selectByIdForUpdate(@Param("id") String id);
+
     /**
      * 更新拣货单
      * @param adPickModifyDTO 修改DTO列表

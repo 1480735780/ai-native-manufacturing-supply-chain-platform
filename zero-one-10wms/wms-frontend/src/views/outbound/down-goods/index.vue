@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { ref, onMounted } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
+import { useOpsStart } from "@/composables/use-ops-start";
 import {
 	listDownGoods,
 	getDownGoods,
@@ -63,6 +64,7 @@ const editVisible = ref(false);
 const editForm = ref<any>({});
 const batchVisible = ref(false);
 const batchForm = ref({ goodsQua: "", baseGoodscount: "" });
+const { canWrite, busy, reportStart } = useOpsStart();
 
 function loadData() {
 	loading.value = true;
@@ -146,6 +148,25 @@ async function submitBatch() {
 		loadData();
 	} else {
 		ElMessage.error(res.data?.message || "批量修改失败");
+	}
+}
+
+async function handleStart() {
+	if (!selected.value.length) {
+		ElMessage.warning("请先勾选下架行");
+		return;
+	}
+	let reported = 0;
+	for (const row of selected.value) {
+		if (!row.id) continue;
+		if (await reportStart({ entityType: "WM_TO_DOWN", entityId: row.id, stage: "DOWN_PICK" })) {
+			reported++;
+		}
+	}
+	if (reported === selected.value.length) {
+		ElMessage.success(`已开始 ${reported} 条下架作业`);
+	} else {
+		ElMessage.warning(`${reported}/${selected.value.length} 条开始上报成功，失败项可重试`);
 	}
 }
 
@@ -237,6 +258,7 @@ onMounted(loadData);
 		</el-form>
 
 		<div class="tool-bar">
+			<el-button type="primary" :loading="busy" :disabled="!canWrite" @click="handleStart">开始下架</el-button>
 			<el-button type="primary" @click="openBatch">批量修改数量</el-button>
 			<el-button type="success" @click="handleDown">下架</el-button>
 			<el-button @click="handleExport">导出</el-button>

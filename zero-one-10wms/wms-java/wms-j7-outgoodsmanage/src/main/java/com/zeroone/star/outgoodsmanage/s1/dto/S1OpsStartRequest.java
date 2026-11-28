@@ -19,9 +19,9 @@ import lombok.Data;
  * 字段口径：
  * </p>
  * <ul>
- *     <li>{@code entityType} 支持 {@code WM_OM_QM_I}（待下架任务行）；M0 只开放这一种，
- *     其余实体等对应工序端点接入时再逐一放行，避免写进无人消费的样本。</li>
- *     <li>{@code stage} 支持 {@code TASK_CONFIRM}／{@code DOWN_PICK}。</li>
+ *     <li>{@code entityType} 支持 {@code WM_OM_QM_I}（待下架任务行）与
+ *     {@code WM_TO_DOWN}（下架/拣货/复核明细）；其余实体等对应工序端点接入时再逐一放行。</li>
+ *     <li>{@code stage} 支持 {@code TASK_CONFIRM}／{@code DOWN_PICK}／{@code LOAD_RECHECK}。</li>
  *     <li>{@code startSource} 语义见设计文档：只有 {@code EXPLICIT_SCAN}（现场真扫码/点开始）
  *     才能进工时配对；{@code INFERRED_ASSIGN}（派工即推定开始）与 {@code NA} 只做留痕。</li>
  *     <li>{@code operatorId} 是<b>被代报人的登录账号</b>，不是人名。
@@ -38,13 +38,13 @@ public class S1OpsStartRequest implements java.io.Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    @ApiModelProperty(value = "实体类型，M0 仅支持 WM_OM_QM_I", required = true, example = "WM_OM_QM_I")
+    @ApiModelProperty(value = "实体类型：WM_OM_QM_I / WM_TO_DOWN", required = true, example = "WM_TO_DOWN")
     private String entityType;
 
-    @ApiModelProperty(value = "实体主键（wm_om_qm_i.id）", required = true)
+    @ApiModelProperty(value = "实体主键（wm_om_qm_i.id 或 wm_to_down_goods.id）", required = true)
     private String entityId;
 
-    @ApiModelProperty(value = "工序阶段：TASK_CONFIRM / DOWN_PICK", required = true, example = "DOWN_PICK")
+    @ApiModelProperty(value = "工序阶段：TASK_CONFIRM / DOWN_PICK / LOAD_RECHECK", required = true, example = "DOWN_PICK")
     private String stage;
 
     @ApiModelProperty(value = "发生动作，缺省 STARTED", example = "STARTED")

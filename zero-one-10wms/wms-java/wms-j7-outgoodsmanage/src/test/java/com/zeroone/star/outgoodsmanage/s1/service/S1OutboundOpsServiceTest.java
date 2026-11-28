@@ -1,7 +1,11 @@
 package com.zeroone.star.outgoodsmanage.s1.service;
 
+import com.zeroone.star.outgoodsmanage.entity.WmOmNoticeH;
 import com.zeroone.star.outgoodsmanage.entity.WmOmQmI;
+import com.zeroone.star.outgoodsmanage.entity.WmToDownGoods;
+import com.zeroone.star.outgoodsmanage.mapper.LoadCheckMapper;
 import com.zeroone.star.outgoodsmanage.mapper.TaskConfirMapper;
+import com.zeroone.star.outgoodsmanage.mapper.WmToDownGoodsMapper;
 import com.zeroone.star.outgoodsmanage.s1.S1UnavailableException;
 import com.zeroone.star.outgoodsmanage.s1.dto.S1OpsStartRequest;
 import com.zeroone.star.outgoodsmanage.s1.mapper.S1OpsQueryMapper;
@@ -21,6 +25,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -58,6 +63,10 @@ class S1OutboundOpsServiceTest {
 
     private TaskConfirMapper taskConfirMapper;
 
+    private WmToDownGoodsMapper wmToDownGoodsMapper;
+
+    private LoadCheckMapper loadCheckMapper;
+
     private S1OpsQueryMapper queryMapper;
 
     private S1OpsStateEventWriter eventWriter;
@@ -68,6 +77,8 @@ class S1OutboundOpsServiceTest {
     void setUp() {
         service = new S1OutboundOpsService();
         taskConfirMapper = mock(TaskConfirMapper.class);
+        wmToDownGoodsMapper = mock(WmToDownGoodsMapper.class);
+        loadCheckMapper = mock(LoadCheckMapper.class);
         queryMapper = mock(S1OpsQueryMapper.class);
         eventWriter = mock(S1OpsStateEventWriter.class);
         actorResolver = mock(S1ActorResolver.class);
@@ -76,6 +87,8 @@ class S1OutboundOpsServiceTest {
         properties.setWarehouse("W01");
 
         ReflectionTestUtils.setField(service, "taskConfirMapper", taskConfirMapper);
+        ReflectionTestUtils.setField(service, "wmToDownGoodsMapper", wmToDownGoodsMapper);
+        ReflectionTestUtils.setField(service, "loadCheckMapper", loadCheckMapper);
         ReflectionTestUtils.setField(service, "s1OpsQueryMapper", queryMapper);
         ReflectionTestUtils.setField(service, "s1EventWriter", eventWriter);
         ReflectionTestUtils.setField(service, "s1ActorResolver", actorResolver);
@@ -89,10 +102,10 @@ class S1OutboundOpsServiceTest {
     }
 
     @Test
-    @DisplayName("只接受待下架任务行：其它实体类型一律 400")
+    @DisplayName("只接受待下架任务行与下架明细：其它实体类型一律 400")
     void rejectsUnsupportedEntityType() {
         S1OpsStartRequest request = validRequest();
-        request.setEntityType("WM_TO_DOWN");
+        request.setEntityType("WM_OM_NOTICE");
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> service.startOps(request));
@@ -101,10 +114,10 @@ class S1OutboundOpsServiceTest {
     }
 
     @Test
-    @DisplayName("工序阶段白名单只含 TASK_CONFIRM 与 DOWN_PICK")
+    @DisplayName("工序阶段白名单不含回单等其它阶段")
     void rejectsUnsupportedStage() {
         S1OpsStartRequest request = validRequest();
-        request.setStage("LOAD_RECHECK");
+        request.setStage("RETURN_RECEIPT");
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> service.startOps(request));
@@ -186,6 +199,90 @@ class S1OutboundOpsServiceTest {
         assertEquals("OM-1", event.getOrderId(), "订单号取自任务行，不由调用方传入");
         assertEquals("zhangsan", event.getOperatorId(), "operator_id 取当前登录账号");
         assertEquals(new BigDecimal("12.500"), event.getTotalQty());
+    }
+
+    @Test
+    @DisplayName("下架明细可按真实行 ID 上报 DOWN_PICK 开始")
+    void writesDownPickEventForDownRow() {
+        when(wmToDownGoodsMapper.selectByIdForUpdate("TD-1")).thenReturn(downRow(null));
+
+        S1OpsStartVO vo = service.startOps(downRequest("DOWN_PICK"));
+
+        assertEquals("WM_TO_DOWN", vo.getEntityType());
+        assertEquals("DOWN_PICK", vo.getStage());
+        assertTrue(vo.getRecorded());
+
+        ArgumentCaptor<S1OpStateEvent> captor = ArgumentCaptor.forClass(S1OpStateEvent.class);
+        verify(eventWriter).append(captor.capture());
+        assertEquals("TD-1", captor.getValue().getEntityId());
+        assertEquals("OM-2", captor.getValue().getOrderId());
+        assertEquals(new BigDecimal("8.000"), captor.getValue().getTotalQty());
+    }
+
+    @Test
+    @DisplayName("下架明细不存在时拒绝且不写事件")
+    void rejectsMissingDownRow() {
+        when(wmToDownGoodsMapper.selectByIdForUpdate("TD-1")).thenReturn(null);
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.startOps(downRequest("DOWN_PICK")));
+        assertTrue(error.getMessage().contains("下架明细不存在"));
+        verify(eventWriter, never()).append(any(S1OpStateEvent.class));
+    }
+
+    @Test
+    @DisplayName("下架明细已有状态时拒绝重复开始")
+    void rejectsDownPickWhenStatusPresent() {
+        when(wmToDownGoodsMapper.selectByIdForUpdate("TD-1")).thenReturn(downRow("已完成"));
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> service.startOps(downRequest("DOWN_PICK")));
+        assertTrue(error.getMessage().contains("已有作业状态"));
+        verify(eventWriter, never()).append(any(S1OpStateEvent.class));
+    }
+
+    @Test
+    @DisplayName("装车复核按通知单加锁并拒绝已完成复核")
+    void rejectsLoadRecheckWhenNoticeCompleted() {
+        WmToDownGoods preview = downRow(null);
+        WmOmNoticeH notice = notice("复核完成");
+        when(wmToDownGoodsMapper.selectById("TD-1")).thenReturn(preview);
+        when(loadCheckMapper.selectNoticeForUpdate(Collections.singletonList("OM-2")))
+                .thenReturn(Collections.singletonList(notice));
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> service.startOps(downRequest("LOAD_RECHECK")));
+        assertTrue(error.getMessage().contains("已完成复核"));
+        verify(wmToDownGoodsMapper, never()).selectByIdForUpdate(anyString());
+        verify(eventWriter, never()).append(any(S1OpStateEvent.class));
+    }
+
+    @Test
+    @DisplayName("未完成复核的下架明细可上报 LOAD_RECHECK 开始")
+    void writesLoadRecheckEventForDownRow() {
+        WmToDownGoods row = downRow(null);
+        when(wmToDownGoodsMapper.selectById("TD-1")).thenReturn(row);
+        when(loadCheckMapper.selectNoticeForUpdate(Collections.singletonList("OM-2")))
+                .thenReturn(Collections.singletonList(notice(null)));
+        when(wmToDownGoodsMapper.selectByIdForUpdate("TD-1")).thenReturn(row);
+
+        S1OpsStartVO vo = service.startOps(downRequest("LOAD_RECHECK"));
+
+        assertEquals("LOAD_RECHECK", vo.getStage());
+        assertTrue(vo.getRecorded());
+        verify(loadCheckMapper).selectNoticeForUpdate(Collections.singletonList("OM-2"));
+        verify(wmToDownGoodsMapper).selectByIdForUpdate("TD-1");
+    }
+
+    @Test
+    @DisplayName("实体与工序组合不匹配时在查库前拒绝")
+    void rejectsMismatchedEntityStage() {
+        S1OpsStartRequest request = downRequest("TASK_CONFIRM");
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.startOps(request));
+        assertTrue(error.getMessage().contains("不支持 TASK_CONFIRM"));
+        verify(wmToDownGoodsMapper, never()).selectByIdForUpdate(anyString());
     }
 
     @Test
@@ -285,6 +382,31 @@ class S1OutboundOpsServiceTest {
         assertEquals(4L, snapshot.getRecentEventCount().longValue());
         verify(queryMapper).selectLastEventAt("W02");
         verify(queryMapper, never()).selectLastEventAt("W01");
+    }
+
+    private S1OpsStartRequest downRequest(String stage) {
+        S1OpsStartRequest request = new S1OpsStartRequest();
+        request.setEntityType("WM_TO_DOWN");
+        request.setEntityId("TD-1");
+        request.setStage(stage);
+        return request;
+    }
+
+    private WmToDownGoods downRow(String downSta) {
+        WmToDownGoods row = new WmToDownGoods();
+        row.setId("TD-1");
+        row.setOrderId("OM-2");
+        row.setCusCode("C-2");
+        row.setDownSta(downSta);
+        row.setBaseGoodscount("8.000");
+        return row;
+    }
+
+    private WmOmNoticeH notice(String omSta) {
+        WmOmNoticeH notice = new WmOmNoticeH();
+        notice.setOmNoticeId("OM-2");
+        notice.setOmSta(omSta);
+        return notice;
     }
 
     private S1OpsStartRequest validRequest() {
