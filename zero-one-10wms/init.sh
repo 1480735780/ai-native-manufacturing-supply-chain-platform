@@ -379,7 +379,7 @@ check_java_test() {
 	#   S1ServiceTokenGuardTest（wms-j7）覆盖快照端点的服务令牌类型与仓库范围强校验；
 	#   WmToDownGoodsServiceImplDownPickTest（wms-j7）覆盖下架作业只对真实跃迁落 DOWN_PICK 流水。
 #   WmToDownGoodsSelectPageTest（wms-j7）覆盖拣货列表主键回填、空串筛选与 IN () 三处既有缺陷。
-	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest"
+	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest"
 
 	# F-016 v0.2.1: 运行前清除上次残留的 Surefire XML，防止本次被过滤掉的测试类
 	# 借用旧报告制造「假通过」。只触及 wms-java 下 target/surefire-reports/*.xml。
@@ -428,6 +428,7 @@ check_java_test() {
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1ExecGrantAspectTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1OutboundOpsServiceTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1ServiceTokenGuardTest.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1GrayHoldEndpointTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*WmToDownGoodsServiceImplDownPickTest.txt \
 "$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*WmToDownGoodsSelectPageTest.txt; do
 		# shellcheck disable=SC2086
@@ -456,7 +457,7 @@ check_java_test() {
 	done
 	rm -f "$marker"
 	if [ "$missing" = 0 ]; then
-		ok "已确认巡检前置 29 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
+		ok "已确认巡检前置 30 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
 	else
 		fail "巡检前置 Java 测试执行记录不完整（surefire 报告缺失、0 tests 或被跳过）"
 	fi

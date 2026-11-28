@@ -25,14 +25,14 @@ import javax.servlet.http.HttpServletResponse;
  * </p>
  *
  * <p>
- * 用 {@code assignableTypes} 把作用域限定在本控制器上，
+ * 用 {@code assignableTypes} 把作用域限定在 S1 控制器上，
  * 不改动 j7 其他端点现有的 500 行为，避免顺手改变既有接口契约。
  * </p>
  *
  * @author S1
  * @version 1.0.0
  */
-@RestControllerAdvice(assignableTypes = S1OutboundOpsController.class)
+@RestControllerAdvice(assignableTypes = {S1OutboundOpsController.class, S1GrayHoldController.class})
 public class S1ExceptionAdvice {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(S1ExceptionAdvice.class);

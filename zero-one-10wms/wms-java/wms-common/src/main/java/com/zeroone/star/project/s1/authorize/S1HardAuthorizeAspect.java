@@ -61,6 +61,15 @@ public class S1HardAuthorizeAspect {
     /** S1 服务令牌在 JWT authorities 中携带的 token_use 取值前缀 */
     private static final String SERVICE_TOKEN_PREFIX = "agent_";
 
+    /**
+     * 已验签的 ExecGrant 授权票据在当前 HTTP 请求属性里的名字。
+     * <p>业务方法需要回填 {@code execution_id} / {@code jti}（PRD 要求全链路可回放审计），
+     * 却没有理由也不应该自己再去验一遍签名——验签只发生在切面里这一次。
+     * 所以切面把验签结果挂在请求属性上，业务方法用
+     * {@link #currentExecGrantClaims()} 读取，读不到就按「没有授权」处理（fail-closed）。</p>
+     */
+    public static final String EXEC_GRANT_CLAIMS_ATTRIBUTE = "S1_EXEC_GRANT_CLAIMS";
+
     @Resource
     private UserHolder userHolder;
 
@@ -190,6 +199,7 @@ public class S1HardAuthorizeAspect {
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
         return transactionTemplate.execute(status -> {
             execGrantReplayGuard.consume(claims);
+            exposeClaims(claims);
             try {
                 return joinPoint.proceed();
             } catch (RuntimeException | Error e) {
@@ -198,6 +208,38 @@ public class S1HardAuthorizeAspect {
                 throw new IllegalStateException("S1 ExecGrant 业务方法执行失败", e);
             }
         });
+    }
+
+    /**
+     * 把已验签的票据挂到当前请求属性上，供业务方法回填 {@code execution_id} / {@code jti}。
+     * <p>挂在业务方法执行之前，因此业务方法一定读得到；读不到说明切面没走过这条路径，
+     * 业务方法必须按「无授权」拒绝，而不是当作放行。</p>
+     */
+    private void exposeClaims(S1ExecGrantClaims claims) {
+        ServletRequestAttributes attributes =
+                (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes == null) {
+            // 没有 HTTP 上下文（例如被内部服务直接调用），业务方法自然读不到票据，
+            // 会自行按「无授权」拒绝，这里不额外抛错。
+            LOGGER.warn("[S1HardAuthorize] 当前请求无 HTTP 上下文，ExecGrant 票据无法暴露给业务方法");
+            return;
+        }
+        attributes.getRequest().setAttribute(EXEC_GRANT_CLAIMS_ATTRIBUTE, claims);
+    }
+
+    /**
+     * 读取当前请求已验签的 ExecGrant 票据。
+     *
+     * @return 票据；当前请求没有走 {@code requireExecGrant} 路径时返回 {@code null}
+     */
+    public static S1ExecGrantClaims currentExecGrantClaims() {
+        ServletRequestAttributes attributes =
+                (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes == null) {
+            return null;
+        }
+        Object claims = attributes.getRequest().getAttribute(EXEC_GRANT_CLAIMS_ATTRIBUTE);
+        return claims instanceof S1ExecGrantClaims ? (S1ExecGrantClaims) claims : null;
     }
 
     /**

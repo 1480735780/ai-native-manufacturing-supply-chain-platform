@@ -125,6 +125,14 @@
   - `GET /outbound/s1/ops-snapshot` 在单一 `REPEATABLE READ` 只读事务内取共用 `observedAt`、全有或全无；`service-token-paths` 只写精确路径，不写通配符（否则放开同前缀写端点）。（**2026-11-28 修订**：应用层已补 `S1ServiceTokenGuard` 做第二道强校验，不再只靠网关——服务令牌必须带 `warehouse_scope` 且覆盖请求仓库，人类须持配置角色（默认 `insp_read`）且仅限本仓，`token_use=agent_auto_exec` 不被视为服务令牌以防伪造绕过范围校验。）
   - `DOWN_PICK` 埋点落 `WmToDownGoodsServiceImpl.modifyAdPick`/`modifyAdPickList`（`wm_to_down_goods` 的真实作业结果写点），`batchUpdateDownGoods`（需求量维护）/`downGoods`（硬删）/`removeDownGoods` 不埋点；批量路径不写 `down_sta`，判跃迁只能靠 `goods_quaok`/`base_goodscount`。
   - 「刷新 oauth2 资源缓存」= 重启 wms-oauth2（`@PostConstruct` → `loadData(false)` 增量覆盖）或直写 Redis hash `AUTH:RESOURCE_ROLES`；没有 HTTP 刷新端点。
+- S1 M1a ExecGrant 业务端点与端点级 E2E（2026-11-28 定稿）：
+  - **M1a 只受理不执行**：`POST /outbound/s1/lot/gray-hold` 返回 `accepted=true / executed=false / stage="M1a_NO_EXTERNAL_WRITE"`，不写业务主表、**不写 `wm_ops_state_event`**（写事件既是审计造假，也会污染 `recentEventCount` 告警速率信号）；M3 才需补 `s1_idempotency_record` 与按动作逐个切 live。
+  - 端点路径必须对齐网关 `fallback-exec-token-paths` 已预留的 `/outbound/s1/lot/gray-hold`，否则会出现「网关放行→下游 404」的悬空；j7 现有 `wm_om_notice_h.om_sta` 是中文自由文本，**不自造「挂起」状态码**（会污染下游）。
+  - 票据先消费、业务后执行：`S1HardAuthorizeAspect.executeWithExecGrant` 用 `TransactionTemplate` 把 `replayGuard.consume(claims)` 与 `joinPoint.proceed()` 放进同一事务 → **业务回滚则 jti 一起回滚（票据不烧掉）**，已提交后重放必在业务执行前被拒；`TransactionSynchronizationManager.isActualTransactionActive()` 为假时 `consume` 抛 `IllegalStateException`，属刻意的 fail-closed 守卫。
+  - `S1HardAuthorizeAspect` 已增量暴露已验签 claims：请求属性常量 `EXEC_GRANT_CLAIMS_ATTRIBUTE = "S1_EXEC_GRANT_CLAIMS"` + 静态 `currentExecGrantClaims()`，供业务层回填 `executionId`/`jti`（PRD 回放审计要求 `Execution_ID`）；`requireExecGrant=false` 的端点不走该路径，既有行为不变。
+  - 端点级 E2E 的可行组合：`AspectJProxyFactory`（`setProxyTargetClass(true)` + `addAspect`）走真实切面 + 真实 `S1ExecGrantVerifier` + 真实 `S1ExecGrantReplayGuard` + 真实 `DataSourceTransactionManager`，**只 mock JDBC 层**（`DuplicateKeyException` 是 RuntimeException，`JdbcTemplate.update` 不会包装它，可直接抛出）；本机 `.m2` 无 H2/sqlite jar，不要指望嵌入式 DB。
+  - `holdId` 用 4 键范围哈希（仓库/货主/实体/实体类型，`S1CanonicalJson.canonicalize(TreeMap)` + `sha256Hex`），与 3 键的 `S1ExecGrantScope.hash` 刻意区分；跨语言签名口径用固定向量锁定（Python `tests/test_s1_exec_grant.py` 与 Java 端点测试引用同一段 token 字面量）。
+  - 网关 `t_s_function`/`t_s_role_function` 资源角色种子属 M3 契约范围（ADR-022 门禁只要求 Java 侧 `@ResourcePermission`），M1a 不新增种子。
 
 ## 不要写入本文件
 

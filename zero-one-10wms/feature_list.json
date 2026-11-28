@@ -738,6 +738,34 @@
         "2026-11-28 提交方独立复核确认的关键设计：租约抢占用 INSERT ... ON CONFLICT DO UPDATE ... WHERE lease_until IS NULL OR lease_until < now，未抢到不报错（跳过而非失败）；fencing_token 在接管时 +1，续约/释放要求 owner 与 fencing_token 同时匹配；degraded 走「只 save_snapshot、不进 persist_tick」的独立分支，不靠卡片侧开关过滤；幂等由「同仓同指纹的活动卡」保证（find_active_card 先查 + V021 部分唯一索引兜底），第二拍追加证据而非新建卡片。"
       ],
       "notes": "本片严格限定运行链路：读取能力开关→接真实数据源→tick 租约/调度→调用 persist_tick()→验证幂等与停发联动。不做 ExecGrant 业务端点、前端抽屉、live 网关；psycopg-pool 仍未引入（欠账①，同步连接+asyncio.to_thread 短期可跑）；轴三软心跳信号、人员基线、排班技能表等真实数据源尚未接入，本片用配置默认值显式表达，不虚构工位号；能力开关表无种子行，未配置时三轴按 disabled 处理，因此生产启用前必须先在 agent_s1_capability_switches 配好 execution_mode；人力与节拍基线（s1_tick_headcount_by_stage / s1_tick_base_rate_per_minute）仍是显式配置值，卡片一律带 cold_start 徽标。"
+    },
+    {
+      "id": "F-024",
+      "priority": 24,
+      "area": "ai-agent",
+      "title": "S1 M1a 第七片：带 requireExecGrant 的灰区挂起受理端点与端点级 E2E",
+      "user_visible_behavior": "调度主管（ckjl）或管理层（gly）对灰区运单发起「临时挂起发运」受理时，必须在 X-S1-Exec-Grant 头携带 60 秒一次性票据；票据缺失、动作码不符、范围（仓库/货主/实体）不符、已过期或 jti 已被使用过，请求一律被拒绝且不产生任何业务写入；只有票据合法且范围一致时才受理成功，M1a 阶段受理但不执行真实外部写。",
+      "status": "passing",
+      "verification_level": "unit_pass",
+      "verification": [
+        "POST /outbound/s1/lot/gray-hold 声明 @ResourcePermission(roles={ckjl,gly}) 与 @S1HardAuthorize(requireExecGrant=true, execGrantAction=GRAY_HOLD)，并接入 S1ExceptionAdvice 的 S1 作用域",
+        "缺少 X-S1-Exec-Grant 头时返回 403 且服务层不被调用（切面在业务之前拦截）",
+        "票据 action_code 与端点声明不一致时返回 403；仓库/货主/实体范围与票据不一致时返回 403",
+        "票据超出 60 秒时间窗（exp-iat!=60、iat>now、exp<=now）时返回 403",
+        "角色不足（如仅有 cg）时返回 403；服务令牌（agent_service）访问仍必须携带票据",
+        "同一 jti 第二次消费返回 403 且业务只执行一次（票据先消费、业务后执行，同事务回滚不烧掉 jti）",
+        "受理成功时返回 accepted=true、executed=false、stage=M1a_NO_EXTERNAL_WRITE，并回填 holdId(范围哈希)、executionId、jti 供回放审计；M1a 不写业务主表与 wm_ops_state_event",
+        "Python 侧 GRAY_HOLD 固定向量与 Java 端点测试字面量一致；Java 定向与全量门禁、Python 全量门禁、./init.sh --quick 全部通过"
+      ],
+      "evidence": [
+        "2026-11-28 开工基线：父仓 main @ 4f9e325，zero-one-10wms 为 040000 tree 753b33c3770bc47b260a1fb93b34a6228785fb7b；工作区仅用户 6 项 baseline（含 .gitignore 与 wms-agent/pyproject.toml 两项用户改动，本片不提交）。",
+        "2026-11-28 实现：j7 新增 s1/dto/S1GrayHoldRequest（实现 S1ExecGrantRequestScope）、s1/vo/S1GrayHoldVO、s1/service/S1GrayHoldService、s1/controller/S1GrayHoldController（POST /outbound/s1/lot/gray-hold，@ResourcePermission(roles={ckjl,gly}) + @S1HardAuthorize(requireExecGrant=true, execGrantAction=GRAY_HOLD)）；wms-common 的 S1HardAuthorizeAspect 增量暴露已验签 claims（EXEC_GRANT_CLAIMS_ATTRIBUTE + currentExecGrantClaims()）；S1ExceptionAdvice 的 S1 作用域纳入新控制器；init.sh 门禁登记新测试类 S1GrayHoldEndpointTest（30 类）；Python tests/test_s1_exec_grant.py 增 GRAY_HOLD 跨语言固定向量。",
+        "2026-11-28 门禁（提交方独立复跑）：Java ./init.sh --java-test EXIT=0、PASS，30 个测试类全部实际执行，分模块 49/40/18/7/64/54 = 232 tests / 0 failures / 0 errors / 0 skipped；ADR-022 权限门禁同轮 PASS（self-test 14/14、baseline 之外新端点均有显式权限声明）；Python 定向 test_s1_exec_grant.py 8 passed；带真实 PG 全量 757 passed / 12 skipped / 1 warning in 207.30s（F-023 时 756，+1）；./init.sh --quick EXIT=0、40 PASS / 0 FAIL；node .runtime_tmp/check-feature-json.cjs 通过（features=24、ids 升序、priority 连续 1..24）。",
+        "2026-11-28 端点级 E2E（仓库内 hermetic 10 例全过）：用真实 AspectJProxyFactory 走真实 @Around 切面 + 真实 S1ExecGrantVerifier + 真实 S1ExecGrantReplayGuard + 真实 DataSourceTransactionManager，只 mock JDBC 层。覆盖合法票据受理、缺票据 403、动作码不符 403、范围不符 403、过期 403、角色不足 403、重放 403 且业务只执行一次、服务令牌仍需票据、服务层无 claims 时 fail-closed、缺原因被拒。",
+        "2026-11-28 真机探针（真实 dev MySQL 192.168.89.128:3306/zo_wms）：Python 生产 S1ExecGrantSigner 现签现用（TTL 仅 60 秒）→ Java 验签 → 真实事务消费，8 项断言全过（[verdict] PASS）：跨仓库范围被拒、动作码不符被拒、业务回滚后 jti_rows_after_rollback=0（票据未烧掉）、首次消费并提交 jti_rows_after_commit=1、重放被拒且 businessRan=false、探针行 deleted=1 已清理。",
+        "2026-11-28 提交方独立复核确认的关键设计：票据先消费、业务后执行（consume 与 proceed 在同一 TransactionTemplate 内），故业务回滚时 jti 一起回滚、已提交后重放必在业务执行前被拒；M1a 只受理不执行，不写业务主表也不写 wm_ops_state_event（避免审计造假并保护 recentEventCount 信号）；holdId 用 4 键范围哈希与 3 键 S1ExecGrantScope.hash 区分；端点路径对齐网关 fallback-exec-token-paths 已预留路径，消除网关放行而下游 404 的悬空。"
+      ],
+      "notes": "本片只开放一个受 ExecGrant 保护的受理面，不做真实外部写：设计文档 v2.3-rc1 附录 D 表 2 的 M1a 兜底列为「无外部写」，且 M3（动作端点落地、s1_idempotency_record、按动作逐个切 live）尚未放行。端点路径对齐网关 fallback-exec-token-paths 已预留的 /outbound/s1/lot/gray-hold，消除网关放行而下游 404 的悬空；动作码 GRAY_HOLD，角色 ckjl/gly。网关 t_s_function/t_s_role_function 资源角色种子属 M3 契约范围（ADR-022 门禁只要求 Java 侧 @ResourcePermission），本片不新增种子。后续切片：/zc-check/** 后端鉴权（设计文档 §6.5 第 3 条）与前端形态 B 抽屉。"
     }
   ],
   "_template": {
