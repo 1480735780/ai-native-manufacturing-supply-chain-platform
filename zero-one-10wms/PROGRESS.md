@@ -37,6 +37,7 @@
 - 规则层下沉：四栈局部 AGENTS.md 建于 `wms-java/` `wms-cpp/` `wms-frontend/` `wms-agent/`；父根与子仓 AGENTS.md 退回目录页。
 - 冲突修正：`architecture.md` gitlink 决策、`MEMORY.md` 的 `git add -A` 口径、`enforcement-capability.md` 死链均已修复。
 - 防膨胀门禁：`init.sh --quick` 新增体积告警（AGENTS.md / PROGRESS.md / feature_list.json 越限即 `[WARN]`）。
+- 检索面治理：`.gitignore` / `.ignore` 补齐 `.venv/`、`.uv/`、`node_modules/`、`pytest-of-*/` 等（父根与子仓各一份 `.ignore`）；`wms-agent/pyproject.toml` 增 `norecursedirs`，pytest 收集面收敛到 `tests/`——对拍默认配置收集数 769 = 769（= 757 passed + 12 skipped），无用例丢失。
 
 ## 本轮真实浏览器验收（2026-11-28）
 
