@@ -50,6 +50,9 @@
   - 仓库**只有 `public.pem`、没有 `private.pem`**（`git log --all -- '*/private.pem'` 无历史），无法自签可被 `JwtComponent.defaultRsaVerify` 验过的令牌；`wms-oauth2/src/main/resources/jwt.jks` 与 `public.pem` 不配对，故服务令牌的成功路径无法本地验证，只能靠单测覆盖 guard 分支。
   - dev Nacos `system.yaml` 的 `zo.cloud.starter.gateway.open-authorization: false` 只短路 **starter 自带**的角色校验；本仓自制 `GatewayAccessFilter`（`WebFilter`）仍执行 401 / 服务令牌 403 / 已登记路径角色校验，与 ADR-021 一致。
   - 刷新 oauth2 资源角色缓存没有 HTTP 端点：`ResourcesServiceImpl` 只有 `@PostConstruct init()` → `loadData(false)`，只能重启 wms-oauth2 或直写 Redis hash `AUTH:RESOURCE_ROLES`（field=functionurl，value=rolecode 列表）。
+  - **`S1ServiceTokenGuard` 只读 `Authorization` 头**（走 `UserHolder.getCurrentToken()`），完全忽略网关透传的 `user` 头 —— 所以 `GET /outbound/s1/ops-snapshot` 的人类成功路径**无法**用 `user` 头构造身份来验证，必须持真 Bearer 令牌；配合"无 `private.pem`"这条，该成功路径在本地不可验证，只由 `S1ServiceTokenGuardTest` 覆盖。
+  - **探针进程会锁 fat jar**：遗留的 `java -jar` 进程占住句柄时，`mvn package` 的 spring-boot repackage 会报 `Unable to rename '…jar' to '…jar.original'` 并把 jar 打成 206KB 残件。正确顺序是先 `Stop-Process` 探针进程，再删 `target` 下三个 jar，再 `mvn package`。
+  - 自建 `SqlRunner` 的 `-Dfile=` / `-Dquery=` **必须写在类名 `SqlRunner` 之前**，写在后面会被当成应用参数，脚本静默不执行（只打印 `[connect]`）。
 
 ## 环境限制
 
