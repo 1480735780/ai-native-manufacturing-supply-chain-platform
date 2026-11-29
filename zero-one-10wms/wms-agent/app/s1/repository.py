@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
 from app.s1.state_machine import (
@@ -1030,4 +1030,291 @@ class PostgresS1CardStore:
                  LIMIT %s
                 """,
                 (warehouse, utc_now(since), limit),
+            ).fetchall()
+
+    # ------------------------------------------------------------------
+    # 每日 12 项 KPI（§4.3）：原始计数采集 + 结果落库/读取
+    # ------------------------------------------------------------------
+
+    async def collect_day_counts(
+        self,
+        *,
+        warehouse: str,
+        day_start: datetime,
+        day_end: datetime,
+    ) -> dict[str, Any]:
+        """采集某个自然日（左闭右开）里 KPI 需要的原始计数。
+
+        只读：全部是 SELECT，不写业务表也不写卡表。
+        """
+        return await asyncio.to_thread(
+            self._collect_day_counts_sync,
+            warehouse=warehouse,
+            day_start=day_start,
+            day_end=day_end,
+        )
+
+    def _collect_day_counts_sync(
+        self,
+        *,
+        warehouse: str,
+        day_start: datetime,
+        day_end: datetime,
+    ) -> dict[str, Any]:
+        start = utc_now(day_start)
+        end = utc_now(day_end)
+        counts: dict[str, Any] = {
+            "cards_by_priority": {},
+            "cards_by_state": {},
+            "reject_categories": {},
+            "p0_mtta_samples": [],
+            "p0_mttr_samples": [],
+            "control_cohorts": {},
+        }
+        with self._connect() as conn:
+            card_rows = conn.execute(
+                f"""
+                SELECT priority, state, count(*) AS n
+                  FROM {SCHEMA}.agent_s1_cards
+                 WHERE warehouse = %s AND created_at >= %s AND created_at < %s
+                 GROUP BY priority, state
+                """,
+                (warehouse, start, end),
+            ).fetchall()
+            total = 0
+            for row in card_rows:
+                count = int(row["n"])
+                total += count
+                counts["cards_by_priority"][row["priority"] or "UNKNOWN"] = (
+                    counts["cards_by_priority"].get(row["priority"] or "UNKNOWN", 0) + count
+                )
+                counts["cards_by_state"][row["state"] or "UNKNOWN"] = (
+                    counts["cards_by_state"].get(row["state"] or "UNKNOWN", 0) + count
+                )
+            counts["cards_total"] = total
+            counts["r3_cards"] = counts["cards_by_priority"].get("R3", 0)
+
+            counts["fallback_cards"] = int(
+                conn.execute(
+                    f"""
+                    SELECT count(DISTINCT e.card_id) AS n
+                      FROM {SCHEMA}.agent_s1_card_events e
+                      JOIN {SCHEMA}.agent_s1_cards c ON c.card_id = e.card_id
+                     WHERE c.warehouse = %s AND e.to_state = 'FALLBACK_TRIGGERED'
+                       AND e.created_at >= %s AND e.created_at < %s
+                    """,
+                    (warehouse, start, end),
+                ).fetchone()["n"]
+            )
+            counts["verifying_cards"] = int(
+                conn.execute(
+                    f"""
+                    SELECT count(DISTINCT e.card_id) AS n
+                      FROM {SCHEMA}.agent_s1_card_events e
+                      JOIN {SCHEMA}.agent_s1_cards c ON c.card_id = e.card_id
+                     WHERE c.warehouse = %s AND e.to_state = 'VERIFYING'
+                       AND e.created_at >= %s AND e.created_at < %s
+                    """,
+                    (warehouse, start, end),
+                ).fetchone()["n"]
+            )
+            counts["escalated_relapse_cards"] = int(
+                conn.execute(
+                    f"""
+                    SELECT count(DISTINCT e.card_id) AS n
+                      FROM {SCHEMA}.agent_s1_card_events e
+                      JOIN {SCHEMA}.agent_s1_cards c ON c.card_id = e.card_id
+                     WHERE c.warehouse = %s AND e.to_state = 'ESCALATED_RELAPSE'
+                       AND e.created_at >= %s AND e.created_at < %s
+                    """,
+                    (warehouse, start, end),
+                ).fetchone()["n"]
+            )
+
+            rule_rows = conn.execute(
+                f"""
+                SELECT (e.site_causes ->> 'ruleNo')::int AS rule_no, count(*) AS n
+                  FROM {SCHEMA}.agent_s1_card_events e
+                  JOIN {SCHEMA}.agent_s1_cards c ON c.card_id = e.card_id
+                 WHERE c.warehouse = %s AND e.created_at >= %s AND e.created_at < %s
+                   AND e.site_causes ? 'ruleNo'
+                 GROUP BY 1
+                """,
+                (warehouse, start, end),
+            ).fetchall()
+            rule_counts = {int(row["rule_no"]): int(row["n"]) for row in rule_rows}
+            counts["approve_events"] = rule_counts.get(16, 0)
+            counts["reject_events"] = rule_counts.get(10, 0)
+
+            reject_rows = conn.execute(
+                f"""
+                SELECT cause, count(*) AS n
+                  FROM (
+                        SELECT jsonb_array_elements_text(e.site_causes -> 'causes') AS cause
+                          FROM {SCHEMA}.agent_s1_card_events e
+                          JOIN {SCHEMA}.agent_s1_cards c ON c.card_id = e.card_id
+                         WHERE c.warehouse = %s AND (e.site_causes ->> 'ruleNo') = '10'
+                           AND e.created_at >= %s AND e.created_at < %s
+                           AND jsonb_typeof(e.site_causes -> 'causes') = 'array'
+                       ) causes
+                 GROUP BY cause
+                """,
+                (warehouse, start, end),
+            ).fetchall()
+            for row in reject_rows:
+                counts["reject_categories"][str(row["cause"])] = int(row["n"])
+
+            cooldown_row = conn.execute(
+                f"""
+                SELECT count(*) AS windows,
+                       count(*) FILTER (WHERE cooldown_until IS NOT NULL) AS with_cooldown
+                  FROM {SCHEMA}.agent_s1_cards
+                 WHERE warehouse = %s AND created_at >= %s AND created_at < %s
+                   AND cooldown_until IS NOT NULL
+                """,
+                (warehouse, start, end),
+            ).fetchone()
+            counts["cooldown_windows"] = int(cooldown_row["with_cooldown"])
+            counts["cooldown_repeats"] = int(
+                conn.execute(
+                    f"""
+                    SELECT count(*) AS n
+                      FROM {SCHEMA}.agent_s1_cards b
+                      JOIN {SCHEMA}.agent_s1_cards a
+                        ON a.warehouse = b.warehouse AND a.fingerprint = b.fingerprint
+                       AND a.card_id <> b.card_id
+                     WHERE b.warehouse = %s AND b.created_at >= %s AND b.created_at < %s
+                       AND a.cooldown_until IS NOT NULL
+                       AND b.created_at > a.created_at AND b.created_at < a.cooldown_until
+                    """,
+                    (warehouse, start, end),
+                ).fetchone()["n"]
+            )
+
+            for row in conn.execute(
+                f"""
+                SELECT c.card_id, c.created_at, min(e.created_at) AS acted_at
+                  FROM {SCHEMA}.agent_s1_cards c
+                  JOIN {SCHEMA}.agent_s1_card_events e ON e.card_id = c.card_id
+                 WHERE c.warehouse = %s AND c.risk_level = 'P0'
+                   AND c.created_at >= %s AND c.created_at < %s
+                   AND e.to_state IN ('CLAIMED', 'EXECUTING')
+                 GROUP BY c.card_id, c.created_at
+                """,
+                (warehouse, start, end),
+            ).fetchall():
+                counts["p0_mtta_samples"].append(
+                    max(0.0, (row["acted_at"] - row["created_at"]).total_seconds())
+                )
+            for row in conn.execute(
+                f"""
+                SELECT c.card_id, c.created_at, min(e.created_at) AS closed_at
+                  FROM {SCHEMA}.agent_s1_cards c
+                  JOIN {SCHEMA}.agent_s1_card_events e ON e.card_id = c.card_id
+                 WHERE c.warehouse = %s AND c.risk_level = 'P0'
+                   AND c.created_at >= %s AND c.created_at < %s
+                   AND e.to_state = 'CLOSED_HEALED'
+                 GROUP BY c.card_id, c.created_at
+                """,
+                (warehouse, start, end),
+            ).fetchall():
+                counts["p0_mttr_samples"].append(
+                    max(0.0, (row["closed_at"] - row["created_at"]).total_seconds())
+                )
+
+            cohort: dict[str, dict[str, int]] = {}
+            for row in conn.execute(
+                f"""
+                SELECT cohort_key,
+                       intervened,
+                       count(*) AS n,
+                       count(*) FILTER (WHERE recovered_20m IS TRUE) AS recovered
+                  FROM {SCHEMA}.agent_s1_verify_samples
+                 WHERE warehouse = %s AND observed_at >= %s AND observed_at < %s
+                 GROUP BY cohort_key, intervened
+                """,
+                (warehouse, start, end),
+            ).fetchall():
+                bucket = cohort.setdefault(str(row["cohort_key"]), {"int_n": 0, "int_rec": 0, "ctl_n": 0, "ctl_rec": 0})
+                prefix = "int" if row["intervened"] else "ctl"
+                bucket[f"{prefix}_n"] = int(row["n"])
+                bucket[f"{prefix}_rec"] = int(row["recovered"])
+            counts["control_cohorts"] = {
+                key: (value["int_n"], value["int_rec"], value["ctl_n"], value["ctl_rec"])
+                for key, value in cohort.items()
+            }
+        return counts
+
+    async def save_metric_daily(
+        self,
+        *,
+        metric_date: date,
+        warehouse: str,
+        metrics: Mapping[str, Any],
+        timezone: str = "Asia/Shanghai",
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """写入/覆盖某仓某日的 KPI 行（同一天重跑取最新）。"""
+        return await asyncio.to_thread(
+            self._save_metric_daily_sync,
+            metric_date=metric_date,
+            warehouse=warehouse,
+            metrics=metrics,
+            timezone=timezone,
+        )
+
+    def _save_metric_daily_sync(
+        self,
+        *,
+        metric_date: date,
+        warehouse: str,
+        metrics: Mapping[str, Any],
+        timezone: str,
+    ) -> dict[str, Any]:
+        from psycopg.types.json import Jsonb
+
+        with self._connect() as conn, conn.transaction():
+            row = conn.execute(
+                f"""
+                INSERT INTO {SCHEMA}.agent_s1_metric_daily (metric_date, warehouse, timezone, metrics)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (metric_date, warehouse) DO UPDATE
+                   SET metrics = EXCLUDED.metrics,
+                       timezone = EXCLUDED.timezone,
+                       updated_at = now()
+                RETURNING *
+                """,
+                (metric_date, warehouse, timezone, Jsonb(dict(metrics))),
+            ).fetchone()
+        return row
+
+    async def load_metric_daily(
+        self,
+        *,
+        warehouse: str,
+        date_from: date,
+        date_to: date,
+    ) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(
+            self._load_metric_daily_sync,
+            warehouse=warehouse,
+            date_from=date_from,
+            date_to=date_to,
+        )
+
+    def _load_metric_daily_sync(
+        self,
+        *,
+        warehouse: str,
+        date_from: date,
+        date_to: date,
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            return conn.execute(
+                f"""
+                SELECT * FROM {SCHEMA}.agent_s1_metric_daily
+                 WHERE warehouse = %s AND metric_date >= %s AND metric_date <= %s
+                 ORDER BY metric_date
+                """,
+                (warehouse, date_from, date_to),
             ).fetchall()

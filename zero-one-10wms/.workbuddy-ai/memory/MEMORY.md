@@ -209,6 +209,14 @@
 - `agent_s1_runtime_guard` 的 `degraded_at` 只在「正常→降级」刷新、解除时置 NULL；`recovered_at` 只在「降级→正常」写一次，降级期间恒 NULL；`reason` 每拍剥掉旧「已连续 n/10」尾巴重算，不能叠加。
 - 队列维度没有历史序列（`agent_s1_cards` 只有当前状态），`/agent/s1/runtime/guard` 的样本用「当前 backlog 铺满窗口」近似；真实队列曲线要等 §4.3 KPI 日聚合（F-033）落 `agent_s1_metric_daily` 后回填。
 
+### KPI 日聚合（2026-11-30 F-033 定稿）
+
+- `agent_s1_metric_daily` 的 `metrics` 必须含 12 个键（V018 CHECK），键名与设计文档 §4.3 顺序一致；缺键或多余键由 `DailyMetrics` 直接拒绝，不做兜底填空。
+- 规则号与驳回归因只在 `agent_s1_card_events.site_causes` 里（`->>'ruleNo'`、`->'causes'`），**卡事件表没有 `rule_no` 列**；聚合 SQL 先 `site_causes ? 'ruleNo'` 过滤再 `::int`，历史行缺字段不会炸。
+- 「不可计算」分三档：`INSUFFICIENT`（当拍样本不足）、`INSUFFICIENT_CONTROL`（对照组 <10）、`UNMEASURED`（缺标记或依赖 M2/资金域）。**禁止把缺失当 0 写进 metrics**，否则日报会看起来「指标达标」。
+- P0 的 mtta 取首个 `to_state IN ('CLAIMED','EXECUTING')` 事件、mttr 取首个 `CLOSED_HEALED`；净自愈率权重 = 该对照组样本量 ÷ 全部对照组样本量。
+- 日窗按仓时区 `Asia/Shanghai` 自然日换算成 UTC 左闭右开，`metric_date` 缺省为「昨天」；同日重跑 upsert 覆盖，不新增行。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-11-30
-- 登记队列：**32 条全部结项** —— 30 条 `passing`、2 条 `blocked`（F-002 运行时不可用、F-004 环境缺失），**当前无 in_progress**。
-- 门禁基线（全绿）：Java `./init.sh --java-test` 33 类 259 tests；Python 带真实 PG 866 passed / 12 skipped（含 TBD-3 抽检 31 例、降级总闸 20 例）；前端全量 vitest 106 passed / 10 failed（10 个失败与开工前基线逐条相同，均为依赖真实 HTTP 的既有用例）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（cmake 缺失，C++ runtime_unverified）；权限 baseline 349/349 + 2 个已声明端点。
+- 登记队列：**33 条全部结项** —— 31 条 `passing`、2 条 `blocked`（F-002 运行时不可用、F-004 环境缺失），**当前无 in_progress**。
+- 门禁基线（全绿）：Java `./init.sh --java-test` 33 类 259 tests；Python 带真实 PG 887 passed / 12 skipped（含 TBD-3 抽检 31 例、降级总闸 20 例、KPI 聚合 21 例）；前端全量 vitest 106 passed / 10 failed（10 个失败与开工前基线逐条相同，均为依赖真实 HTTP 的既有用例）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（cmake 缺失，C++ runtime_unverified）；权限 baseline 349/349 + 2 个已声明端点。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -18,7 +18,8 @@
   - S1 M1b 第二片：F-029（**e2e_pass**，常驻 dev 5 分钟 tick 调度：槽位贴边界连跑、崩溃后重启/接管、数据源间歇不可用降级、`axis4_*` 停发保留观察记录、库存三表行级摘要前后一致；证据仅 dev）。
   - S1 M1b 第三片：F-030（**e2e_pass**，底座 A 批次可信度来源接入：按 `(货主, 商品, 生产日期)` 保守降档聚合、低可信批次出 `LOW_TRUST_CHECK` 影子卡并映射到班组、货主不可见、`axis4_*` 一键停发保留观察记录；`pro_source` 为 dev 补列，读数走服务令牌只读接口）。
 - S1 M1b 第四片：F-031（**e2e_pass**，TBD-3 分层抽检与双人复核协议：分层随机抽 200 单且京东+猫超合计 ≥ 40%，候选不足或分层超目标直接拒绝不凑数，双人复核 + 分歧仲裁 + ≥98%/≥99% 达标判定 + 7 天影子窗口；真实 dev 抽 6 单跑通全流程，抽检前后业务表行级摘要一致；200 单达标需生产量级样本，未宣称达标）。
-  - S1 M1b 第五片：F-032（**e2e_pass**，降级总闸自动滞回：连续 2 分钟告警速率/待处理队列越限自动拉闸、只落快照不建卡；降级起点之后连续 10 分钟双指标回落自动解除并写 `recovered_at`；阈值矛盾不崩拍；`GET /agent/s1/runtime/guard` 只读可见；真实 dev 拉闸→只采不推→10 分钟解除全程取证，库存四表行级摘要一致）。
+  - S1 M1b 第六片：F-033（**e2e_pass**，每日 12 项 KPI 聚合落 `agent_s1_metric_daily`：6 项可从卡表/事件算真实数值、5 项依赖 M2 或缺失标记如实 `UNMEASURED`、对照组不足记 `INSUFFICIENT_CONTROL`；`POST /agent/s1/metrics/daily/rollup` 与 `GET /agent/s1/metrics/daily` 仅管理/主管可用，服务令牌与班组/货主 403；真实 dev 两次聚合 12 键齐全、fixture 正向量 mtta 75s / mttr 900s / 采纳率 0.667，清 fixture 后回落不足）。
+- S1 M1b 第五片：F-032（**e2e_pass**，降级总闸自动滞回：连续 2 分钟告警速率/待处理队列越限自动拉闸、只落快照不建卡；降级起点之后连续 10 分钟双指标回落自动解除并写 `recovered_at`；阈值矛盾不崩拍；`GET /agent/s1/runtime/guard` 只读可见；真实 dev 拉闸→只采不推→10 分钟解除全程取证，库存四表行级摘要一致）。
   - 传统队列：F-002 储位管理四页（**blocked**：8103 无 C++ 服务，前端仍 25 例 unit_pass，后端 `static_pass + runtime_unverified`）、F-003 商品明细只读页（**e2e_pass**，真实浏览器 + j5 真实返回）。
 - 运行时底座：本机 `192.168.101.91`；虚拟机 `192.168.89.128` 提供 Nacos 8848 / Redis 6379 / MySQL 3306（**PG 5432 未起**）；本机原生 PostgreSQL 16.15 @5432（库 `ragent`）。
 - 工具链实测：Python 3.14.7 = `D:\DownloadPackage\environment\python.exe`；uv 0.13.1 = `C:\Users\a\.local\bin\uv.exe`（不在 PATH）；JDK17 = `D:\DownloadPackage\environment\jdk-17.0.20.1+1`（PATH 上的 java 是 JDK8，不能用于 Spring Boot 3）；mvn = `D:\DownloadPackage\Maven\apache-maven-3.6.3-bin\apache-maven-3.6.3\bin\mvn.cmd`；Git Bash = `D:\DownloadPackage\environment\Git\Git\bin\bash.exe`（不在 PATH）。
@@ -33,7 +34,7 @@
 
 ## 下一步
 
-- M1a 十片（F-018、F-019~F-027）与 **M1b 五片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）、F-030（批次可信度来源）、F-031（TBD-3 分层抽检协议）、F-032（降级总闸自动滞回）** 已收口。用户 m08042 授权夜间按实施方案自主推进，队列依次为 F-033（§4.3 12 项 KPI 日聚合）、F-034（§4.4 协议必测 6/7）；M1a/M1b 硬化项（`psycopg-pool`、能力开关种子进生产配置、真实角色数据）仍待性能证据触发，不提前；F-002/F-004 待 C++ 环境。
+- M1a 十片（F-018、F-019~F-027）与 **M1b 五片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）、F-030（批次可信度来源）、F-031（TBD-3 分层抽检协议）、F-032（降级总闸自动滞回）** 已收口。用户 m08042 授权夜间按实施方案自主推进，队列只剩 F-034（§4.4 协议必测 6/7）；M1a/M1b 硬化项（`psycopg-pool`、能力开关种子进生产配置、真实角色数据）仍待性能证据触发，不提前；F-002/F-004 待 C++ 环境。
 - **M1b 仅限 dev 影子；M2（库存账本架构）待独立冻结；M3 live 未放行——三者均不得开工。**
 
 - 11-28 harness 重构小节已归档，见 `harness/progress-archive/2026-11-28.md`
@@ -42,17 +43,7 @@
 - F-028 轴四 dev 影子小节已归档，见 `harness/progress-archive/2026-11-29.md` 与 `harness/evidence/F-028.md`
 - F-029 常驻 dev tick 调度小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-029.md`
 
-## 本轮 F-030 批次效期可信度来源接入（M1b 第三片，2026-11-30）
-
-- 用户 m07464「继续执行」承接 F-029 报告：先做批次可信度来源，TBD-3 抽检留 F-031；范围仍限 dev 影子（只读、影子卡、不外发），M2/M3 继续冻结。
-- 落码（Java 5 新增 + 1 测试 / Agent 1 新增 + 4 修改）：`wms-j6-stockln` 新增 `S1LotTrustVO`/`S1LotTrustAggregator`（保守降档 LOW→UNKNOWN→MEDIUM→HIGH）/`S1LotTrustMapper`/`S1InboundSourceRow`/`ExpiryTrustController`（`GET /stock/expiry-trust/query-lot-trust`，`@ResourcePermission({"insp_read","gly"})`，`MAX_ROWS=5000`）+ `S1LotTrustAggregatorTest`（10 例）；Agent 新增 `app/s1/trust_source.py`，改 `expiry_source.py`（`apply_lot_trust`）、`tick_runner.py`（`trust_source` + 轴四 `disabled` 时不为影子付两次网关调用 + 可信度源不可用只告警不判低可信）、`main.py`（装配），新增 `tests/test_s1_trust_source.py`（15 例）。
-- dev 数据补列与种子（只用于验收，不随代码发布）：`wm_in_qm_i` 加 `pro_source`，补 7 行覆盖 `SCAN+QC`/`SCAN+RETURN`/`SUPPLIER`/`MANUAL`/空值五种组合；真实接口按 `(货主, 商品, 生产日期)` 聚合出 HIGH/LOW/MEDIUM/LOW/UNKNOWN 五档。
-- 真实 dev 联动（无 mock）：服务令牌 → 网关 → j6 `mv_stock_yj` + `wm_in_qm_i` → 轴四影子 → PG；一拍 `created=2`（两张 `LOW_TRUST_CHECK`：`1250→班组 KW-A`、`710500→班组 KW-C`，`MANUAL_ONLY`），第二拍 `created=0 replayed=6`（幂等），`axis4_expiry=disabled` 后 `created=0` 且 5 张轴四卡原样保留，恢复 `dry_run` 继续出卡。
-- 浏览器取证：班组长抽屉渲染「影子·DEV_FIXTURE 低可信度复核 班组 KW-A」+ 只留痕提示（`f030-drawer-leader-lowtrust.png` sha256 `3d03dcc7…`）；货主抽屉只见 3 张清货折损提案、**不见低可信复核卡**（`f030-drawer-ops-lowtrust-scope.png` sha256 `6d577f90…`）。
-- 门禁：`wms-agent` 全量 pytest **814 passed / 12 skipped**（基线 799，+15）；`./init.sh --java-test` **33 类**（新增聚合器 10 例）PASS；`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；`check-feature-json` features=30、in_progress=0。
-- 环境前置（dev 复现）：`wms-oauth2`(10400) 必须运行，否则 `/login/service-token` 报「服务账号认证失败」；登录服务还需 `AGENT_SERVICE_JKS_PASSWORD`/`AGENT_SERVICE_KEY_ALIAS`/`AGENT_SERVICE_KEY_PASSWORD`，缺失时报 `9994 服务签名密钥不可用`。密钥只进进程环境。
-- 已修的坑：`./init.sh --java-test` 用 JDK 8 编译，Java 侧不能用 `Set.of`/`List.of`；`git -C zero-one-10wms diff` 会读嵌套历史仓库，必须在父仓用 `git diff -- zero-one-10wms/...` 复核。
-- 未覆盖：TBD-3 分层抽检（200 单、达标计算、7 天影子）留 F-031；生产来源采集链路未接入；`X00001` 批次无收货行仍为 `UNKNOWN`。
+- F-030 批次效期可信度来源接入小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-030.md`
 
 ## 本轮 F-031 TBD-3 分层抽检协议（M1b 第四片，2026-11-30）
 
@@ -73,3 +64,13 @@
 - dev 取证抓到三处缺陷并修掉：①**回溯解除**（首轮把降级前满足条件的分钟算进连击，`03:00` 拉闸 `03:06` 就自我解除）→ 改为只统计 `degraded_at` 之后的分钟，人工置降级未记起点时只从当前分钟计；②**原因叠加**（`8/10；9/10；9/10…`）→ 每拍剥掉旧尾巴重算；③阈值矛盾曾让每拍都失败 → 捕获 `GuardError` 保持现状并告警。
 - 测试与门禁：`tests/test_s1_guard.py` 12 例 + `tests/test_s1_guard_runtime.py` 8 例（真实 PG + 端点）；`wms-agent` 全量 **866 passed / 12 skipped**（基线 845，+21）；`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；`check-feature-json` features=32、in_progress=0。
 - 已知限制：队列维度没有历史序列，样本用「当前 backlog 铺满窗口」近似（告警速率是真实逐分钟历史）；真实生产量级过载未压测；总闸状态未接前端提示条；自动解除未接「仓经理确认」分支。
+
+## 本轮 F-033 每日 12 项 KPI 聚合（M1b 第六片，2026-11-30）
+
+- 依据设计文档 §4.3：12 项 KPI 的精确算式与合格线，落 `agent_s1_metric_daily`（V018 已建表，`chk_s1_metric_daily_kpis` 要求 12 键齐全）。
+- 落码：新增 `app/s1/metrics.py`（纯函数：`KPI_KEYS`/`TARGETS`/`DayCounts`/`evaluate_day`/`summarize_day`，状态 `OK`/`INSUFFICIENT`/`INSUFFICIENT_CONTROL`/`UNMEASURED`）；`repository.py` 新增 `collect_day_counts`/`save_metric_daily`/`load_metric_daily`；`router.py` 新增 `POST /agent/s1/metrics/daily/rollup` 与 `GET /agent/s1/metrics/daily`。
+- 规则号不在卡事件表的列里，存在 `site_causes->>'ruleNo'`，驳回归因在 `site_causes->'causes'`；聚合 SQL 用 `site_causes ? 'ruleNo'` 过滤，避免历史行缺字段时报错。
+- 口径：6 项由卡表/事件算真实数值（采纳率、冷却重复、P0 mtta/mttr、净自愈、R3 兜底比、回检失败率）；`soft_heartbeat_fp_rate`/`damping_and_oscillation`/`reservation_pair`/`expiry_health`/`penalty_per_10k_orders` 因缺标记或依赖 M2 库存账本与资金域，如实 `UNMEASURED` 并写缺什么；对照组 <10 记 `INSUFFICIENT_CONTROL`。
+- 真实 dev：对 `2026-11-29`/`2026-11-30` 聚合 200，`measured=0`、`statusCounts={UNMEASURED:5, INSUFFICIENT:6, INSUFFICIENT_CONTROL:1}`（当天确实没有决策/回检/对照组样本，不补零）；dev fixture 正向量给出 `p0_mtta_sec=75.0`、`p0_mttr_sec=900.0`、`decision_adoption_rate=0.666667`、`r3_timeout_fallback_ratio=0.0`、`verify_fail_ratio=0.0`，删除 fixture 后回落到 `INSUFFICIENT`。
+- 测试与门禁：`tests/test_s1_metrics.py` 16 例 + `tests/test_s1_metrics_pg.py` 5 例；`wms-agent` 全量 **887 passed / 12 skipped**（基线 866，+21）；`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**。
+- 已知限制：无定时 rollup（人工/外部调度触发）；dev 业务量级不足，KPI 分布未压测；前端 KPI 面板未做；5 项 UNMEASURED 的前置动作（误报核销、阻尼落库、M2 账本）未实现。

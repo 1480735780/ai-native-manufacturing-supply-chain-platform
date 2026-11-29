@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app.s1 import audit, axis4
+from app.s1 import audit, axis4, metrics
 from app.s1.expiry_source import ExpiryShadowSource, apply_lot_trust
 from app.s1.guard import GuardThresholds
 from app.s1.repository import PostgresS1CardStore
@@ -502,5 +503,136 @@ async def runtime_guard(
             "backlog": backlog,
             "thresholds": thresholds.as_dict(),
             "samples": series,
+        },
+    }
+
+# ---------------------------------------------------------------------------
+# 每日 12 项 KPI（§4.3）
+# ---------------------------------------------------------------------------
+
+METRIC_TIMEZONE = "Asia/Shanghai"
+
+
+class MetricsRollupRequest(BaseModel):
+    warehouse: str | None = None
+    metric_date: str | None = None
+
+
+def _metric_day_window(metric_date: date) -> tuple[datetime, datetime]:
+    """把「某个自然日」按仓时区换算成 UTC 左闭右开区间。"""
+    tz = ZoneInfo(METRIC_TIMEZONE)
+    start = datetime(metric_date.year, metric_date.month, metric_date.day, tzinfo=tz)
+    return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
+
+
+def _parse_metric_date(value: str | None) -> date:
+    if not value:
+        return (datetime.now(ZoneInfo(METRIC_TIMEZONE)) - timedelta(days=1)).date()
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"metric_date 必须是 YYYY-MM-DD：{exc}") from exc
+
+
+def _metric_row_payload(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "metricDate": row["metric_date"].isoformat(),
+        "warehouse": row["warehouse"],
+        "timezone": row["timezone"],
+        "metrics": row["metrics"],
+        "updatedAt": _json_safe(row.get("updated_at")),
+    }
+
+
+@router.post("/metrics/daily/rollup", response_model=None)
+async def rollup_metrics(
+    request: Request,
+    payload: MetricsRollupRequest | None = Body(default=None),
+    principal: Principal = Depends(require_principal),
+) -> dict[str, Any] | JSONResponse:
+    """按某仓某日聚合 12 项 KPI 并落 ``agent_s1_metric_daily``（重跑覆盖）。"""
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可触发 KPI 聚合")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可触发 KPI 聚合")
+    store = _store_of(request)
+    if store is None:
+        return _unavailable("S1 持久化存储未启用")
+
+    settings = request.app.state.settings
+    body = payload or MetricsRollupRequest()
+    try:
+        warehouse = check_warehouse_scope(
+            principal, body.warehouse, list(settings.scan_warehouses)
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _forbidden(str(exc))
+    try:
+        metric_date = _parse_metric_date(body.metric_date)
+    except ValueError as exc:
+        return _bad_request(str(exc))
+
+    day_start, day_end = _metric_day_window(metric_date)
+    counts = await store.collect_day_counts(
+        warehouse=warehouse, day_start=day_start, day_end=day_end
+    )
+    daily = metrics.evaluate_day(
+        metric_date,
+        warehouse,
+        counts=metrics.DayCounts(**counts),
+        timezone=METRIC_TIMEZONE,
+    )
+    saved = await store.save_metric_daily(
+        metric_date=metric_date,
+        warehouse=warehouse,
+        metrics=daily.metrics_payload(),
+        timezone=METRIC_TIMEZONE,
+    )
+    return {
+        "code": CODE_SUCCESS,
+        "message": "ok",
+        "data": {
+            "row": _metric_row_payload(saved),
+            "summary": metrics.summarize_day(daily),
+        },
+    }
+
+
+@router.get("/metrics/daily", response_model=None)
+async def list_metrics(
+    request: Request,
+    warehouse: str | None = Query(default=None),
+    days: int = Query(default=7, ge=1, le=90),
+    principal: Principal = Depends(require_principal),
+) -> dict[str, Any] | JSONResponse:
+    """读取最近若干天的 KPI 行（只读；没聚合过的日子不会出现）。"""
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可访问 KPI 面板")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可查看 KPI 面板")
+    store = _store_of(request)
+    if store is None:
+        return _unavailable("S1 持久化存储未启用")
+
+    settings = request.app.state.settings
+    try:
+        target = check_warehouse_scope(principal, warehouse, list(settings.scan_warehouses))
+    except Exception as exc:  # noqa: BLE001
+        return _forbidden(str(exc))
+
+    today = datetime.now(ZoneInfo(METRIC_TIMEZONE)).date()
+    rows = await store.load_metric_daily(
+        warehouse=target,
+        date_from=today - timedelta(days=days - 1),
+        date_to=today,
+    )
+    return {
+        "code": CODE_SUCCESS,
+        "message": "ok",
+        "data": {
+            "warehouse": target,
+            "days": days,
+            "serverNow": datetime.now(timezone.utc).astimezone(ZoneInfo(METRIC_TIMEZONE)).isoformat(),
+            "rows": [_metric_row_payload(row) for row in rows],
         },
     }
