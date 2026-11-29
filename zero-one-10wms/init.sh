@@ -428,7 +428,7 @@ check_java_test() {
 		return
 	fi
 
-	local modules="wms-login,wms-j3-daycheck,wms-oauth2,wms-j1-dashboard,wms-gateway,wms-common,wms-j7-outgoodsmanage,wms-j5-basezl"
+	local modules="wms-login,wms-j3-daycheck,wms-oauth2,wms-j1-dashboard,wms-gateway,wms-common,wms-j7-outgoodsmanage,wms-j5-basezl,wms-j6-stockln"
 	# 只跑新增的巡检前置测试类：
 	# - 既有 test.java / test2.java 是 @SpringBootTest 手工联调用例，依赖 Nacos/MySQL，不属于 harness 门禁；
 	# - wms-oauth2 仅编译其在 reactor 中的产物，不在本门禁内启动上下文；
@@ -441,8 +441,10 @@ check_java_test() {
 	#   S1ServiceTokenGuardTest（wms-j7）覆盖快照端点的服务令牌类型与仓库范围强校验；
 	#   WmToDownGoodsServiceImplDownPickTest（wms-j7）覆盖下架作业只对真实跃迁落 DOWN_PICK 流水。
 #   WmToDownGoodsSelectPageTest（wms-j7）覆盖拣货列表主键回填、空串筛选与 IN () 三处既有缺陷。
+#   S1LotTrustAggregatorTest（wms-j6）锁死底座 A 批次可信度的「保守降档」口径：
+#   同批次任一行退货/手录/未标记即整批不算高可信，低可信短保才不会漏进高门槛渠道。
 #   GoodsContractTest（wms-j5-basezl）用 Jackson 序列化锁定商品列表/详情 DTO 字段集合，是前端商品明细只读页列与抽屉的后端契约。
-	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,GoodsContractTest"
+	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,GoodsContractTest"
 
 	# F-016 v0.2.1: 运行前清除上次残留的 Surefire XML，防止本次被过滤掉的测试类
 	# 借用旧报告制造「假通过」。只触及 wms-java 下 target/surefire-reports/*.xml。
@@ -495,6 +497,7 @@ check_java_test() {
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*LoadCheckAuthorizationTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*WmToDownGoodsServiceImplDownPickTest.txt \
 "$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*WmToDownGoodsSelectPageTest.txt \
+		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1LotTrustAggregatorTest.txt \
 		"$ROOT/wms-java/wms-j5-basezl/target/surefire-reports/"*GoodsContractTest.txt; do
 		# shellcheck disable=SC2086
 		found=$(ls $report 2>/dev/null | head -n 1)
@@ -522,7 +525,7 @@ check_java_test() {
 	done
 	rm -f "$marker"
 	if [ "$missing" = 0 ]; then
-		ok "已确认巡检前置 32 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
+		ok "已确认巡检前置 33 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
 	else
 		fail "巡检前置 Java 测试执行记录不完整（surefire 报告缺失、0 tests 或被跳过）"
 	fi

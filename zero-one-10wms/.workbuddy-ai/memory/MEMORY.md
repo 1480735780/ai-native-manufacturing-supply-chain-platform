@@ -192,6 +192,13 @@
 - **租约接管的判据与取证方式**：`agent_s1_tick_leases` 的 `fencing_token` 每成功抢占一次 +1，单调递增；续约/释放必须同时匹配 `warehouse + lease_owner + fencing_token` 三键，旧 token 一律失败（实测 `renew_same_owner=True` / `renew_other_owner=False`）。模拟「持租约进程崩溃」= 用生产 `acquire_tick_lease` 以假 owner 抢到后**不释放**，此时常驻进程连续记 `skipped/lease_held_by_other_worker`，直到 `lease_until` 过期（默认 90s）后才以更大的 token 接管。
 - **数据源分级降级口径**：轴四效期源（j6）不可用只跳过影子评估、主拍继续 `ok`（重放数会从 5 掉到 2，即 3 张轴四卡停发）；主作业水位源（j7 `/outbound/s1/ops-snapshot`）不可用则本拍 `skipped/ops_source_unavailable:<reason>`、**不落快照**、不建卡；两者在服务恢复后下一拍自动恢复，无需重启 Agent。网关对未启动的下游返回 `http_503`，`get_with_retry` 不会把 5xx 当成业务错误码。
 - **只读边界的取证手法**：不要只看 `executable=false`，要对业务表做**行级 sha256 摘要**并前后比对（`SELECT *` → JSON → sha256；`wm_om_notice_h`/`wm_to_down_goods`/`wm_om_qm_i` 三表在 F-029 常驻运行前后完全一致），同时核对 `agent_s1_cards`/`agent_s1_card_events` 行数不因重放增长（重放只追加 `evidence_slices`）。
+- 批次效期可信度（底座 A，2026-11-30 F-030 定稿）：按 `(cus_code, goods_id, pro_data)` 聚合收货来源，档位优先级 **LOW → UNKNOWN → MEDIUM → HIGH**（任一行手录/退货/历史迁移即整批降档；仅全 `SCAN/QC` 才算高可信；空值与脏值落 `UNKNOWN` 且不出低可信卡）。
+- 可信度只读接口：`GET /stock/expiry-trust/query-lot-trust`（j6 `wms-j6-stockln`，`@ResourcePermission({"insp_read","gly"})`，`MAX_ROWS=5000`，支持 `cusCode`/`limit`）；网关 `service-token-paths` 已登记，服务令牌可读、无任何写口。效期视图 `mv_stock_yj` 无批次列，故连接键只能是 `(cus_code, goods_id, pro_data)`。
+- `pro_source` 是 **dev 补列**（`wm_in_qm_i`）：生产没有来源字段时 `ExpiryLot.trust_level` 保持 `None`，轴四照常出到期/清货卡但不判低可信，只记「缺来源标记」告警——禁止用推断值冒充来源。
+- 服务令牌链路的两个前置：`wms-oauth2`(10400) 必须运行（否则 `/login/service-token` 报「服务账号认证失败」）；登录服务需要 `AGENT_SERVICE_JKS_PASSWORD`/`AGENT_SERVICE_KEY_ALIAS`/`AGENT_SERVICE_KEY_PASSWORD` 三项环境变量（缺失报 `9994 服务签名密钥不可用`）。密钥只进进程环境，不落盘不入库。
+- `./init.sh --java-test` 用 JDK 8 编译 Java 模块：新增 Java 代码不能用 `Set.of`/`List.of`/`var` 等 9+ 语法，用 `Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(...)))` 与 `Arrays.asList`。
+- `git -C zero-one-10wms diff` 读的是嵌套历史仓库 `.git`（旧快照），会把已提交内容显示成新增；复核工作区改动必须在父仓执行 `git diff -- zero-one-10wms/...`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

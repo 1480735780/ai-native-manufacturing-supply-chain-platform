@@ -319,8 +319,16 @@ class TestShadowPersistenceAndRollback:
 
 class TestNoWriteEndpointGuard:
     def test_only_read_expiry_endpoint_is_referenced(self) -> None:
-        """S1 目录里不允许出现除只读报表之外的库存/外发接口路径。"""
-        allowed = {"/stock/expiry-warning/query-all", "/outbound/s1/ops-snapshot"}
+        """S1 目录里不允许出现除只读报表之外的库存/外发接口路径。
+
+        F-030 新增的 `/stock/expiry-trust/query-lot-trust` 同样是只读聚合报表
+        （底座 A 批次可信度），因此进白名单；新增任何写口都必须先在这里显式声明。
+        """
+        allowed = {
+            "/stock/expiry-warning/query-all",
+            "/stock/expiry-trust/query-lot-trust",
+            "/outbound/s1/ops-snapshot",
+        }
         found: set[str] = set()
         for path in S1_DIR.glob("*.py"):
             text = path.read_text(encoding="utf-8")

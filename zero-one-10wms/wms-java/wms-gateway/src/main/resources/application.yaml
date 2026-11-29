@@ -335,6 +335,8 @@ zo:
           - "/daycheck/delay/im-delay"
           - "/daycheck/temperature/query"
           - "/stock/expiry-warning/query-all"
+          # 底座 A：批次效期可信度（只读）。收货侧写来源标记，Agent 只读不写。
+          - "/stock/expiry-trust/query-lot-trust"
           - "/dashboard/query-pend-snapshot"
           # S1 Day 0：作业水位快照（只读）。Python 巡检服务用 insp_read 槽（agent_service）
           # 以 REPEATABLE READ 单快照拉取，只读不写。

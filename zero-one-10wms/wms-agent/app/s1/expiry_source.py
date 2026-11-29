@@ -3,8 +3,10 @@
 与 :mod:`app.s1.ops_source` 同构：只取数与映射，不做判断。区别有两点：
 
 1. **只读影子**：本模块只读效期报表，不调任何库存写口或外发口（M3 才允许）；
-2. **不虚构可信度**：视图 ``mv_stock_yj`` 没有「效期来源」字段，因此产出的批次
-   ``trust_level`` 一律为 ``None``——轴四据此**不判低可信**（宁可少判，不凭空说它低可信）。
+2. **不虚构可信度**：视图 ``mv_stock_yj`` 本身没有「效期来源」字段，因此这里产出的批次
+   ``trust_level`` 一律为 ``None``；真正的来源由 :func:`apply_lot_trust` 从底座 A 接口
+   （``/stock/expiry-trust/query-lot-trust``）按批次补上——补不上就保持 ``None``，
+   轴四据此**不判低可信**（宁可少判，不凭空说它低可信）。
 
 分页与完整性校验复用 :func:`app.scan.sources.base.fetch_paged`：
 任一页失败或总数漂移即整体标 partial，不静默丢数据。
@@ -12,9 +14,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date, datetime
-from typing import Any, Mapping
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
@@ -120,12 +123,41 @@ def parse_expiry_rows(
                 remaining_days=remaining,
                 produced_on=_parse_date(row.get("goodsProData"), "goodsProData"),
                 shelf_life_days=int(shelf_life) if shelf_life is not None else None,
-                # 视图没有效期来源标记：宁可标 None 也不判低可信（底座 A 的分级必须有来源）。
+                # 视图没有效期来源标记：这里只留 None，真正的来源由 apply_lot_trust 补。
                 trust_level=None,
                 source_ref=EXPIRY_ENDPOINT,
             )
         )
     return tuple(lots), skipped
+
+
+def apply_lot_trust(
+    lots: Sequence[ExpiryLot],
+    levels: Mapping[tuple[str, str, str], str],
+) -> tuple[tuple[ExpiryLot, ...], int, int]:
+    """按 ``(货主, 商品, 生产日期)`` 给批次补可信度。
+
+    返回 ``(批次, 命中数, 未命中数)``。未命中说明收货侧没有该批次的来源记录——
+    保持 ``trust_level=None``，轴四据此不判低可信（宁可少判，不可错判）。
+    效期视图没有批次号，连接键只能是这三元组，命中歧义由收货侧聚合的「保守最低档」吸收。
+    """
+
+    if not levels:
+        return tuple(lots), 0, len(lots)
+
+    enriched: list[ExpiryLot] = []
+    matched = 0
+    unknown = 0
+    for lot in lots:
+        pro_date = lot.produced_on.isoformat() if lot.produced_on is not None else ""
+        level = levels.get((lot.cus_code, lot.goods_id, pro_date))
+        if level is None:
+            unknown += 1
+            enriched.append(lot)
+            continue
+        matched += 1
+        enriched.append(replace(lot, trust_level=level))
+    return tuple(enriched), matched, unknown
 
 
 class ExpiryShadowSource:

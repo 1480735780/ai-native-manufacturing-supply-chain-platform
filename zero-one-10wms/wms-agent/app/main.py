@@ -38,6 +38,7 @@ from app.s1.ops_source import OpsSnapshotSource
 from app.s1.router import router as s1_router
 from app.s1.repository import PostgresS1CardStore
 from app.s1.tick_runner import S1TickRunner, S1TickScheduler
+from app.s1.trust_source import LotTrustSource
 from app.storage import build_store
 from app.tools.gateway_client import GatewayClient
 
@@ -112,12 +113,19 @@ def create_app() -> FastAPI:
             settings,
             warehouse=s1_warehouse,
         )
+        # 底座 A 批次可信度来源：同样只读，缺来源时轴四不判低可信。
+        s1_trust_source = LotTrustSource(
+            GatewayClient(settings.gateway_url, timeout_seconds=settings.tool_timeout_seconds),
+            settings,
+            warehouse=s1_warehouse,
+        )
         s1_tick_runner = S1TickRunner(
             store=s1_store,
             card_service=s1_card_service,
             source=s1_source,
             settings=settings,
             expiry_source=s1_expiry_source,
+            trust_source=s1_trust_source,
         )
         s1_tick_scheduler = S1TickScheduler(
             s1_tick_runner, interval_seconds=settings.s1_tick_interval_seconds

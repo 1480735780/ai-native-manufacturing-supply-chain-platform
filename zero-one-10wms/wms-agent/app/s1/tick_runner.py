@@ -23,10 +23,11 @@ from typing import Callable
 from app.config import Settings
 from app.s1 import axis4
 from app.s1.card_service import CardPersistenceError, S1CardService, build_snapshot_row
-from app.s1.expiry_source import ExpiryShadowSource, ExpirySourceUnavailable
+from app.s1.expiry_source import ExpiryShadowSource, ExpirySourceUnavailable, apply_lot_trust
 from app.s1.ops_source import OpsSnapshotSource, OpsSourceUnavailable
 from app.s1.repository import PostgresS1CardStore
-from app.s1.tick import TickResult, evaluate, freeze_snapshot
+from app.s1.tick import CAP_AXIS4, MODE_DISABLED, TickResult, evaluate, freeze_snapshot
+from app.s1.trust_source import LotTrustSource, LotTrustSourceUnavailable
 from app.scan.worker import worker_identity
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,7 @@ class S1TickRunner:
         settings: Settings,
         *,
         expiry_source: ExpiryShadowSource | None = None,
+        trust_source: LotTrustSource | None = None,
         owner: str | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
@@ -76,6 +78,8 @@ class S1TickRunner:
         self._settings = settings
         # 轴四只读影子源；为 None 时本拍不做轴四评估（不影响主拍三轴）。
         self._expiry_source = expiry_source
+        # 底座 A 批次可信度来源；一次性传入 N 个货主，用于把效期批次补上来源档位。
+        self._trust_source = trust_source
         # 仓库在数据源构造时就固定了，这里缓存一份避免每拍再取。
         self._warehouse = source.warehouse
         # 租约持有者标识沿用巡检 worker 的约定（主机 + 进程 + 随机后缀）。
@@ -208,7 +212,7 @@ class S1TickRunner:
             stage_order=STAGE_ORDER,
             notes=self._notes(ops),
         )
-        expiry_lots, expiry_warnings = await self._fetch_expiry(moment)
+        expiry_lots, expiry_warnings = await self._fetch_expiry(moment, switches)
         result = evaluate(
             snapshot,
             cold_start=self._settings.s1_tick_cold_start,
@@ -286,24 +290,61 @@ class S1TickRunner:
         return notes
 
     async def _fetch_expiry(
-        self, moment: datetime
+        self, moment: datetime, switches: dict[str, str]
     ) -> tuple[tuple[axis4.ExpiryLot, ...], tuple[str, ...]]:
-        """取轴四效期批次（只读影子）。
+        """取轴四效期批次并补上底座 A 批次可信度（只读影子）。
 
         轴四取数失败**不拖垮主拍**：主拍三轴（轴一/二/三）已经有真实作业水位，
         效期影子只是附加观察面，取不到就明确记录跳过，不拿默认值凑。
+        同理，可信度拉不到时本拍**不判低可信**——没有来源依据的低可信卡比没有卡更危险。
         """
         if self._expiry_source is None:
+            return (), ()
+        if str(switches.get(CAP_AXIS4, MODE_DISABLED)) == MODE_DISABLED:
+            # 开关关着就不必为影子付两次网关调用。
             return (), ()
         try:
             snapshot = await self._expiry_source.fetch(now=moment)
         except ExpirySourceUnavailable as exc:
             logger.warning("S1 轴四效期数据源不可用（影子跳过）：仓库=%s 原因=%s", self._warehouse, exc.reason)
             return (), (f"轴四效期数据源不可用，影子评估跳过：{exc.reason}",)
+
         warnings: list[str] = []
         if snapshot.skipped_rows:
             warnings.append(f"轴四：{snapshot.skipped_rows} 行效期数据缺关键字段已跳过（不推结论）")
-        return snapshot.lots, tuple(warnings)
+        lots: tuple[axis4.ExpiryLot, ...] = snapshot.lots
+        if lots and self._trust_source is not None:
+            lots, trust_warnings = await self._attach_trust(lots, moment)
+            warnings.extend(trust_warnings)
+        return lots, tuple(warnings)
+
+    async def _attach_trust(
+        self, lots: tuple[axis4.ExpiryLot, ...], moment: datetime
+    ) -> tuple[tuple[axis4.ExpiryLot, ...], list[str]]:
+        """拉底座 A 可信度并按批次补齐；失败只降级为「不判低可信」。"""
+        cus_codes = sorted({lot.cus_code for lot in lots if lot.cus_code})
+        try:
+            trust = await self._trust_source.fetch(cus_codes=cus_codes, now=moment)  # type: ignore[union-attr]
+        except LotTrustSourceUnavailable as exc:
+            logger.warning(
+                "S1 轴四可信度数据源不可用（本拍不判低可信）：仓库=%s 原因=%s", self._warehouse, exc.reason
+            )
+            return lots, [f"轴四可信度数据源不可用，本拍不判低可信：{exc.reason}"]
+
+        enriched, matched, unknown = apply_lot_trust(lots, trust.levels)
+        logger.info(
+            "S1 轴四可信度已合并：仓库=%s 批次=%d 命中=%d 未命中=%d",
+            self._warehouse,
+            len(lots),
+            matched,
+            unknown,
+        )
+        warnings: list[str] = []
+        if unknown:
+            warnings.append(f"轴四：{unknown} 个批次无收货来源记录，不判低可信（不虚构来源）")
+        if trust.rows_unusable:
+            warnings.append(f"轴四：{trust.rows_unusable} 行可信度数据缺键或档位未知，已忽略")
+        return enriched, warnings
 
 
 class S1TickScheduler:
