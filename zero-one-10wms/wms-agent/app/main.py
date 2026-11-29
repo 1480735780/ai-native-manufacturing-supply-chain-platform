@@ -95,27 +95,33 @@ def create_app() -> FastAPI:
         else None
     )
     s1_card_service = S1CardService(s1_store) if s1_store is not None else None
+    # 轴四只读源与可信度源与 tick 开关解耦：抽检协议（TBD-3）也要用它们取数。
+    s1_warehouse = settings.service_warehouse or (
+        settings.scan_warehouses[0] if settings.scan_warehouses else ""
+    )
+    s1_gateway_client = (
+        GatewayClient(settings.gateway_url, timeout_seconds=settings.tool_timeout_seconds)
+        if s1_store is not None and s1_warehouse
+        else None
+    )
+    # 轴四只读影子源：只取效期报表，不调任何库存写口或外发口。
+    s1_expiry_source = (
+        ExpiryShadowSource(s1_gateway_client, settings, warehouse=s1_warehouse)
+        if s1_gateway_client is not None
+        else None
+    )
+    # 底座 A 批次可信度来源：同样只读，缺来源时轴四不判低可信。
+    s1_trust_source = (
+        LotTrustSource(s1_gateway_client, settings, warehouse=s1_warehouse)
+        if s1_gateway_client is not None
+        else None
+    )
     # S1 tick 运行链路：只有 PG 后端且显式开启才装配，避免误发新卡。
     s1_tick_runner = None
     s1_tick_scheduler = None
     if s1_store is not None and s1_card_service is not None and settings.s1_tick_enabled:
-        s1_warehouse = settings.service_warehouse or (
-            settings.scan_warehouses[0] if settings.scan_warehouses else ""
-        )
         s1_source = OpsSnapshotSource(
-            GatewayClient(settings.gateway_url, timeout_seconds=settings.tool_timeout_seconds),
-            settings,
-            warehouse=s1_warehouse,
-        )
-        # 轴四只读影子源：只取效期报表，不调任何库存写口或外发口。
-        s1_expiry_source = ExpiryShadowSource(
-            GatewayClient(settings.gateway_url, timeout_seconds=settings.tool_timeout_seconds),
-            settings,
-            warehouse=s1_warehouse,
-        )
-        # 底座 A 批次可信度来源：同样只读，缺来源时轴四不判低可信。
-        s1_trust_source = LotTrustSource(
-            GatewayClient(settings.gateway_url, timeout_seconds=settings.tool_timeout_seconds),
+            s1_gateway_client,
             settings,
             warehouse=s1_warehouse,
         )
@@ -204,6 +210,9 @@ def create_app() -> FastAPI:
     app.state.s1_lifecycle = s1_lifecycle
     app.state.s1_tick_runner = s1_tick_runner
     app.state.s1_tick_scheduler = s1_tick_scheduler
+    app.state.s1_expiry_source = s1_expiry_source
+    app.state.s1_trust_source = s1_trust_source
+    app.state.s1_audit_target = settings.s1_audit_sample_target
     app.include_router(health.router, prefix="/agent")
     app.include_router(tools.router, prefix="/agent")
     app.include_router(query.router, prefix="/agent")

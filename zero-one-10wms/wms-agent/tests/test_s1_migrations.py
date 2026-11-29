@@ -1,4 +1,4 @@
-"""S1 PG V013–V020 迁移契约。
+"""S1 PG V013–V022 迁移契约。
 
 静态用例始终执行；真实 PG 用例要求 WMS_AGENT_TEST_DB_URL 指向库名含 test 的独立库。
 约束用例与回滚用例都在事务内运行并显式回滚，不在测试库留下业务夹具。
@@ -28,6 +28,7 @@ S1_TABLES_BY_VERSION = {
         "agent_s1_metric_daily",
     ),
     19: ("agent_s1_capability_switches", "agent_s1_capability_switch_audits"),
+    22: ("agent_s1_audit_batches", "agent_s1_audit_samples"),
 }
 S1_TABLES = {table for tables in S1_TABLES_BY_VERSION.values() for table in tables}
 KPI_KEYS = (
@@ -119,15 +120,15 @@ def _insert_metric(conn, metrics: dict) -> None:
 
 def test_s1_migrations_are_discovered_in_order_and_paired() -> None:
     migrations = {item.version: item for item in migration_runner.discover_migrations()}
-    assert set(range(13, 22)).issubset(migrations)
-    assert sorted(migrations)[:21] == list(range(1, 22))
-    for version in range(13, 22):
+    assert set(range(13, 23)).issubset(migrations)
+    assert sorted(migrations)[:22] == list(range(1, 23))
+    for version in range(13, 23):
         migration = migrations[version]
         assert migration.up_path.is_file()
         assert migration.down_path.is_file()
         assert "wms_agent." in migration.up_path.read_text(encoding="utf-8")
         assert "wms_agent." in migration.down_path.read_text(encoding="utf-8")
-    assert len(S1_TABLES) == 16
+    assert len(S1_TABLES) == 18
 
 
 def test_s1_schema_catalog_and_idempotent_apply_on_postgres() -> None:
@@ -152,10 +153,10 @@ def test_s1_schema_catalog_and_idempotent_apply_on_postgres() -> None:
         versions = {
             row[0]
             for row in conn.execute(
-                "SELECT version FROM wms_agent.schema_migrations WHERE version BETWEEN 13 AND 21"
+                "SELECT version FROM wms_agent.schema_migrations WHERE version BETWEEN 13 AND 22"
             ).fetchall()
         }
-        assert versions == set(range(13, 22))
+        assert versions == set(range(13, 23))
 
         snapshot_fk_count = conn.execute(
             """
@@ -483,6 +484,36 @@ def test_s1_down_scripts_backup_every_table_in_reverse_order_on_postgres() -> No
             VALUES ('W02', 'down-capability', '{}'::jsonb, 'system')
             """
         )
+
+        conn.execute(
+            """
+            INSERT INTO wms_agent.agent_s1_audit_batches
+                (batch_id, warehouse, policy_version, sample_target, seed, created_by)
+            VALUES ('down-batch', 'W02', 'v1', 10, 1, 'tester')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO wms_agent.agent_s1_audit_samples
+                (batch_id, warehouse, stratum, channel, channel_source,
+                 entity_key, predicted_level, observed_at)
+            VALUES ('down-batch', 'W02', 'JD:high:NONE', 'JD', 'CONFIG_MAP', 'lot-1', 'high', %s)
+            """,
+            (NOW,),
+        )
+        conn.execute(migrations[22].down_path.read_text(encoding="utf-8"))
+        for table in S1_TABLES_BY_VERSION[22]:
+            active_audit = conn.execute(
+                "SELECT to_regclass(%s)", (f"wms_agent.{table}",)
+            ).fetchone()[0]
+            backup_audit = conn.execute(
+                "SELECT to_regclass(%s)", (f"wms_agent.{table}_v022_backup",)
+            ).fetchone()[0]
+            assert active_audit is None
+            assert backup_audit is not None
+            assert conn.execute(
+                f"SELECT count(*) FROM wms_agent.{table}_v022_backup"
+            ).fetchone()[0] == 1
 
         conn.execute(migrations[21].down_path.read_text(encoding="utf-8"))
         assert conn.execute(

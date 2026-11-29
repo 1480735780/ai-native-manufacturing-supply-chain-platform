@@ -199,6 +199,11 @@
 - `./init.sh --java-test` 用 JDK 8 编译 Java 模块：新增 Java 代码不能用 `Set.of`/`List.of`/`var` 等 9+ 语法，用 `Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(...)))` 与 `Arrays.asList`。
 - `git -C zero-one-10wms diff` 读的是嵌套历史仓库 `.git`（旧快照），会把已提交内容显示成新增；复核工作区改动必须在父仓执行 `git diff -- zero-one-10wms/...`。
 
+- TBD-3 抽检协议口径（2026-11-30 F-031 定稿）：分层随机抽 200 单，京东(JD)+猫超(TMALL) 合计 ≥ 40%；候选总量不足 target 或分层数超过 target 一律直接拒绝建批次，绝不抽少凑数；`observed_at` 取批次创建时刻（观察日分桶依据），不是批次到期日。
+- 抽检达标判定：总准确率 ≥ 0.98、高门槛（`high` 预测 + `LOW_TRUST_CHECK`/`predicted_level=low`）识别率 ≥ 0.99、无冲突、无严重漏保护；**硬失败优先于样本不足**（有 MISMATCH 时即便只复核 1 单也判 FAIL）；7 天影子窗口不足或断档记 INSUFFICIENT。
+- dev 环境限制：效期视图 `mv_stock_yj` 只有 6 个批次、具备审计角色的账号只有 `admin`(gly) 与 `s1_sup_acc`，所以 200 单达标与真实三方仲裁只能靠生产量级数据/更多账号验证；dev 取证用 `target=6`，200 单用于验证「拒绝路径」。
+- 全局参数校验由 `app/main.py` 的 `RequestValidationError` handler 返回 **HTTP 200 + code 9995**（与 Java 侧一致）；S1 业务拒绝（候选不足、同人重复复核、非 CONFLICT 仲裁）用 **400 + 9994**；写端点鉴权集合 `AUDIT_ROLES = MANAGEMENT_ROLES | SUPERVISOR_ROLES`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

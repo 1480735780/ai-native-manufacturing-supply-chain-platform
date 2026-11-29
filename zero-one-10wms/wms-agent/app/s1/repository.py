@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
 from app.s1.state_machine import (
@@ -724,3 +724,207 @@ class PostgresS1CardStore:
 
             return Jsonb(value)
         return value
+
+    # ------------------------------------------------------------------
+    # TBD-3 抽检协议（只写 wms_agent 审计面，不触碰业务库存表）
+    # ------------------------------------------------------------------
+    async def create_audit_batch(
+        self,
+        *,
+        batch_id: str,
+        warehouse: str,
+        policy_version: str,
+        sample_target: int,
+        seed: int,
+        channel_floor: Any,
+        created_by: str | None,
+        attributes: Mapping[str, Any] | None,
+        samples: Sequence[Any],
+    ) -> int:
+        return await asyncio.to_thread(
+            self._create_audit_batch_sync,
+            batch_id=batch_id,
+            warehouse=warehouse,
+            policy_version=policy_version,
+            sample_target=sample_target,
+            seed=seed,
+            channel_floor=channel_floor,
+            created_by=created_by,
+            attributes=attributes,
+            samples=list(samples),
+        )
+
+    def _create_audit_batch_sync(
+        self,
+        *,
+        batch_id: str,
+        warehouse: str,
+        policy_version: str,
+        sample_target: int,
+        seed: int,
+        channel_floor: Any,
+        created_by: str | None,
+        attributes: Mapping[str, Any] | None,
+        samples: Sequence[Any],
+    ) -> int:
+        from psycopg.types.json import Jsonb
+
+        if not samples:
+            raise StateMachineError("抽检批次样本不能为空")
+        with self._connect() as conn, conn.transaction():
+            inserted = conn.execute(
+                f"""
+                INSERT INTO {SCHEMA}.agent_s1_audit_batches
+                    (batch_id, warehouse, policy_version, sample_target, seed,
+                     channel_floor, created_by, attributes)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (batch_id) DO NOTHING
+                RETURNING batch_id
+                """,
+                (
+                    batch_id, warehouse, policy_version, sample_target, seed,
+                    channel_floor, created_by, Jsonb(dict(attributes or {})),
+                ),
+            ).fetchone()
+            if inserted is None:
+                raise StateMachineError(f"抽检批次已存在：{batch_id}")
+
+            rows = [
+                (
+                    batch_id, warehouse, item.stratum, item.candidate.channel,
+                    item.candidate.channel_source, item.candidate.entity_key,
+                    item.candidate.card_type, item.candidate.predicted_level,
+                    item.candidate.is_high_gate, item.candidate.severity,
+                    item.candidate.observed_at,
+                )
+                for item in samples
+            ]
+            with conn.cursor() as cur:
+                cur.executemany(
+                    f"""
+                    INSERT INTO {SCHEMA}.agent_s1_audit_samples
+                        (batch_id, warehouse, stratum, channel, channel_source,
+                         entity_key, card_type, predicted_level, is_high_gate,
+                         severity, observed_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (batch_id, entity_key) DO NOTHING
+                    """,
+                    rows,
+                )
+        return len(rows)
+
+    async def record_audit_review(
+        self,
+        sample_id: int,
+        *,
+        reviewer: str,
+        level: str,
+        now: datetime | None = None,
+        adjudicate: bool = False,
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            self._record_audit_review_sync,
+            sample_id,
+            reviewer=reviewer,
+            level=level,
+            now=now,
+            adjudicate=adjudicate,
+        )
+
+    def _record_audit_review_sync(
+        self,
+        sample_id: int,
+        *,
+        reviewer: str,
+        level: str,
+        now: datetime | None,
+        adjudicate: bool,
+    ) -> dict[str, Any]:
+        from app.s1 import audit
+
+        moment = utc_now(now or datetime.now(timezone.utc))
+        with self._connect() as conn, conn.transaction():
+            current = conn.execute(
+                f"SELECT * FROM {SCHEMA}.agent_s1_audit_samples WHERE sample_id = %s FOR UPDATE",
+                (sample_id,),
+            ).fetchone()
+            if current is None:
+                raise LookupError(f"抽检样本不存在：{sample_id}")
+            if adjudicate:
+                updates = audit.apply_adjudication(current, reviewer, level)
+                updates["reviewer_c_at"] = moment
+            else:
+                updates = audit.apply_review(current, reviewer, level)
+                key = "reviewer_a_at" if updates.get("reviewer_a") else "reviewer_b_at"
+                updates[key] = moment
+            assignments = ", ".join(f"{column} = %s" for column in updates)
+            params = list(updates.values()) + [moment, sample_id]
+            return conn.execute(
+                f"""
+                UPDATE {SCHEMA}.agent_s1_audit_samples
+                   SET {assignments}, updated_at = %s
+                 WHERE sample_id = %s
+                RETURNING *
+                """,
+                params,
+            ).fetchone()
+
+    async def get_audit_batch(self, batch_id: str, *, warehouse: str) -> dict[str, Any] | None:
+        return await asyncio.to_thread(self._get_audit_batch_sync, batch_id, warehouse)
+
+    def _get_audit_batch_sync(self, batch_id: str, warehouse: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            return conn.execute(
+                f"SELECT * FROM {SCHEMA}.agent_s1_audit_batches "
+                "WHERE batch_id = %s AND warehouse = %s",
+                (batch_id, warehouse),
+            ).fetchone()
+
+    async def list_audit_samples(
+        self, *, warehouse: str, batch_id: str, limit: int = 500, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(
+            self._list_audit_samples_sync,
+            warehouse=warehouse,
+            batch_id=batch_id,
+            limit=limit,
+            offset=offset,
+        )
+
+    def _list_audit_samples_sync(
+        self, *, warehouse: str, batch_id: str, limit: int, offset: int
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            return conn.execute(
+                f"""
+                SELECT * FROM {SCHEMA}.agent_s1_audit_samples
+                 WHERE warehouse = %s AND batch_id = %s
+                 ORDER BY sample_id
+                 LIMIT %s OFFSET %s
+                """,
+                (warehouse, batch_id, limit, offset),
+            ).fetchall()
+
+    async def list_audit_samples_by_time(
+        self, *, warehouse: str, since: datetime, limit: int = 5000
+    ) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(
+            self._list_audit_samples_by_time_sync,
+            warehouse=warehouse,
+            since=since,
+            limit=limit,
+        )
+
+    def _list_audit_samples_by_time_sync(
+        self, *, warehouse: str, since: datetime, limit: int
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            return conn.execute(
+                f"""
+                SELECT * FROM {SCHEMA}.agent_s1_audit_samples
+                 WHERE warehouse = %s AND observed_at >= %s
+                 ORDER BY observed_at, sample_id
+                 LIMIT %s
+                """,
+                (warehouse, utc_now(since), limit),
+            ).fetchall()

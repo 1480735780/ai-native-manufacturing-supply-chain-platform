@@ -1,25 +1,32 @@
-"""S1 人类抽屉只读 feed。"""
+"""S1 人类抽屉只读 feed 与 TBD-3 抽检协议端点。"""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
+from app.s1 import audit, axis4
+from app.s1.expiry_source import ExpiryShadowSource, apply_lot_trust
 from app.s1.repository import PostgresS1CardStore
+from app.s1.trust_source import LotTrustSource, LotTrustSourceUnavailable
 from app.security import Principal, check_warehouse_scope, is_service_account, require_principal
 
 router = APIRouter(prefix="/s1")
 CODE_SUCCESS = 10000
 CODE_FORBIDDEN = 9997
 CODE_UNAVAILABLE = 9998
+CODE_BAD_REQUEST = 9994
 MANAGEMENT_ROLES = frozenset({"gly", "role_admin", "admin", "ckjl"})
 SUPERVISOR_ROLES = frozenset({"s1_sup"})
 TEAM_ROLES = frozenset({"s1_ldr"})
 CUSTOMER_ROLES = frozenset({"s1_ops", "s1_cs"})
+# 抽检与仲裁属于「主管/管理层」职责：班组与货主只能看自己范围，不能改档位。
+AUDIT_ROLES = MANAGEMENT_ROLES | SUPERVISOR_ROLES
 MANAGEMENT_STATES = ("FALLBACK_TRIGGERED", "ESCALATED_RELAPSE")
 SUPERVISOR_CARD_TYPES = (
     "STALL_LEADER", "STALL_SUP", "STALL_IT_ESCALATE", "ECON_CUTOFF",
@@ -164,5 +171,273 @@ async def drawer_feed(
                 _card_payload(card, server_now, include_snapshot_summary=include_snapshot_summary)
                 for card in cards
             ],
+        },
+    }
+
+
+# ----------------------------------------------------------------------------
+# TBD-3 抽检协议：抽样、双人复核、仲裁、7 天影子窗口
+# ----------------------------------------------------------------------------
+class AuditBatchRequest(BaseModel):
+    """建批次请求：仓库可省略（走令牌范围），目标数与随机种子可覆盖。"""
+
+    warehouse: str | None = Field(default=None, max_length=32)
+    target: int | None = Field(default=None, ge=1, le=1000)
+    seed: int | None = None
+
+
+class AuditReviewRequest(BaseModel):
+    """复核请求：档位 + 是否为仲裁（仲裁人必须与两位复核人不同）。"""
+
+    level: str = Field(min_length=1, max_length=16)
+    adjudicate: bool = False
+
+
+def _bad_request(message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=400,
+        content={"code": CODE_BAD_REQUEST, "message": message, "data": None},
+    )
+
+
+def _audit_role_ok(principal: Principal) -> bool:
+    return bool({role.lower() for role in principal.authorities} & AUDIT_ROLES)
+
+
+def _store_of(request: Request) -> PostgresS1CardStore | None:
+    return getattr(request.app.state, "s1_store", None)
+
+
+@router.post("/audit/batches", response_model=None)
+async def create_audit_batch(
+    request: Request,
+    payload: AuditBatchRequest | None = Body(default=None),
+    principal: Principal = Depends(require_principal),
+) -> dict[str, Any] | JSONResponse:
+    """按当前效期批次抽样，落一个抽检批次（只写审计面，不触碰库存）。"""
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可创建抽检批次")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可发起抽检")
+    store = _store_of(request)
+    if store is None:
+        return _unavailable("S1 持久化存储未启用")
+    expiry_source: ExpiryShadowSource | None = getattr(
+        request.app.state, "s1_expiry_source", None
+    )
+    trust_source: LotTrustSource | None = getattr(request.app.state, "s1_trust_source", None)
+    if expiry_source is None:
+        return _unavailable("轴四效期数据源未装配")
+
+    settings = request.app.state.settings
+    body = payload or AuditBatchRequest()
+    try:
+        warehouse = check_warehouse_scope(
+            principal, body.warehouse, list(settings.scan_warehouses)
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _forbidden(str(exc))
+
+    moment = datetime.now(timezone.utc)
+    target = body.target or int(getattr(settings, "s1_audit_sample_target", audit.SAMPLE_TARGET))
+    seed = body.seed if body.seed is not None else int(moment.timestamp())
+    warnings: list[str] = []
+    try:
+        expiry = await expiry_source.fetch(now=moment)
+    except Exception as exc:  # noqa: BLE001
+        return _unavailable(f"效期数据源不可用：{type(exc).__name__}")
+    if expiry.skipped_rows:
+        warnings.append(
+            f"效期报表 {expiry.rows_total} 行中有 {expiry.skipped_rows} 行缺关键字段，已跳过"
+        )
+    lots = expiry.lots
+    if trust_source is not None and lots:
+        try:
+            trust = await trust_source.fetch(
+                cus_codes=sorted({lot.cus_code for lot in lots if lot.cus_code}),
+                now=moment,
+            )
+            lots, matched, unknown = apply_lot_trust(lots, trust.levels)
+            warnings.append(f"可信度命中 {matched} 批、未命中 {unknown} 批")
+        except LotTrustSourceUnavailable as exc:
+            warnings.append(f"可信度数据源不可用（不判低可信）：{exc.reason}")
+
+    findings, axis_warnings = axis4.evaluate_axis4(lots, now=moment)
+    warnings.extend(axis_warnings)
+    candidates = audit.build_candidates(
+        lots,
+        channel_map={
+            str(key): str(value) for key, value in settings.s1_audit_channel_map.items()
+        },
+        findings=findings,
+        now=moment,
+    )
+    try:
+        samples, stats = audit.stratified_sample(
+            candidates,
+            target=target,
+            seed=seed,
+            channel_floor=Decimal(str(settings.s1_audit_channel_floor)),
+        )
+    except audit.AuditError as exc:
+        return _bad_request(str(exc))
+
+    batch_id = f"AUD-{warehouse}-{moment:%Y%m%dT%H%M%S}-{seed}"
+    try:
+        inserted = await store.create_audit_batch(
+            batch_id=batch_id,
+            warehouse=warehouse,
+            policy_version=str(settings.s1_tick_policy_version),
+            sample_target=target,
+            seed=seed,
+            channel_floor=Decimal(str(settings.s1_audit_channel_floor)),
+            created_by=principal.user_name or principal.user_id,
+            attributes={"warnings": warnings, "sampleStats": stats.as_dict()},
+            samples=samples,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _unavailable(f"抽检批次落库失败：{type(exc).__name__}")
+
+    return {
+        "code": CODE_SUCCESS,
+        "message": "ok",
+        "data": {
+            "batchId": batch_id,
+            "warehouse": warehouse,
+            "inserted": inserted,
+            "target": target,
+            "seed": seed,
+            "sampleStats": stats.as_dict(),
+            "warnings": warnings,
+            "nextStep": "两位复核人分别 POST /agent/s1/audit/samples/{id}/review",
+        },
+    }
+
+
+@router.post("/audit/samples/{sample_id}/review", response_model=None)
+async def review_audit_sample(
+    request: Request,
+    sample_id: int,
+    payload: AuditReviewRequest,
+    principal: Principal = Depends(require_principal),
+) -> dict[str, Any] | JSONResponse:
+    """登记复核或仲裁：同一人不能复核两次，两人不一致时必须第三人仲裁。"""
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可登记复核")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可登记复核")
+    store = _store_of(request)
+    if store is None:
+        return _unavailable("S1 持久化存储未启用")
+    reviewer = principal.user_name or principal.user_id or ""
+    try:
+        sample = await store.record_audit_review(
+            sample_id,
+            reviewer=reviewer,
+            level=payload.level.strip().lower(),
+            adjudicate=bool(payload.adjudicate),
+        )
+    except audit.AuditError as exc:
+        return _bad_request(str(exc))
+    except LookupError as exc:
+        return _unavailable(str(exc))
+    except Exception as exc:  # noqa: BLE001
+        return _unavailable(f"复核登记失败：{type(exc).__name__}")
+
+    summary = None
+    batch_id = sample.get("batch_id")
+    if batch_id:
+        samples = await store.list_audit_samples(
+            warehouse=str(sample.get("warehouse")),
+            batch_id=str(batch_id),
+        )
+        summary = audit.summarize(samples).as_dict()
+    return {
+        "code": CODE_SUCCESS,
+        "message": "ok",
+        "data": {
+            "sample": _json_safe(sample),
+            "summary": summary,
+        },
+    }
+
+
+@router.get("/audit/batches/{batch_id}", response_model=None)
+async def audit_batch_summary(
+    request: Request,
+    batch_id: str,
+    principal: Principal = Depends(require_principal),
+    warehouse: str | None = Query(default=None, max_length=32),
+) -> dict[str, Any] | JSONResponse:
+    """查批次与达标情况（准确率、高门槛识别率、冲突与严重漏保护）。"""
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可访问抽检结果")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可查看抽检结果")
+    store = _store_of(request)
+    if store is None:
+        return _unavailable("S1 持久化存储未启用")
+    settings = request.app.state.settings
+    try:
+        target_warehouse = check_warehouse_scope(
+            principal, warehouse, list(settings.scan_warehouses)
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _forbidden(str(exc))
+
+    batch = await store.get_audit_batch(batch_id, warehouse=target_warehouse)
+    if batch is None:
+        return _unavailable(f"抽检批次不存在：{batch_id}")
+    samples = await store.list_audit_samples(
+        warehouse=target_warehouse,
+        batch_id=batch_id,
+        limit=1000,
+    )
+    summary = audit.summarize(samples, target=int(batch.get("sample_target") or audit.SAMPLE_TARGET))
+    return {
+        "code": CODE_SUCCESS,
+        "message": "ok",
+        "data": {
+            "batch": _json_safe(batch),
+            "summary": summary.as_dict(),
+            "samples": [_json_safe(item) for item in samples],
+        },
+    }
+
+
+@router.get("/audit/shadow-window", response_model=None)
+async def audit_shadow_window(
+    request: Request,
+    principal: Principal = Depends(require_principal),
+    warehouse: str | None = Query(default=None, max_length=32),
+    days: int = Query(default=audit.SHADOW_DAYS, ge=1, le=30),
+) -> dict[str, Any] | JSONResponse:
+    """连续 N 天影子窗口：天数不足或出现严重漏保护都不算通过。"""
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可访问影子窗口")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可查看影子窗口")
+    store = _store_of(request)
+    if store is None:
+        return _unavailable("S1 持久化存储未启用")
+    settings = request.app.state.settings
+    try:
+        target_warehouse = check_warehouse_scope(
+            principal, warehouse, list(settings.scan_warehouses)
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _forbidden(str(exc))
+
+    since = datetime.now(timezone.utc) - timedelta(days=days + 1)
+    samples = await store.list_audit_samples_by_time(
+        warehouse=target_warehouse, since=since
+    )
+    verdict = audit.shadow_window(audit.group_daily(samples), days=days)
+    return {
+        "code": CODE_SUCCESS,
+        "message": "ok",
+        "data": {
+            "warehouse": target_warehouse,
+            **verdict.as_dict(),
         },
     }

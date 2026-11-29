@@ -198,6 +198,18 @@ class Settings(BaseSettings):
     s1_tick_cold_start: bool = Field(
         default=True, validation_alias="WMS_AGENT_S1_TICK_COLD_START"
     )
+    # TBD-3 抽检：样本目标数与「京东 + 猫超」占比下限（达成不了就拒绝抽样，不凑数）。
+    s1_audit_sample_target: int = Field(
+        default=200, validation_alias="WMS_AGENT_S1_AUDIT_SAMPLE_TARGET"
+    )
+    s1_audit_channel_floor: float = Field(
+        default=0.4, validation_alias="WMS_AGENT_S1_AUDIT_CHANNEL_FLOOR"
+    )
+    # 货主 → 渠道映射（`1250=JD,710500=TMALL`）。效期视图没有渠道字段，
+    # 未配置的货主一律记 OTHER + UNKNOWN_SOURCE，绝不推断。
+    s1_audit_channel_map: Annotated[dict[str, str], NoDecode] = Field(
+        default_factory=dict, validation_alias="WMS_AGENT_S1_AUDIT_CHANNEL_MAP"
+    )
     service_warehouse: str | None = Field(
         default=None, validation_alias="WMS_AGENT_SERVICE_WAREHOUSE"
     )
@@ -256,6 +268,27 @@ class Settings(BaseSettings):
     @classmethod
     def _parse_headcount_env(cls, value: Any) -> Any:
         return _parse_headcount_map(value)
+
+    @field_validator("s1_audit_channel_map", mode="before")
+    @classmethod
+    def _parse_channel_map_env(cls, value: Any) -> Any:
+        """货主 → 渠道映射：接受 JSON，也接受 `1250=JD,710500=TMALL`。"""
+        if not isinstance(value, str):
+            return value
+        text = value.strip()
+        if not text:
+            return {}
+        if text.startswith("{"):
+            return json.loads(text)
+        result: dict[str, str] = {}
+        for item in text.split(","):
+            if not item.strip():
+                continue
+            key, _, raw = item.partition("=")
+            if not key.strip() or not raw.strip():
+                raise ValueError(f"渠道映射格式非法：{item}")
+            result[key.strip()] = raw.strip().upper()
+        return result
 
     @property
     def bind(self) -> str:
