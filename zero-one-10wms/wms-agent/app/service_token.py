@@ -32,6 +32,9 @@ class CachedServiceToken:
     expires_at: float
     slot: str
     warehouse: str
+    # 该令牌实际生效的提前刷新窗口：短寿命令牌不能用全局 300s 窗口判死，
+    # 否则每次调用都认为它「快过期了」，退化成每拍都去换令牌。
+    refresh_skew_seconds: float | None = None
 
 
 class ServiceTokenCache:
@@ -57,6 +60,17 @@ class ServiceTokenCache:
         return [slot for slot in (SLOT_INSP, SLOT_AUTO, SLOT_FALLBACK)
                 if self.credentials(settings, slot) is not None]
 
+    def _skew_for(self, entry: CachedServiceToken) -> float:
+        if entry.refresh_skew_seconds is not None:
+            return entry.refresh_skew_seconds
+        # 未标注窗口的条目（例如外部注入的缓存）按「寿命一半」兜底，避免短寿命令牌
+        # 因为全局 300s 窗口每次都判死、退化成每拍换令牌。
+        lifetime = entry.expires_at - time.time()
+        return min(float(self.refresh_skew_seconds), max(1.0, lifetime / 2))
+
+    def _is_fresh(self, entry: CachedServiceToken | None, now: float) -> bool:
+        return entry is not None and entry.expires_at - now > self._skew_for(entry)
+
     async def get(self, slot: str, settings: Settings, warehouse: str | None) -> str:
         if slot not in SUPPORTED_SLOTS:
             raise ServiceTokenError(f"unknown_slot:{slot}")
@@ -68,14 +82,14 @@ class ServiceTokenCache:
         key = (slot, credentials[1], warehouse)
         now = time.time()
         entry = self._entries.get(key)
-        if entry is not None and entry.expires_at - now > self.refresh_skew_seconds:
+        if self._is_fresh(entry, now):
             return entry.token
 
         lock = self._locks.setdefault(key, asyncio.Lock())
         async with lock:
             now = time.time()
             entry = self._entries.get(key)
-            if entry is not None and entry.expires_at - now > self.refresh_skew_seconds:
+            if self._is_fresh(entry, now):
                 return entry.token
             try:
                 refreshed = await self._fetch(settings, slot, warehouse, credentials)
@@ -146,12 +160,17 @@ class ServiceTokenCache:
                     jti = claims["jti"]
             except (jwt.PyJWTError, TypeError, ValueError):
                 jti = None
+        lifetime = expires_at - time.time()
+        effective_skew = max(1.0, lifetime / 2)
+        if effective_skew > self.refresh_skew_seconds:
+            effective_skew = float(self.refresh_skew_seconds)
         return CachedServiceToken(
             token=token,
             jti=jti,
             expires_at=expires_at,
             slot=slot,
             warehouse=warehouse,
+            refresh_skew_seconds=effective_skew,
         )
 
     async def start(self, settings: Settings) -> None:

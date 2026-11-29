@@ -444,7 +444,7 @@ check_java_test() {
 #   S1LotTrustAggregatorTest（wms-j6）锁死底座 A 批次可信度的「保守降档」口径：
 #   同批次任一行退货/手录/未标记即整批不算高可信，低可信短保才不会漏进高门槛渠道。
 #   GoodsContractTest（wms-j5-basezl）用 Jackson 序列化锁定商品列表/详情 DTO 字段集合，是前端商品明细只读页列与抽屉的后端契约。
-	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,GoodsContractTest"
+	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,GoodsContractTest,S1ExecGrantRotationTest"
 
 	# F-016 v0.2.1: 运行前清除上次残留的 Surefire XML，防止本次被过滤掉的测试类
 	# 借用旧报告制造「假通过」。只触及 wms-java 下 target/surefire-reports/*.xml。
@@ -491,6 +491,7 @@ check_java_test() {
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1ExecGrantVerifierTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1ExecGrantReplayGuardTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1ExecGrantAspectTest.txt \
+		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1ExecGrantRotationTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1OutboundOpsServiceTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1ServiceTokenGuardTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1GrayHoldEndpointTest.txt \
@@ -525,7 +526,7 @@ check_java_test() {
 	done
 	rm -f "$marker"
 	if [ "$missing" = 0 ]; then
-		ok "已确认巡检前置 33 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
+		ok "已确认巡检前置 34 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
 	else
 		fail "巡检前置 Java 测试执行记录不完整（surefire 报告缺失、0 tests 或被跳过）"
 	fi

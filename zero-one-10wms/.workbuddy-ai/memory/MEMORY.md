@@ -217,6 +217,13 @@
 - P0 的 mtta 取首个 `to_state IN ('CLAIMED','EXECUTING')` 事件、mttr 取首个 `CLOSED_HEALED`；净自愈率权重 = 该对照组样本量 ÷ 全部对照组样本量。
 - 日窗按仓时区 `Asia/Shanghai` 自然日换算成 UTC 左闭右开，`metric_date` 缺省为「昨天」；同日重跑 upsert 覆盖，不新增行。
 
+### 协议级必测 5/6/7（2026-11-30 F-034 定稿）
+
+- 服务令牌缓存键是 `(slot, keyId, warehouse)`；判活窗口必须按「该令牌实际寿命一半」与全局窗口取小，否则短寿命令牌（实测 120s）每次都判过期、退化成每拍换发，直接把网关压上去。
+- 刷新失败分两种：条目未过期就继续用旧令牌（只 WARNING），条目已过期才抛 `ServiceTokenError`——两处都不得写入空令牌。
+- ExecGrant 轮换只允许「同一时刻两代密钥有效」：`previousKid` 清空即代表轮换收尾，旧 kid 令牌必须立刻 401；previous 密钥同样要求 ≥32 字节。
+- 仓储层每个写方法自带 `with conn.transaction()`；失败后连接不能停在 aborted 状态（tick 下一拍还要用），原子性用例要同时断言「没有半写」与「紧接着能再写成功」。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
