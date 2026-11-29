@@ -46,6 +46,22 @@ logger = logging.getLogger(__name__)
 CODE_PARAMS_INVALID = 9995
 
 
+def configure_logging(level: str = "INFO") -> None:
+    """给应用自己的 logger 装一个 root handler。
+
+    uvicorn 只配置 uvicorn.* 这几个 logger，应用 logger（app.s1.* 等）在没有 root
+    handler 时 INFO 会被直接丢弃——常驻节拍调度必须留下可读轨迹，否则「有没有在跑、
+    跑了什么」只能靠翻数据库猜。
+    """
+    root = logging.getLogger()
+    if root.handlers:
+        return
+    logging.basicConfig(
+        level=getattr(logging, level.upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+
+
 def create_app() -> FastAPI:
     """构造并返回应用实例。"""
     settings = get_settings()
@@ -110,6 +126,7 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         """启动时确保 PG schema 存在；巡检 store 故障则拒绝启动。"""
+        configure_logging(settings.log_level)
         for label, target in (
             ("trace", app.state.store),
             ("scan", app.state.scan_store),

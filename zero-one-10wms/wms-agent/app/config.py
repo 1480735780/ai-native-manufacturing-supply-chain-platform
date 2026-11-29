@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     # 服务
     host: str = Field(default="127.0.0.1", validation_alias="WMS_AGENT_HOST")
     port: int = Field(default=11200, validation_alias="WMS_AGENT_PORT")
+    # 应用 logger 的日志级别（常驻节拍调度的运行轨迹靠 INFO 级日志留痕）。
+    log_level: str = Field(default="INFO", validation_alias="WMS_AGENT_LOG_LEVEL")
 
     # Gateway
     gateway_url: str = Field(

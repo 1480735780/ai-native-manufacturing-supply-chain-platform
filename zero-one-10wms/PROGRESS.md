@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-11-29
-- 登记队列：**28 条全部结项** —— 26 条 `passing`、2 条 `blocked`（F-002 运行时不可用、F-004 环境缺失），**当前无 in_progress**。
-- 门禁基线（全绿）：Java `./init.sh --java-test` 32 类 249 tests；Python 带真实 PG 791 passed / 12 skipped；前端全量 vitest 106 passed / 10 failed（10 个失败与开工前基线逐条相同，均为依赖真实 HTTP 的既有用例）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（cmake 缺失，C++ runtime_unverified）；权限 baseline 349/349 + 2 个已声明端点。
+- 登记队列：**29 条全部结项** —— 27 条 `passing`、2 条 `blocked`（F-002 运行时不可用、F-004 环境缺失），**当前无 in_progress**。
+- 门禁基线（全绿）：Java `./init.sh --java-test` 32 类 249 tests；Python 带真实 PG 799 passed / 12 skipped；前端全量 vitest 106 passed / 10 failed（10 个失败与开工前基线逐条相同，均为依赖真实 HTTP 的既有用例）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（cmake 缺失，C++ runtime_unverified）；权限 baseline 349/349 + 2 个已声明端点。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -15,6 +15,7 @@
   - S1 M0：F-017（e2e_pass）。
   - S1 M1a：F-018（e2e_pass）；F-019~F-025（unit_pass）、F-026（**e2e_pass**，真实浏览器验收）、F-027（**e2e_pass**，五角色真实浏览器矩阵 + 越权/服务令牌 403）—— PG 迁移地基 / ExecGrant 与 23 边状态机 / 三轴引擎与 tick 冻结 / 卡片落库与抽屉 feed / tick 运行链路 / 灰区挂起受理端点 / `/zc-check/**` 鉴权加固 / 前端形态 B 右侧抽屉 / 五角色验收收口。
   - S1 M1b：F-028（**e2e_pass**，轴四 dev 影子：只读评估 + `MANUAL_CONSERVATIVE`/`DEV_FIXTURE` 标识 + 不硬锁/不切线/不外发 + `axis4_*` 一键 `disabled` 回滚且保留观察记录；证据全部来自 dev 与 dev_fixture 数据，不作生产验收证据）。
+  - S1 M1b 第二片：F-029（**e2e_pass**，常驻 dev 5 分钟 tick 调度：槽位贴边界连跑、崩溃后重启/接管、数据源间歇不可用降级、`axis4_*` 停发保留观察记录、库存三表行级摘要前后一致；证据仅 dev）。
   - 传统队列：F-002 储位管理四页（**blocked**：8103 无 C++ 服务，前端仍 25 例 unit_pass，后端 `static_pass + runtime_unverified`）、F-003 商品明细只读页（**e2e_pass**，真实浏览器 + j5 真实返回）。
 - 运行时底座：本机 `192.168.101.91`；虚拟机 `192.168.89.128` 提供 Nacos 8848 / Redis 6379 / MySQL 3306（**PG 5432 未起**）；本机原生 PostgreSQL 16.15 @5432（库 `ragent`）。
 - 工具链实测：Python 3.14.7 = `D:\DownloadPackage\environment\python.exe`；uv 0.13.1 = `C:\Users\a\.local\bin\uv.exe`（不在 PATH）；JDK17 = `D:\DownloadPackage\environment\jdk-17.0.20.1+1`（PATH 上的 java 是 JDK8，不能用于 Spring Boot 3）；mvn = `D:\DownloadPackage\Maven\apache-maven-3.6.3-bin\apache-maven-3.6.3\bin\mvn.cmd`；Git Bash = `D:\DownloadPackage\environment\Git\Git\bin\bash.exe`（不在 PATH）。
@@ -29,7 +30,7 @@
 
 ## 下一步
 
-- M1a 十片（F-018、F-019~F-027）与 **M1b 第一片 F-028（轴四 dev 影子）** 已收口。**下一步需用户放行**：可选轴四后续（批次可信度来源接入、影子抽检口径 TBD-3）、M1a/M1b 硬化项（`psycopg-pool`、能力开关种子进生产配置、真实角色数据）仍待性能证据触发，不提前；F-002/F-004 待 C++ 环境。
+- M1a 十片（F-018、F-019~F-027）与 **M1b 前两片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）** 已收口。**下一步需用户放行**：可选轴四后续（批次可信度来源接入、影子抽检口径 TBD-3）、M1a/M1b 硬化项（`psycopg-pool`、能力开关种子进生产配置、真实角色数据）仍待性能证据触发，不提前；F-002/F-004 待 C++ 环境。
 - **M1b 仅限 dev 影子；M2（库存账本架构）待独立冻结；M3 live 未放行——三者均不得开工。**
 
 ## 本轮 harness 重构（2026-11-28）
@@ -64,3 +65,13 @@
 - 真实浏览器（Chrome 158，`agent-browser`）：`s1_ops_acc` 抽屉渲染 3 张轴四卡，均带「影子·DEV_FIXTURE」+「M1b MANUAL_CONSERVATIVE 影子：仅留痕待人工确认…」+「超时兜底：MANUAL_ONLY」，页脚服务器时间 `2026-11-29T20:58:00+08:00`；截图 `harness/evidence/assets/f028-drawer-ops-shadow.png` sha256 `30226f80c397a77036fa0276481ac3fc4faeb5b647e0159087134dc2eff0b03b`。
 - 门禁：`wms-agent` 全量 pytest **791 passed / 12 skipped**（基线 757，+34）；前端全量 vitest **106 passed / 10 failed**（基线 105/10，10 个失败逐条相同）；`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；`check-feature-json` features=28、in_progress=0。
 - 未覆盖：证据全部来自 dev 与 dev_fixture 数据，**不作生产验收证据**；低可信只有纯函数与单测证据（无真实来源字段）；轴四写口与审批未实现（M3）；tick 常驻调度未开启；抽屉内动作按钮仍只读。
+
+## 本轮 F-029 常驻 dev 5 分钟 tick 调度（2026-11-29）
+
+- 用户 m07156 放行：先让轴四影子在 dev 连续运行，验证重启恢复、数据源间歇不可用、开关停发与长期影子观察；范围仍限 dev 影子（`executable=false`、不写库存、不外发），M2/M3 继续冻结，批次可信度与 TBD-3 暂不做。
+- 落码（新增 1 + 修改 3）：`app/s1/tick_runner.py`（单拍异常隔离：`CardPersistenceError` → 跳过不覆盖审计快照、其它异常 → `RUN_FAILED` 后循环继续；新增 `seconds_to_next_slot()` 把固定 sleep 换成对齐下一槽位的自适应 sleep，避免每拍耗时累加成漂移漏拍；每拍把 `outcome.warnings` 逐条写 WARNING）、`app/main.py`（`configure_logging` 在 lifespan 开头装 root handler，否则应用 logger 的 INFO 被 uvicorn 丢弃、常驻节拍无轨迹）、`app/config.py`（`log_level` / `WMS_AGENT_LOG_LEVEL`）、新增 `tests/test_s1_tick_resident.py`（8 例）。
+- 真实 dev 常驻取证（真实网关+Agent+PG+j6/j7，无 mock）：设计节拍 300s 连跑 `21:40/21:45/21:50` 三槽位全部 `ok 快照=True 新卡=0 重放=5` 且贴墙钟边界；杀进程重启 → 下一槽位立即接管；`f029-dead-owner` 强占租约（fencing 18）→ 连续三拍 `lease_held_by_other_worker` → 90s 过期后 `21:25` 以 fencing 19 接管，旧 token 续约被拒；停 j6 → 轴四 `source:error:http_503` 跳过、主拍仍 ok（重放 5→2），停 j7 → 本拍 `skipped ops_source_unavailable` 且不落快照，两服务重启后 21:31 自动恢复；`axis4_expiry=disabled` → 下一拍重放 2、卡片与事件数不变，恢复 `dry_run` → 重放 5。
+- 只读证明：`agent_s1_snapshots` 13→28（21:20→21:51），cards 仍 9、card_events 仍 19、租约每拍释放；`wm_om_notice_h`/`wm_to_down_goods`/`wm_om_qm_i` 三表行级 sha256 **前后完全一致**。
+- 门禁：`wms-agent` 全量 pytest **799 passed / 12 skipped**（基线 791，+8）；`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；`check-feature-json` features=29、in_progress=0。
+- 已知行为（非缺陷）：同一槽位内改过能力开关时，上一进程已按旧开关写过该槽位快照 → 本进程 `capability_snapshot` 不一致判 `SnapshotConflict` 并跳过该槽位（不覆盖审计事实），下一槽位恢复；实测 21:35 槽位、21:40 恢复。
+- 未覆盖：观测窗口约 30 分钟（3 个设计槽位），非 7 天级长跑；批次可信度来源与 TBD-3 抽检按用户指令未做；生产部署形态（`WMS_AGENT_S1_TICK_ENABLED` 默认 false、进程守护、日志轮转）未配置；单进程多仓未覆盖。

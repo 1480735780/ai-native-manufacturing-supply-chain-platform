@@ -22,7 +22,7 @@ from typing import Callable
 
 from app.config import Settings
 from app.s1 import axis4
-from app.s1.card_service import S1CardService, build_snapshot_row
+from app.s1.card_service import CardPersistenceError, S1CardService, build_snapshot_row
 from app.s1.expiry_source import ExpiryShadowSource, ExpirySourceUnavailable
 from app.s1.ops_source import OpsSnapshotSource, OpsSourceUnavailable
 from app.s1.repository import PostgresS1CardStore
@@ -121,18 +121,42 @@ class S1TickRunner:
         )
         try:
             async with asyncio.timeout(self._settings.s1_tick_budget_seconds):
-                return await self._run_tick(
+                outcome = await self._run_tick(
                     moment=moment,
                     switches=switches,
                     degraded=degraded,
                     degrade_reason=degrade_reason,
                     lease_lost=lease_lost,
                 )
+                # 拍内告警（能力开关停发、数据源跳过等）必须进日志：只写进返回值
+                # 的话，常驻运行的人看不到「这一拍为什么少了几张卡」。
+                for warning in outcome.warnings:
+                    logger.warning("S1 tick 拍内告警：仓库=%s %s", warehouse, warning)
+                return outcome
         except TimeoutError:
             logger.warning("S1 tick 超预算（%.1fs）：仓库=%s", self._settings.s1_tick_budget_seconds, warehouse)
             return TickRunOutcome(
                 status=RUN_FAILED,
                 reason="budget_exceeded",
+                warehouse=warehouse,
+                tick_at=moment,
+            )
+        except CardPersistenceError as exc:
+            # 同一槽位已被前一个进程（或上一拍）服务过，且本拍数据与既有快照不一致：
+            # 既有快照是审计事实，不覆盖；本拍按“已服务过”跳过，不让常驻调度中断。
+            logger.warning("S1 tick 快照冲突（本拍跳过，不覆盖既有快照）：仓库=%s 原因=%s", warehouse, exc)
+            return TickRunOutcome(
+                status=RUN_SKIPPED,
+                reason=f"snapshot_conflict:{exc}",
+                warehouse=warehouse,
+                tick_at=moment,
+            )
+        except Exception as exc:  # noqa: BLE001 - 常驻调度不能因单拍异常中断
+            # 单拍失败只影响这一拍：租约照常释放，下一槽位继续跑。
+            logger.warning("S1 tick 失败：仓库=%s 原因=%s", warehouse, type(exc).__name__)
+            return TickRunOutcome(
+                status=RUN_FAILED,
+                reason=f"error:{type(exc).__name__}",
                 warehouse=warehouse,
                 tick_at=moment,
             )
@@ -312,6 +336,17 @@ class S1TickScheduler:
             epoch - (epoch % int(self._interval_seconds)), tz=now.tzinfo
         )
 
+    def seconds_to_next_slot(self, now: datetime | None = None) -> float:
+        """距离下一个槽位边界的秒数。
+
+        常驻调度必须贴着墙钟的 5 分钟边界跑：固定 sleep 会把每拍的执行耗时累加成漂移，
+        漂移过界时 slot_id 会跳号，中间某一拍被静默漏掉。贴边界跑才不会漏拍。
+        """
+        moment = now or self._clock()
+        start = self.slot_start(moment)
+        elapsed = (moment - start).total_seconds()
+        return max(1.0, self._interval_seconds - elapsed)
+
     async def start(self) -> None:
         if self._task is None:
             self._task = asyncio.create_task(self._run(), name="s1-tick-scheduler")
@@ -338,12 +373,16 @@ class S1TickScheduler:
                 outcome = await self.run_slot()
                 if outcome is not None:
                     logger.info(
-                        "S1 tick 完成：状态=%s 原因=%s 新卡=%d 重放=%d",
+                        "S1 tick 完成：槽位=%s 状态=%s 原因=%s 快照=%s 新卡=%d 重放=%d 拦截=%d",
+                        outcome.tick_at.isoformat(),
                         outcome.status,
                         outcome.reason,
+                        outcome.snapshot_saved,
                         outcome.cards_created,
                         outcome.cards_replayed,
+                        outcome.blocked,
                     )
             except Exception as exc:  # noqa: BLE001 - 调度失败不能拖垮服务
                 logger.warning("S1 tick 调度失败: %s", type(exc).__name__)
-            await asyncio.sleep(self._interval_seconds)
+            # 贴下一个槽位边界再跑，避免执行耗时累加成漂移后漏拍。
+            await asyncio.sleep(self.seconds_to_next_slot())
