@@ -24,11 +24,14 @@ from datetime import datetime
 from typing import Any, Iterable, Mapping, Sequence
 
 from app.s1 import axes
+from app.s1 import axis4
 
 #: 能力开关键（对应 agent_s1_capability_switches.capability_key）。
 CAP_AXIS1 = "axis1_cutoff"
 CAP_AXIS2 = "axis2_bottleneck"
 CAP_AXIS3 = "axis3_soft_heartbeat"
+#: 轴四（效期与允收治理）能力键；M1b 只允许 dry_run 影子，disabled 即一键回滚。
+CAP_AXIS4 = "axis4_expiry"
 
 MODE_DISABLED = "disabled"
 MODE_DRY_RUN = "dry_run"
@@ -40,6 +43,10 @@ CARD_STALL_SUP = "STALL_SUP"
 CARD_STALL_IT_ESCALATE = "STALL_IT_ESCALATE"
 CARD_ECON_CUTOFF = "ECON_CUTOFF"
 CARD_WIP_TRAFFIC_LIGHT = "WIP_TRAFFIC_LIGHT"
+#: 轴四（M1b 影子）卡片类型。
+CARD_TTL_NOTICE = axis4.CARD_TTL_NOTICE
+CARD_LOW_TRUST_CHECK = axis4.CARD_LOW_TRUST_CHECK
+CARD_CLEARANCE_PROPOSAL = axis4.CARD_CLEARANCE_PROPOSAL
 
 #: 五角色 owner。
 ROLE_LDR = "s1_ldr"
@@ -195,6 +202,8 @@ class CardCandidate:
     executable: bool = False
     cold_start: bool = False
     r2_degraded: bool = False
+    #: 决策模式；影子卡为 ``MANUAL_CONSERVATIVE``（只出人工保守建议，不可自动执行）。
+    decision_mode: str = ""
     target_scope: Mapping[str, Any] = field(default_factory=dict)
     children: tuple[str, ...] = ()
 
@@ -233,6 +242,7 @@ def evaluate(
     cold_start: bool = True,
     p0_hardware_stall: bool = False,
     eta: Mapping[str, float] | None = None,
+    expiry_lots: Sequence[axis4.ExpiryLot] = (),
 ) -> TickResult:
     """按快照算出本拍的候选卡片。
 
@@ -447,6 +457,38 @@ def evaluate(
                         },
                     )
                 )
+
+    # ---------------- 轴四：效期与允收治理（M1b 只读影子） ----------------
+    # 轴四只有影子一种形态：只算建议、只留痕，不硬锁库存、不自动切线、不对外发送。
+    axis4_mode = snapshot.mode_of(CAP_AXIS4)
+    if axis4_mode == MODE_DISABLED:
+        # 一键回滚：停发新卡，但既有卡片、快照与证据一律保留（观察记录不删）。
+        warnings.append("轴四能力开关为 disabled：影子评估停发（保留既有观察记录）")
+    elif axis4_mode == MODE_LIVE:
+        # M2/M3 未冻结前，轴四即使被配成 live 也不产出卡片：宁可不出，不误执行。
+        warnings.append("轴四 live 未放行（M2/M3 冻结）：本拍不产出任何轴四卡片")
+    else:
+        findings, axis4_warnings = axis4.evaluate_axis4(expiry_lots, now=when)
+        warnings.extend(axis4_warnings)
+        for finding in findings:
+            cards.append(
+                CardCandidate(
+                    card_type=finding.card_type,
+                    axis="AXIS4",
+                    risk_level=finding.risk_level,
+                    priority=finding.priority,
+                    owner_role=finding.owner_role,
+                    title=finding.title,
+                    summary=finding.summary,
+                    formula_trace=finding.formula_trace,
+                    checklist=finding.checklist,
+                    data_source_badge=BADGE_DEV_FIXTURE,
+                    executable=False,
+                    cold_start=cold_start,
+                    decision_mode=axis4.DECISION_MODE_SHADOW,
+                    target_scope=finding.target_scope,
+                )
+            )
 
     # ---------------- 双阻尼与降级 ----------------
     if damping is not None and damping.exceeded:

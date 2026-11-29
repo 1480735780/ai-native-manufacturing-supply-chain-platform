@@ -183,6 +183,10 @@
 - **服务令牌只能走 `POST /login/service-token`**，头 `X-Agent-Api-Key` / `X-Agent-Key-Id` / `X-Agent-Warehouse`；`/auth/service-token` 不在网关 `white-paths`，会 401「缺少 Authorization: Bearer 凭证」。insp 服务令牌调 `GET /agent/s1/drawer/feed` 必 403 `9997`「服务令牌不可访问人类 S1 抽屉」（早于任何查询）。
 - **vite 带 `--strictPort` 会崩**：触发 `vite-plugin-autogeneration-import-file` 的 `TypeError: Cannot read properties of null (reading 'replace')`，去掉该参数即正常。浏览器停在 `about:blank` 时 `localStorage` 抛 `SecurityError`，注入令牌前先把 `location.href` 导到 `http://127.0.0.1:3000/`；`snapshot -i` 的 ref 每次导航后都变，须用正则现抓。
 
+- **轴四（M1b）影子口径**：轴四只做只读/影子评估，产出的影子卡固定 `decision_mode=MANUAL_CONSERVATIVE`、`data_source_badge=dev_fixture`、`executable=false`，plan 载荷带 `decisionMode`/`evidenceGrade="DEV_FIXTURE"`/`productionEvidence=false`，`timeout_fallback_action` 固定 `MANUAL_ONLY`（**不写 `TTL_RELEASE`**）；网关对「影子卡 + 可执行」fail-closed 拒绝。`axis4_expiry` 置 `disabled` 即停发新卡并保留既有观察记录（`created_at`/`state`/`card_id` 不变），置 `live`（M2/M3 冻结）不出任何轴四卡。
+- **轴四窗口与分级口径**：`0 ≤ remaining_days ≤ 1` → `TTL_NOTICE`；`1 < remaining_days ≤ 7` 或已过期 → `CLEARANCE_PROPOSAL`（过期升 `P0`，其余 `P1`）；`trust_level == low` 才出 `LOW_TRUST_CHECK`（owner `s1_ldr`，scope 带 `team_code`）。**批次缺效期来源标记时一律不判低可信**（只出 warning，不虚构来源）——真实 `mv_stock_yj` 视图没有来源字段，所以低可信目前只有纯函数与单测证据。
+- **轴四数据源与写口边界**：`GET /stock/expiry-warning/query-all`（j6 stockln，`nacos-config/system.yaml` 的 `stockln: 10610`）在网关 `service-token-paths` 白名单内，可由服务令牌只读取数；网关 `auto-exec-token-paths`/`fallback-exec-token-paths` 白名单里**没有任何轴四写口**（`TTL_RELEASE`/`LOW_TRUST_TEMP_LOCK`/`GRAY_CLEARANCE_TRANSFER` 属 M3）。轴四评估纯函数在 `wms-agent/app/s1/axis4.py`，只读数据源在 `app/s1/expiry_source.py`。
+- **卡片指纹的易变键**：`_scope_identity` 的 volatile 集合必须包含 `remaining_days`/`quantity`，否则同一批次每天因剩余天数变化重复建卡（轴四每日重算的场景尤其致命）。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

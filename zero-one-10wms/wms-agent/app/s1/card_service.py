@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, is_dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
+from app.s1 import axis4
 from app.s1.repository import PostgresS1CardStore, SnapshotConflict
 from app.s1.state_machine import Actor, TransitionContext
 from app.s1.tick import (
@@ -85,6 +86,9 @@ class DryRunHardRuleGateway:
             reasons.append("缺少算式溯源")
         if candidate.cold_start and candidate.executable:
             reasons.append("冷启动期不允许可执行卡")
+        if candidate.decision_mode and candidate.executable:
+            # 影子卡只出建议：带影子标记却可执行 = 绕过 M1b 的只读约束，物理拒绝。
+            reasons.append(f"影子卡（{candidate.decision_mode}）不允许可执行")
         if candidate.r2_degraded:
             notes.append("双阻尼降级为 R2，仅允许人工确认")
         return HardRuleReport(not reasons, mode, policy_hash, tuple(reasons + notes))
@@ -139,7 +143,9 @@ def snapshot_id(snapshot: TickSnapshot) -> str:
 
 
 def _scope_identity(scope: Mapping[str, Any]) -> dict[str, Any]:
-    volatile = {"headcount", "reassign_status", "observe_until"}
+    # 易变键不参与卡片身份：人数/调岗状态/观察窗会随拍变动；轴四的剩余天数与数量
+    # 是随观测日变化的派生量，若参与身份会让同一批次每天重复建卡。
+    volatile = {"headcount", "reassign_status", "observe_until", "remaining_days", "quantity"}
     identity = {key: copy.deepcopy(value) for key, value in scope.items() if key not in volatile}
     for key in ("at_risk_orders", "rescued", "conceded"):
         if key in identity and isinstance(identity[key], (list, tuple)):
@@ -223,10 +229,27 @@ def build_card_row(
         "evidence_checklist": list(candidate.checklist),
         "evidence_complete": bool(candidate.checklist),
         "formula_trace": list(candidate.formula_trace),
-        "plans": [{"planId": "candidate", "executable": bool(candidate.executable)}],
+        "plans": [_plan_payload(candidate)],
         "data_source_badge": candidate.data_source_badge,
         "timeout_fallback_action": _fallback_action(candidate),
     }
+
+
+def _plan_payload(candidate: CardCandidate) -> dict[str, Any]:
+    """卡片处置方案载荷。
+
+    影子卡（M1b 轴四）必须显式带上决策模式与证据等级，并标明**不得作生产验收证据**——
+    否则影子记录会被后续流程误当成生产结论。
+    """
+    plan: dict[str, Any] = {
+        "planId": "candidate",
+        "executable": bool(candidate.executable),
+    }
+    if candidate.decision_mode:
+        plan["decisionMode"] = candidate.decision_mode
+        plan["evidenceGrade"] = axis4.EVIDENCE_GRADE_DEV
+        plan["productionEvidence"] = False
+    return plan
 
 
 def build_evidence(
@@ -267,6 +290,9 @@ def _ttl_expiry(candidate: CardCandidate) -> datetime:
 
 
 def _fallback_action(candidate: CardCandidate) -> str | None:
+    if candidate.decision_mode:
+        # 影子卡一律人工兜底：TTL_RELEASE / TTL_PROMO_LOCK 等写动作属 M3，影子不得触发。
+        return "MANUAL_ONLY"
     if candidate.card_type == CARD_STALL_IT_ESCALATE:
         return "IT_ESCALATE"
     if candidate.card_type == "TTL_NOTICE":

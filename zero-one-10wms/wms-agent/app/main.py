@@ -32,6 +32,7 @@ from app.scan.worker import ScanWorker
 from app.security import AuthError
 from app.service_token import ServiceTokenCache, reset_service_token_cache, set_service_token_cache
 from app.s1.card_service import S1CardService
+from app.s1.expiry_source import ExpiryShadowSource
 from app.s1.lifecycle import S1LifecycleScheduler, S1TimeoutWatcher
 from app.s1.ops_source import OpsSnapshotSource
 from app.s1.router import router as s1_router
@@ -89,11 +90,18 @@ def create_app() -> FastAPI:
             settings,
             warehouse=s1_warehouse,
         )
+        # 轴四只读影子源：只取效期报表，不调任何库存写口或外发口。
+        s1_expiry_source = ExpiryShadowSource(
+            GatewayClient(settings.gateway_url, timeout_seconds=settings.tool_timeout_seconds),
+            settings,
+            warehouse=s1_warehouse,
+        )
         s1_tick_runner = S1TickRunner(
             store=s1_store,
             card_service=s1_card_service,
             source=s1_source,
             settings=settings,
+            expiry_source=s1_expiry_source,
         )
         s1_tick_scheduler = S1TickScheduler(
             s1_tick_runner, interval_seconds=settings.s1_tick_interval_seconds

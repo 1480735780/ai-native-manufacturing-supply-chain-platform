@@ -42,7 +42,16 @@ export interface S1Card {
 	teamCode?: string | null;
 	cusCode?: string | null;
 	escalationLevel?: number;
-	plans?: Array<{ planId: string; executable?: boolean }>;
+	plans?: Array<{
+		planId: string;
+		executable?: boolean;
+		/** 影子卡（M1b 轴四）显式声明决策模式：MANUAL_CONSERVATIVE */
+		decisionMode?: string | null;
+		/** 影子卡的证据等级：DEV_FIXTURE 表示不是生产验收证据 */
+		evidenceGrade?: string | null;
+		productionEvidence?: boolean | null;
+	}>;
+	dataSourceBadge?: string | null;
 	timeoutFallbackAction?: string | null;
 	checklist?: string[];
 	snapshotSummary?: { tickAt?: string | null; policyVersion?: string | null };

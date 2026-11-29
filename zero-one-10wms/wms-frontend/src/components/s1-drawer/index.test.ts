@@ -144,6 +144,41 @@ describe("S1 形态 B 右侧抽屉", () => {
 		expect(badges).toContain("R3");
 	});
 
+	it("影子卡（M1b 轴四）显式标注 DEV_FIXTURE 与只留痕提示，普通卡不标", async () => {
+		fetchDrawerFeed.mockResolvedValue(
+			makeFeed([
+				makeCard({
+					cardId: "c-shadow",
+					cardType: "CLEARANCE_PROPOSAL",
+					ownerRole: "s1_ops",
+					state: "PENDING_ACTION",
+					title: "小蓝管 已过期批次清货提案",
+					cusCode: "1250",
+					teamCode: null,
+					plans: [
+						{
+							planId: "candidate",
+							executable: false,
+							decisionMode: "MANUAL_CONSERVATIVE",
+							evidenceGrade: "DEV_FIXTURE",
+							productionEvidence: false,
+						},
+					],
+				}),
+				makeCard({ cardId: "c-normal" }),
+			]),
+		);
+		setRoles(["s1_ops"]);
+		const wrapper = mountDrawer();
+		await wrapper.find(".s1-drawer__trigger").trigger("click");
+		await flushPromises();
+
+		const shadowTags = wrapper.findAll(".s1-card__shadow").map((node) => node.text());
+		expect(shadowTags).toEqual(["影子·DEV_FIXTURE"]);
+		expect(wrapper.find(".s1-card__shadow-hint").text()).toContain("MANUAL_CONSERVATIVE");
+		expect(wrapper.find(".s1-card__shadow-hint").text()).toContain("非生产验收证据");
+	});
+
 	it("倒计时用 serverNow 校准：两次轮询之间本地走秒；超时后标红「已超时」", async () => {
 		// 模拟真实后端：每拍按真实时间重新计算剩余秒数（而不是永远返回 600）
 		fetchDrawerFeed.mockImplementation(async () =>

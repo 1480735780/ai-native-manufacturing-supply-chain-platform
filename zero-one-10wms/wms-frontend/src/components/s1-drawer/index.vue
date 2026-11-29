@@ -122,6 +122,27 @@ function stateLabel(card: S1Card): string {
 	return S1_STATE_LABEL[card.state] ?? card.state;
 }
 
+/**
+ * 影子卡判定（M1b 轴四）：后端在处置方案里显式声明 decisionMode。
+ * 影子卡只留痕、不自动执行，界面上必须显式标出，
+ * 否则运营会把影子观察误当成生产结论。
+ */
+function isShadowCard(card: S1Card): boolean {
+	return Boolean(card.plans?.some((plan) => Boolean(plan.decisionMode)));
+}
+
+/** 影子卡的证据等级徽标文本（DEV_FIXTURE 等） */
+function shadowBadge(card: S1Card): string {
+	const grade = card.plans?.find((plan) => plan.decisionMode)?.evidenceGrade ?? "DEV_FIXTURE";
+	return `影子·${grade}`;
+}
+
+/** 影子卡的处置提示：只留痕，不自动执行 */
+function shadowHint(card: S1Card): string {
+	const mode = card.plans?.find((plan) => plan.decisionMode)?.decisionMode ?? "";
+	return `M1b ${mode} 影子：仅留痕待人工确认，不自动执行、非生产验收证据`;
+}
+
 /** 班组长可见「认领」入口：只对停摆类卡片、且处于待处理状态 */
 function canClaim(card: S1Card): boolean {
 	return role.value === "leader" && card.cardType === "STALL_LEADER" && card.state === "PENDING_ACTION";
@@ -331,6 +352,7 @@ onBeforeUnmount(() => {
 						<div class="s1-card__hd">
 							<el-tag :type="card.riskLevel === 'P0' ? 'danger' : 'warning'" size="small" effect="dark">{{ card.riskLevel }}</el-tag>
 							<el-tag :type="card.priority === 'R1' ? 'success' : card.priority === 'R2' ? 'warning' : 'primary'" size="small" effect="plain">{{ card.priority }}</el-tag>
+							<el-tag v-if="isShadowCard(card)" type="info" size="small" effect="plain" class="s1-card__shadow">{{ shadowBadge(card) }}</el-tag>
 							<span class="s1-card__type">{{ cardTypeLabel(card) }}</span>
 							<span v-if="role === 'leader' && card.teamCode" class="s1-card__scope">班组 {{ card.teamCode }}</span>
 							<span v-else-if="(role === 'customer' || role === 'cs') && card.cusCode" class="s1-card__scope">货主 {{ card.cusCode }}</span>
@@ -339,6 +361,9 @@ onBeforeUnmount(() => {
 
 						<div class="s1-card__title">{{ card.title }}</div>
 						<div v-if="card.summary" class="s1-card__summary">{{ card.summary }}</div>
+
+						<!-- 影子卡提示：M1b 只留痕，不得当生产结论 -->
+						<div v-if="isShadowCard(card)" class="s1-card__shadow-hint">{{ shadowHint(card) }}</div>
 
 						<!-- 前置排除法取证清单（后端 evidence checklist 回显） -->
 						<ul v-if="card.checklist && card.checklist.length > 0" class="s1-card__checklist">
@@ -561,6 +586,21 @@ onBeforeUnmount(() => {
 .s1-card__summary {
 	margin-top: 4px;
 	color: var(--el-text-color-regular);
+	font-size: 12px;
+	line-height: 1.6;
+}
+
+/* 影子卡（M1b）：显式标出，避免影子观察被当成生产结论 */
+.s1-card__shadow {
+	letter-spacing: 0.5px;
+}
+
+.s1-card__shadow-hint {
+	margin-top: 4px;
+	padding: 4px 8px;
+	border-radius: 4px;
+	background-color: var(--el-fill-color-light);
+	color: var(--el-text-color-secondary);
 	font-size: 12px;
 	line-height: 1.6;
 }

@@ -21,10 +21,12 @@ from datetime import datetime
 from typing import Callable
 
 from app.config import Settings
+from app.s1 import axis4
 from app.s1.card_service import S1CardService, build_snapshot_row
+from app.s1.expiry_source import ExpiryShadowSource, ExpirySourceUnavailable
 from app.s1.ops_source import OpsSnapshotSource, OpsSourceUnavailable
 from app.s1.repository import PostgresS1CardStore
-from app.s1.tick import evaluate, freeze_snapshot
+from app.s1.tick import TickResult, evaluate, freeze_snapshot
 from app.scan.worker import worker_identity
 
 logger = logging.getLogger(__name__)
@@ -64,6 +66,7 @@ class S1TickRunner:
         source: OpsSnapshotSource,
         settings: Settings,
         *,
+        expiry_source: ExpiryShadowSource | None = None,
         owner: str | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
@@ -71,6 +74,8 @@ class S1TickRunner:
         self._card_service = card_service
         self._source = source
         self._settings = settings
+        # 轴四只读影子源；为 None 时本拍不做轴四评估（不影响主拍三轴）。
+        self._expiry_source = expiry_source
         # 仓库在数据源构造时就固定了，这里缓存一份避免每拍再取。
         self._warehouse = source.warehouse
         # 租约持有者标识沿用巡检 worker 的约定（主机 + 进程 + 随机后缀）。
@@ -179,7 +184,20 @@ class S1TickRunner:
             stage_order=STAGE_ORDER,
             notes=self._notes(ops),
         )
-        result = evaluate(snapshot, cold_start=self._settings.s1_tick_cold_start)
+        expiry_lots, expiry_warnings = await self._fetch_expiry(moment)
+        result = evaluate(
+            snapshot,
+            cold_start=self._settings.s1_tick_cold_start,
+            expiry_lots=expiry_lots,
+        )
+        result = TickResult(
+            snapshot=result.snapshot,
+            cards=result.cards,
+            warnings=result.warnings + tuple(expiry_warnings),
+            damping=result.damping,
+            cold_start=result.cold_start,
+            badge=result.badge,
+        )
 
         if degraded:
             # 只采不推：熔断闸拉响时冻结并落快照，但不建任何新卡。
@@ -242,6 +260,26 @@ class S1TickRunner:
         notes["headcount_source"] = "config_baseline"
         notes["base_rate_source"] = "config_baseline"
         return notes
+
+    async def _fetch_expiry(
+        self, moment: datetime
+    ) -> tuple[tuple[axis4.ExpiryLot, ...], tuple[str, ...]]:
+        """取轴四效期批次（只读影子）。
+
+        轴四取数失败**不拖垮主拍**：主拍三轴（轴一/二/三）已经有真实作业水位，
+        效期影子只是附加观察面，取不到就明确记录跳过，不拿默认值凑。
+        """
+        if self._expiry_source is None:
+            return (), ()
+        try:
+            snapshot = await self._expiry_source.fetch(now=moment)
+        except ExpirySourceUnavailable as exc:
+            logger.warning("S1 轴四效期数据源不可用（影子跳过）：仓库=%s 原因=%s", self._warehouse, exc.reason)
+            return (), (f"轴四效期数据源不可用，影子评估跳过：{exc.reason}",)
+        warnings: list[str] = []
+        if snapshot.skipped_rows:
+            warnings.append(f"轴四：{snapshot.skipped_rows} 行效期数据缺关键字段已跳过（不推结论）")
+        return snapshot.lots, tuple(warnings)
 
 
 class S1TickScheduler:
