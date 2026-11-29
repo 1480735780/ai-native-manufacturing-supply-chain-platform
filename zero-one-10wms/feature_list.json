@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-28",
+  "updated_at": "2026-11-29",
   "rules": {
     "single_in_progress": true,
     "passing_requires_evidence": true,
@@ -93,6 +93,7 @@
     {"id": "F-023", "priority": 23, "area": "ai-agent", "title": "S1 M1a 第六片：tick 运行链路（能力开关→真实数据源→租约调度→persist_tick）", "user_visible_behavior": "应用启动后每 5 分钟自动对配置仓执行一次 S1 巡检 tick：读取 agent_s1_capability_swit…", "status": "passing", "verification_level": "unit_pass", "verification": ["harness/evidence/F-023.md"], "evidence": ["harness/evidence/F-023.md"], "notes": "harness/evidence/F-023.md", "evidence_file": "harness/evidence/F-023.md"},
     {"id": "F-024", "priority": 24, "area": "ai-agent", "title": "S1 M1a 第七片：带 requireExecGrant 的灰区挂起受理端点与端点级 E2E", "user_visible_behavior": "调度主管（ckjl）或管理层（gly）对灰区运单发起「临时挂起发运」受理时，", "status": "passing", "verification_level": "unit_pass", "verification": ["harness/evidence/F-024.md"], "evidence": ["harness/evidence/F-024.md"], "notes": "harness/evidence/F-024.md", "evidence_file": "harness/evidence/F-024.md"},
     {"id": "F-025", "priority": 25, "area": "ai-agent", "title": "S1 M1a 第八片：/zc-check/** 复核写端点后端鉴权加固", "user_visible_behavior": "任何绕过前端直接调用装车复核写接口（POST /zc-check/batch-check、POST /zc-check/…", "status": "passing", "verification_level": "unit_pass", "verification": ["harness/evidence/F-025.md"], "evidence": ["harness/evidence/F-025.md"], "notes": "harness/evidence/F-025.md", "evidence_file": "harness/evidence/F-025.md"},
-    {"id": "F-026", "priority": 26, "area": "ai-agent", "title": "S1 M1a 第九片：前端形态 B 右侧 AI 抽屉（对接 drawer feed）", "user_visible_behavior": "登录后的 WMS 任意页面右上角常驻一个「S1 巡检」抽屉开关；", "status": "passing", "verification_level": "e2e_pass", "verification": ["harness/evidence/F-026.md"], "evidence": ["harness/evidence/F-026.md"], "notes": "harness/evidence/F-026.md", "evidence_file": "harness/evidence/F-026.md"}
+    {"id": "F-026", "priority": 26, "area": "ai-agent", "title": "S1 M1a 第九片：前端形态 B 右侧 AI 抽屉（对接 drawer feed）", "user_visible_behavior": "登录后的 WMS 任意页面右上角常驻一个「S1 巡检」抽屉开关；", "status": "passing", "verification_level": "e2e_pass", "verification": ["harness/evidence/F-026.md"], "evidence": ["harness/evidence/F-026.md"], "notes": "harness/evidence/F-026.md", "evidence_file": "harness/evidence/F-026.md"},
+    {"id": "F-027", "priority": 27, "area": "ai-agent", "title": "S1 M1a 收口：五角色验收（dev 验收数据 + 真实浏览器角色矩阵 + 越权/服务令牌 403）", "user_visible_behavior": "管理层、调度主管、班组长、货主运营、客服五类角色登录后打开右上角「S1 巡检抽屉」，各自只看到允许的卡型与脱敏摘要；无角色账号、越权仓库与服务令牌一律 403。", "status": "passing", "verification_level": "e2e_pass", "verification": ["harness/evidence/F-027.md"], "evidence": ["harness/evidence/F-027.md"], "notes": "harness/evidence/F-027.md", "evidence_file": "harness/evidence/F-027.md"}
   ]
 }

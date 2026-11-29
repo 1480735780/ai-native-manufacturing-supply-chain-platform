@@ -5,15 +5,15 @@
 
 ## 当前已验证状态
 
-- 日期：2026-11-28
-- 登记队列：**26 条全部结项** —— 24 条 `passing`、2 条 `blocked`（F-002 运行时不可用、F-004 环境缺失），**当前无 in_progress**。
-- 门禁基线（全绿）：Java `./init.sh --java-test` 32 类 249 tests；Python 带真实 PG 757 passed / 12 skipped；前端全量 vitest 105 passed / 10 failed（10 个失败与开工前基线逐条相同，均为依赖真实 HTTP 的既有用例）；`./init.sh --quick` 40 PASS / 0 FAIL；权限 baseline 349/349 + 2 个已声明端点。
+- 日期：2026-11-29
+- 登记队列：**27 条全部结项** —— 25 条 `passing`、2 条 `blocked`（F-002 运行时不可用、F-004 环境缺失），**当前无 in_progress**。
+- 门禁基线（全绿）：Java `./init.sh --java-test` 32 类 249 tests；Python 带真实 PG 757 passed / 12 skipped；前端全量 vitest 105 passed / 10 failed（10 个失败与开工前基线逐条相同，均为依赖真实 HTTP 的既有用例）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（cmake 缺失，C++ runtime_unverified）；权限 baseline 349/349 + 2 个已声明端点。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
   - 异常巡检：F-014/F-015/F-016（e2e_pass）。
   - S1 M0：F-017（e2e_pass）。
-  - S1 M1a：F-018（e2e_pass）；F-019~F-025（unit_pass）、F-026（**e2e_pass**，真实浏览器验收）—— PG 迁移地基 / ExecGrant 与 23 边状态机 / 三轴引擎与 tick 冻结 / 卡片落库与抽屉 feed / tick 运行链路 / 灰区挂起受理端点 / `/zc-check/**` 鉴权加固 / 前端形态 B 右侧抽屉。
+  - S1 M1a：F-018（e2e_pass）；F-019~F-025（unit_pass）、F-026（**e2e_pass**，真实浏览器验收）、F-027（**e2e_pass**，五角色真实浏览器矩阵 + 越权/服务令牌 403）—— PG 迁移地基 / ExecGrant 与 23 边状态机 / 三轴引擎与 tick 冻结 / 卡片落库与抽屉 feed / tick 运行链路 / 灰区挂起受理端点 / `/zc-check/**` 鉴权加固 / 前端形态 B 右侧抽屉 / 五角色验收收口。
   - 传统队列：F-002 储位管理四页（**blocked**：8103 无 C++ 服务，前端仍 25 例 unit_pass，后端 `static_pass + runtime_unverified`）、F-003 商品明细只读页（**e2e_pass**，真实浏览器 + j5 真实返回）。
 - 运行时底座：本机 `192.168.101.91`；虚拟机 `192.168.89.128` 提供 Nacos 8848 / Redis 6379 / MySQL 3306（**PG 5432 未起**）；本机原生 PostgreSQL 16.15 @5432（库 `ragent`）。
 - 工具链实测：Python 3.14.7 = `D:\DownloadPackage\environment\python.exe`；uv 0.13.1 = `C:\Users\a\.local\bin\uv.exe`（不在 PATH）；JDK17 = `D:\DownloadPackage\environment\jdk-17.0.20.1+1`（PATH 上的 java 是 JDK8，不能用于 Spring Boot 3）；mvn = `D:\DownloadPackage\Maven\apache-maven-3.6.3-bin\apache-maven-3.6.3\bin\mvn.cmd`；Git Bash = `D:\DownloadPackage\environment\Git\Git\bin\bash.exe`（不在 PATH）。
@@ -28,7 +28,7 @@
 
 ## 下一步
 
-- 登记队列无未收口项，**下一步需用户指定**：补齐 C++ 工具链解 F-002/F-004，或登记新条目（M1b dev 影子 / M1a 硬化项：`psycopg-pool`、能力开关种子、真实角色数据）。
+- M1a 十片（F-018、F-019~F-027）已全部收口。**下一步需用户放行**：按 m06131 顺序，验收通过后转 **M1b dev 影子**（登记新条目后再开工）；M1a 硬化项（`psycopg-pool`、能力开关种子进生产配置、真实角色数据）仍待性能证据触发，不提前；F-002/F-004 待 C++ 环境。
 - **M1b 仅限 dev 影子；M2（库存账本架构）待独立冻结；M3 live 未放行——三者均不得开工。**
 
 ## 本轮 harness 重构（2026-11-28）
@@ -45,3 +45,13 @@
 - 真实链路取证：服务令牌 → 网关 → j7 → MySQL → 轴引擎 → PG 的真实 tick 落卡（第 1 拍 created=1、第 2 拍 replayed=1 幂等、第 3 拍 STALL_SUP）；`S1LifecycleScheduler` 在真实 deadline 后把卡从 `PENDING_ACTION` 推进到 `FALLBACK_TRIGGERED`；`GET /agent/s1/drawer/feed` 返回 1 张卡与后端 `serverNow`。
 - 浏览器取证（`agent-browser` + 真实 Chrome 158，截图在 `harness/evidence/assets/`）：F-026 抽屉渲染该真实兜底卡（标题「管理层 · 异常熔断抽屉」+ `management` 徽标 + `P1 R2` + 「兜底 已超时」+ 页脚服务器时间）；F-003 商品明细页渲染 j5 真实 3 行数据。
 - 未覆盖与边界：登录表单带行为验证码，浏览器会话用真实 `/auth/oauth/token` 取得的令牌注入 `localStorage.token` 建立（该令牌同时写入网关校验键 `admin:token`）；四类非管理层角色本环境无账号，仍只有 vitest 证据；F-002 三端点经网关实测 500，如实记 blocked。
+
+## 本轮 F-027 五角色验收收口（2026-11-29）
+
+- 用户 m06131 指定：只补 dev 验收数据，不做生产配置；验收通过后再转 M1b dev 影子；F-002/F-004 继续 blocked；`psycopg-pool` 不提前。网关 10001 与 Agent 11200 保留复验，j5/j7/vite 按需拉起。
+- dev 验收数据（幂等可回滚，脚本在 `.runtime_tmp/f027_seed_{accounts,scopes,cards}.py`）：MySQL `zo_wms` 新增 4 角色 `s1_sup/s1_ldr/s1_ops/s1_cs` + 4 账号 `s1_*_acc`（密码 `S1-accept-2026`）；PG `ragent` 新增 `agent_user_team_scope(s1_ldr_acc→TEAM-1)`、`agent_user_customer_scope(s1_ops_acc/s1_cs_acc→C001)` 与 4 张 `dev_fixture` 角色卡（`STALL_LEADER/ECON_GRAY/TTL_NOTICE/CS_NOTIFY`，走生产 `create_card` 路径）。能力开关沿用 F-023 的 3 条 `dry_run/cold_start`。
+- API 矩阵（经真实网关）：admin(gly) 只见 `STALL_SUP/FALLBACK_TRIGGERED`（摘要 7 键全量）；`s1_sup` 见 `STALL_LEADER(TEAM-1)+STALL_SUP+WIP_TRAFFIC_LIGHT`（全量）；`s1_ldr` 只见 `TEAM-1` 的 `STALL_LEADER`（摘要脱敏为 `policyVersion/tickAt`）；`s1_ops` 只见 `C001` 的 `ECON_GRAY+TTL_NOTICE`（脱敏）；`s1_cs` 只见 `C001` 的 `CS_NOTIFY`（脱敏）；insp 服务令牌 → 403 `9997`「服务令牌不可访问人类 S1 抽屉」；`s1_ops @W99` → 403「仓库 W99 不在允许范围内」；无令牌 → 401。
+- 真实浏览器（`agent-browser` + Chrome 158，五个账号各自注入令牌 → `/base-data/Commodity-detail` → 点「S1 巡检抽屉」）：五张截图 `harness/evidence/assets/f027-drawer-{supervisor,leader,ops,cs,management}.png`，抽屉标题、角色徽标、卡型与数量与 API 矩阵逐行一致；浏览器内 `fetch` 走 vite 代理复跑越权 403 / 服务令牌 403 / 无令牌 401 三条路径。
+- 登录链路事实：`POST /auth/oauth/token` 是 oauth2 端点，不经 captcha、**不写** Redis `username:token`；只有 `/login/authLogin` 写该键；网关 `isLogout` 据此比对。脚本令牌须经 `f027_inject_all.py` 注入 Redis 才能过网关。
+- 门禁：`wms-agent` 全量 pytest **757 passed / 12 skipped**（与基线持平，本片无源码改动）；`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；`check-feature-json` features=27、ids 升序、priority 连续、in_progress=0。
+- 未覆盖：登录按钮（含验证码）未由自动化通过；抽屉内动作按钮仍是 M1a 只读提示，未点击取证；tick 未启用，真实 tick 落卡证据沿用 F-026 的 11/28 小节。
