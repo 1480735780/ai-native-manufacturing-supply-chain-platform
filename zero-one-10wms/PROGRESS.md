@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-11-30
-- 登记队列：**31 条全部结项** —— 29 条 `passing`、2 条 `blocked`（F-002 运行时不可用、F-004 环境缺失），**当前无 in_progress**。
-- 门禁基线（全绿）：Java `./init.sh --java-test` 33 类 259 tests；Python 带真实 PG 845 passed / 12 skipped（含 TBD-3 抽检 31 例）；前端全量 vitest 106 passed / 10 failed（10 个失败与开工前基线逐条相同，均为依赖真实 HTTP 的既有用例）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（cmake 缺失，C++ runtime_unverified）；权限 baseline 349/349 + 2 个已声明端点。
+- 登记队列：**32 条全部结项** —— 30 条 `passing`、2 条 `blocked`（F-002 运行时不可用、F-004 环境缺失），**当前无 in_progress**。
+- 门禁基线（全绿）：Java `./init.sh --java-test` 33 类 259 tests；Python 带真实 PG 866 passed / 12 skipped（含 TBD-3 抽检 31 例、降级总闸 20 例）；前端全量 vitest 106 passed / 10 failed（10 个失败与开工前基线逐条相同，均为依赖真实 HTTP 的既有用例）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（cmake 缺失，C++ runtime_unverified）；权限 baseline 349/349 + 2 个已声明端点。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -18,6 +18,7 @@
   - S1 M1b 第二片：F-029（**e2e_pass**，常驻 dev 5 分钟 tick 调度：槽位贴边界连跑、崩溃后重启/接管、数据源间歇不可用降级、`axis4_*` 停发保留观察记录、库存三表行级摘要前后一致；证据仅 dev）。
   - S1 M1b 第三片：F-030（**e2e_pass**，底座 A 批次可信度来源接入：按 `(货主, 商品, 生产日期)` 保守降档聚合、低可信批次出 `LOW_TRUST_CHECK` 影子卡并映射到班组、货主不可见、`axis4_*` 一键停发保留观察记录；`pro_source` 为 dev 补列，读数走服务令牌只读接口）。
 - S1 M1b 第四片：F-031（**e2e_pass**，TBD-3 分层抽检与双人复核协议：分层随机抽 200 单且京东+猫超合计 ≥ 40%，候选不足或分层超目标直接拒绝不凑数，双人复核 + 分歧仲裁 + ≥98%/≥99% 达标判定 + 7 天影子窗口；真实 dev 抽 6 单跑通全流程，抽检前后业务表行级摘要一致；200 单达标需生产量级样本，未宣称达标）。
+  - S1 M1b 第五片：F-032（**e2e_pass**，降级总闸自动滞回：连续 2 分钟告警速率/待处理队列越限自动拉闸、只落快照不建卡；降级起点之后连续 10 分钟双指标回落自动解除并写 `recovered_at`；阈值矛盾不崩拍；`GET /agent/s1/runtime/guard` 只读可见；真实 dev 拉闸→只采不推→10 分钟解除全程取证，库存四表行级摘要一致）。
   - 传统队列：F-002 储位管理四页（**blocked**：8103 无 C++ 服务，前端仍 25 例 unit_pass，后端 `static_pass + runtime_unverified`）、F-003 商品明细只读页（**e2e_pass**，真实浏览器 + j5 真实返回）。
 - 运行时底座：本机 `192.168.101.91`；虚拟机 `192.168.89.128` 提供 Nacos 8848 / Redis 6379 / MySQL 3306（**PG 5432 未起**）；本机原生 PostgreSQL 16.15 @5432（库 `ragent`）。
 - 工具链实测：Python 3.14.7 = `D:\DownloadPackage\environment\python.exe`；uv 0.13.1 = `C:\Users\a\.local\bin\uv.exe`（不在 PATH）；JDK17 = `D:\DownloadPackage\environment\jdk-17.0.20.1+1`（PATH 上的 java 是 JDK8，不能用于 Spring Boot 3）；mvn = `D:\DownloadPackage\Maven\apache-maven-3.6.3-bin\apache-maven-3.6.3\bin\mvn.cmd`；Git Bash = `D:\DownloadPackage\environment\Git\Git\bin\bash.exe`（不在 PATH）。
@@ -32,22 +33,14 @@
 
 ## 下一步
 
-- M1a 十片（F-018、F-019~F-027）与 **M1b 前四片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）、F-030（批次可信度来源）、F-031（TBD-3 分层抽检协议）** 已收口。用户 m08042 授权夜间按实施方案自主推进，队列依次为 F-032（§4.1 降级总闸自动滞回）、F-033（§4.3 12 项 KPI 日聚合）、F-034（§4.4 协议必测 6/7）；M1a/M1b 硬化项（`psycopg-pool`、能力开关种子进生产配置、真实角色数据）仍待性能证据触发，不提前；F-002/F-004 待 C++ 环境。
+- M1a 十片（F-018、F-019~F-027）与 **M1b 五片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）、F-030（批次可信度来源）、F-031（TBD-3 分层抽检协议）、F-032（降级总闸自动滞回）** 已收口。用户 m08042 授权夜间按实施方案自主推进，队列依次为 F-033（§4.3 12 项 KPI 日聚合）、F-034（§4.4 协议必测 6/7）；M1a/M1b 硬化项（`psycopg-pool`、能力开关种子进生产配置、真实角色数据）仍待性能证据触发，不提前；F-002/F-004 待 C++ 环境。
 - **M1b 仅限 dev 影子；M2（库存账本架构）待独立冻结；M3 live 未放行——三者均不得开工。**
 
 - 11-28 harness 重构小节已归档，见 `harness/progress-archive/2026-11-28.md`
 - 11-28 真实浏览器验收小节已归档，见 `harness/progress-archive/2026-11-28.md`
 - F-027 五角色验收小节已归档，见 `harness/progress-archive/2026-11-29.md` 与 `harness/evidence/F-027.md`
 - F-028 轴四 dev 影子小节已归档，见 `harness/progress-archive/2026-11-29.md` 与 `harness/evidence/F-028.md`
-## 本轮 F-029 常驻 dev 5 分钟 tick 调度（2026-11-29）
-
-- 用户 m07156 放行：先让轴四影子在 dev 连续运行，验证重启恢复、数据源间歇不可用、开关停发与长期影子观察；范围仍限 dev 影子（`executable=false`、不写库存、不外发），M2/M3 继续冻结，批次可信度与 TBD-3 暂不做。
-- 落码（新增 1 + 修改 3）：`app/s1/tick_runner.py`（单拍异常隔离：`CardPersistenceError` → 跳过不覆盖审计快照、其它异常 → `RUN_FAILED` 后循环继续；新增 `seconds_to_next_slot()` 把固定 sleep 换成对齐下一槽位的自适应 sleep，避免每拍耗时累加成漂移漏拍；每拍把 `outcome.warnings` 逐条写 WARNING）、`app/main.py`（`configure_logging` 在 lifespan 开头装 root handler，否则应用 logger 的 INFO 被 uvicorn 丢弃、常驻节拍无轨迹）、`app/config.py`（`log_level` / `WMS_AGENT_LOG_LEVEL`）、新增 `tests/test_s1_tick_resident.py`（8 例）。
-- 真实 dev 常驻取证（真实网关+Agent+PG+j6/j7，无 mock）：设计节拍 300s 连跑 `21:40/21:45/21:50` 三槽位全部 `ok 快照=True 新卡=0 重放=5` 且贴墙钟边界；杀进程重启 → 下一槽位立即接管；`f029-dead-owner` 强占租约（fencing 18）→ 连续三拍 `lease_held_by_other_worker` → 90s 过期后 `21:25` 以 fencing 19 接管，旧 token 续约被拒；停 j6 → 轴四 `source:error:http_503` 跳过、主拍仍 ok（重放 5→2），停 j7 → 本拍 `skipped ops_source_unavailable` 且不落快照，两服务重启后 21:31 自动恢复；`axis4_expiry=disabled` → 下一拍重放 2、卡片与事件数不变，恢复 `dry_run` → 重放 5。
-- 只读证明：`agent_s1_snapshots` 13→28（21:20→21:51），cards 仍 9、card_events 仍 19、租约每拍释放；`wm_om_notice_h`/`wm_to_down_goods`/`wm_om_qm_i` 三表行级 sha256 **前后完全一致**。
-- 门禁：`wms-agent` 全量 pytest **799 passed / 12 skipped**（基线 791，+8）；`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；`check-feature-json` features=29、in_progress=0。
-- 已知行为（非缺陷）：同一槽位内改过能力开关时，上一进程已按旧开关写过该槽位快照 → 本进程 `capability_snapshot` 不一致判 `SnapshotConflict` 并跳过该槽位（不覆盖审计事实），下一槽位恢复；实测 21:35 槽位、21:40 恢复。
-- 未覆盖：观测窗口约 30 分钟（3 个设计槽位），非 7 天级长跑；批次可信度来源与 TBD-3 抽检按用户指令未做；生产部署形态（`WMS_AGENT_S1_TICK_ENABLED` 默认 false、进程守护、日志轮转）未配置；单进程多仓未覆盖。
+- F-029 常驻 dev tick 调度小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-029.md`
 
 ## 本轮 F-030 批次效期可信度来源接入（M1b 第三片，2026-11-30）
 
@@ -70,3 +63,13 @@
 - 只读边界：抽检前后 `wm_in_qm_i`/`wm_to_down_goods`/`wm_om_qm_i`/`wm_om_notice_h` 行级 sha256 完全一致。
 - 测试与门禁：`tests/test_s1_audit.py` 24 例 + `tests/test_s1_audit_pg.py` 7 例（真实 PG）+ 迁移用例扩到 V013–V022（18 表）；`wms-agent` 全量 **845 passed / 12 skipped**（基线 814，+31）；`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；`check-feature-json` features=31、in_progress=0。
 - 未覆盖：200 单达标本身（需生产量级样本）、7 天连续观察、真实三方仲裁（环境只有 2 个审计角色账号）、抽检结果接入前端页面。
+
+## 本轮 F-032 降级总闸自动滞回（M1b 第五片，2026-11-30）
+
+- 依据设计文档 §4.1：任意连续 2 分钟「告警速率 > 阈值」或「待处理队列 > 阈值」→ `degraded=true` 只采不推；必须连续 10 分钟双指标回落才解除；阈值取 `agent_s1_runtime_guard`（默认 30/100/10/30，10 分钟）。
+- 落码：新增 `app/s1/guard.py`（纯函数：阈值校验 / 分钟样本 / 滞回判定）；`tick_runner.py` 每拍 `_refresh_guard()`，新增 `_minute_floor`/`_samples_since`（回落只从降级起点之后计）与 `GuardError` 兜底（阈值矛盾保持现状不崩拍）；`repository.py` 新增 `save_runtime_guard`/`list_alert_minutes`/`count_open_cards`；`router.py` 新增只读 `GET /agent/s1/runtime/guard`（管理/主管可见，服务令牌与班组/货主 403）。
+- 口径：告警速率 = 每分钟新增卡片数（同指纹重放不建卡，天然去抖）；待处理队列 = 非终态卡片数。
+- 真实 dev 取证（真实网关+Agent+PG+j6/j7，无 mock）：阈值调到 `queue=5`（当时 11 张非终态卡）→ `03:23:44` 拉闸，`03:23`–`03:29` 每拍 `状态=degraded 快照=True 新卡=0`、卡片总数恒为 11；阈值恢复 `100/50` 后 `03:30` 原因显示「已连续 8/10 分钟回落」、`03:31` 9/10、`03:32:00` 自动解除并写 `recovered_at`，`03:33` 起每拍 `状态=ok 重放=7`。
+- dev 取证抓到三处缺陷并修掉：①**回溯解除**（首轮把降级前满足条件的分钟算进连击，`03:00` 拉闸 `03:06` 就自我解除）→ 改为只统计 `degraded_at` 之后的分钟，人工置降级未记起点时只从当前分钟计；②**原因叠加**（`8/10；9/10；9/10…`）→ 每拍剥掉旧尾巴重算；③阈值矛盾曾让每拍都失败 → 捕获 `GuardError` 保持现状并告警。
+- 测试与门禁：`tests/test_s1_guard.py` 12 例 + `tests/test_s1_guard_runtime.py` 8 例（真实 PG + 端点）；`wms-agent` 全量 **866 passed / 12 skipped**（基线 845，+21）；`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；`check-feature-json` features=32、in_progress=0。
+- 已知限制：队列维度没有历史序列，样本用「当前 backlog 铺满窗口」近似（告警速率是真实逐分钟历史）；真实生产量级过载未压测；总闸状态未接前端提示条；自动解除未接「仓经理确认」分支。

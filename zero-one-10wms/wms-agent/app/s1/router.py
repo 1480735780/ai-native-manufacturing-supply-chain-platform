@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.s1 import audit, axis4
 from app.s1.expiry_source import ExpiryShadowSource, apply_lot_trust
+from app.s1.guard import GuardThresholds
 from app.s1.repository import PostgresS1CardStore
 from app.s1.trust_source import LotTrustSource, LotTrustSourceUnavailable
 from app.security import Principal, check_warehouse_scope, is_service_account, require_principal
@@ -439,5 +440,67 @@ async def audit_shadow_window(
         "data": {
             "warehouse": target_warehouse,
             **verdict.as_dict(),
+        },
+    }
+
+
+@router.get("/runtime/guard", response_model=None)
+async def runtime_guard(
+    request: Request,
+    principal: Principal = Depends(require_principal),
+    warehouse: str | None = Query(default=None, max_length=32),
+    minutes: int = Query(default=15, ge=1, le=120),
+) -> dict[str, Any] | JSONResponse:
+    """熔断总闸只读视图：当前状态 + 最近 N 分钟告警速率与待处理队列。
+
+    总闸本身在每拍 tick 里按 §4.1 自动判定（连续 2 分钟越限降级、连续 10 分钟回落恢复），
+    这里只把「为什么是现在这个状态」摊开给运维看，不提供手改开关的写口。
+    """
+
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可访问运行时总闸")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可查看运行时总闸")
+    store = _store_of(request)
+    if store is None:
+        return _unavailable("S1 持久化存储未启用")
+    settings = request.app.state.settings
+    try:
+        target_warehouse = check_warehouse_scope(
+            principal, warehouse, list(settings.scan_warehouses)
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _forbidden(str(exc))
+
+    row = await store.load_runtime_guard(target_warehouse)
+    thresholds = GuardThresholds.from_guard_row(row)
+    backlog = await store.count_open_cards(target_warehouse)
+    now = datetime.now(timezone.utc)
+    since = now.replace(second=0, microsecond=0) - timedelta(minutes=minutes)
+    raw = await store.list_alert_minutes(target_warehouse, since=since)
+    series = []
+    floor = now.replace(second=0, microsecond=0)
+    for offset in range(minutes - 1, -1, -1):
+        minute = floor - timedelta(minutes=offset)
+        series.append(
+            {
+                "minute": minute.isoformat(),
+                "alerts": int(raw.get(minute, 0)),
+                "backlog": backlog,
+            }
+        )
+    return {
+        "code": CODE_SUCCESS,
+        "message": "ok",
+        "data": {
+            "warehouse": target_warehouse,
+            "degraded": bool(row and row.get("degraded")),
+            "reason": (row or {}).get("degrade_reason"),
+            "degradedAt": _json_safe((row or {}).get("degraded_at")),
+            "recoveredAt": _json_safe((row or {}).get("recovered_at")),
+            "updatedAt": _json_safe((row or {}).get("updated_at")),
+            "backlog": backlog,
+            "thresholds": thresholds.as_dict(),
+            "samples": series,
         },
     }

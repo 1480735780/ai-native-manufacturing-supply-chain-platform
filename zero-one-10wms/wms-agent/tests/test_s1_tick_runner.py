@@ -239,7 +239,7 @@ async def test_degraded_guard_stops_new_cards_but_keeps_snapshot(store) -> None:
 
     outcome = await runner.run_once(NOW)
     assert outcome.status == RUN_DEGRADED
-    assert outcome.reason == "告警速率超阈"
+    assert outcome.reason.startswith("告警速率超阈")  # 未满 10 分钟回落，原因后追加「已连续 n/10 分钟回落」
     assert outcome.cards_created == 0
     assert outcome.snapshot_saved is True
     # 只采不推：快照落了，卡片一张都不建。

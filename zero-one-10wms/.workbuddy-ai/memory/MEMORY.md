@@ -204,6 +204,11 @@
 - dev 环境限制：效期视图 `mv_stock_yj` 只有 6 个批次、具备审计角色的账号只有 `admin`(gly) 与 `s1_sup_acc`，所以 200 单达标与真实三方仲裁只能靠生产量级数据/更多账号验证；dev 取证用 `target=6`，200 单用于验证「拒绝路径」。
 - 全局参数校验由 `app/main.py` 的 `RequestValidationError` handler 返回 **HTTP 200 + code 9995**（与 Java 侧一致）；S1 业务拒绝（候选不足、同人重复复核、非 CONFLICT 仲裁）用 **400 + 9994**；写端点鉴权集合 `AUDIT_ROLES = MANAGEMENT_ROLES | SUPERVISOR_ROLES`。
 
+- 降级总闸口径（2026-11-30 F-032 定稿）：告警速率 = **每分钟新增卡片数**（同指纹重放不建卡，天然去抖）；待处理队列 = **非终态卡片数**。任意连续 2 分钟任一越限即 `degraded=true`（只落快照、不建卡），解除必须从 `degraded_at` 起连续 10 分钟双指标回落——**回落分钟只从降级起点之后计**，否则降级前满足条件的分钟会让总闸写完就自我解除。
+- 总闸判定只读阈值来自 `agent_s1_runtime_guard` 行（默认 30/100/10/30，10 分钟）；阈值自相矛盾（恢复阈值高于告警阈值）时 `GuardError` 必须被捕获并保持现状，不能让每一拍都失败。
+- `agent_s1_runtime_guard` 的 `degraded_at` 只在「正常→降级」刷新、解除时置 NULL；`recovered_at` 只在「降级→正常」写一次，降级期间恒 NULL；`reason` 每拍剥掉旧「已连续 n/10」尾巴重算，不能叠加。
+- 队列维度没有历史序列（`agent_s1_cards` 只有当前状态），`/agent/s1/runtime/guard` 的样本用「当前 backlog 铺满窗口」近似；真实队列曲线要等 §4.3 KPI 日聚合（F-033）落 `agent_s1_metric_daily` 后回填。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

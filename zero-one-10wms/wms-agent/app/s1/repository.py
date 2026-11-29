@@ -591,6 +591,109 @@ class PostgresS1CardStore:
                 (warehouse,),
             ).fetchone()
 
+    async def save_runtime_guard(
+        self,
+        warehouse: str,
+        *,
+        degraded: bool,
+        reason: str | None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """把熔断总闸状态写回 `agent_s1_runtime_guard`（无行则建行并落默认阈值）。
+
+        `degraded_at` 只在「正常 → 降级」时刷新，`recovered_at` 只在「降级 → 正常」时刷新：
+        运维需要知道这一轮降级从什么时候开始，而不是每次刷新都被改成本分钟。
+        """
+
+        moment = utc_now(now or datetime.now(timezone.utc))
+        return await asyncio.to_thread(
+            self._save_runtime_guard_sync, warehouse, degraded, reason, moment
+        )
+
+    def _save_runtime_guard_sync(
+        self,
+        warehouse: str,
+        degraded: bool,
+        reason: str | None,
+        moment: datetime,
+    ) -> dict[str, Any]:
+        with self._connect() as conn, conn.transaction():
+            row = conn.execute(
+                f"""
+                INSERT INTO {SCHEMA}.agent_s1_runtime_guard AS g
+                    (warehouse, degraded, degrade_reason, degraded_at, recovered_at, updated_at)
+                VALUES (%s, %s, %s, CASE WHEN %s THEN %s END,
+                        CASE WHEN %s THEN NULL ELSE %s END, %s)
+                ON CONFLICT (warehouse) DO UPDATE SET
+                    degraded = EXCLUDED.degraded,
+                    degrade_reason = EXCLUDED.degrade_reason,
+                    degraded_at = CASE
+                        WHEN EXCLUDED.degraded AND NOT g.degraded THEN EXCLUDED.degraded_at
+                        WHEN NOT EXCLUDED.degraded THEN NULL
+                        ELSE g.degraded_at
+                    END,
+                    -- 降级期间「上次恢复时间」必须清空：它描述的是本轮降级是否已解除，
+                    -- 留着上一轮的恢复时间会让运维误判当前总闸状态。
+                    recovered_at = CASE
+                        WHEN EXCLUDED.degraded THEN NULL
+                        WHEN g.degraded THEN EXCLUDED.updated_at
+                        ELSE g.recovered_at
+                    END,
+                    updated_at = EXCLUDED.updated_at
+                RETURNING *
+                """,
+                (
+                    warehouse,
+                    degraded,
+                    reason,
+                    degraded,
+                    moment,
+                    degraded,
+                    moment,
+                    moment,
+                ),
+            ).fetchone()
+        return row or {}
+
+    async def list_alert_minutes(
+        self, warehouse: str, *, since: datetime
+    ) -> dict[datetime, int]:
+        """每分钟新增卡片数（= 告警速率口径）。"""
+
+        return await asyncio.to_thread(self._list_alert_minutes_sync, warehouse, since)
+
+    def _list_alert_minutes_sync(
+        self, warehouse: str, since: datetime
+    ) -> dict[datetime, int]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT date_trunc('minute', created_at) AS minute, count(*) AS alerts
+                FROM {SCHEMA}.agent_s1_cards
+                WHERE warehouse = %s AND created_at >= %s
+                GROUP BY 1
+                """,
+                (warehouse, since),
+            ).fetchall()
+        return {row["minute"]: int(row["alerts"]) for row in rows}
+
+    async def count_open_cards(self, warehouse: str) -> int:
+        """非终态卡片数（= 待处理队列口径）。"""
+
+        return await asyncio.to_thread(self._count_open_cards_sync, warehouse)
+
+    def _count_open_cards_sync(self, warehouse: str) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                f"""
+                SELECT count(*) AS total FROM {SCHEMA}.agent_s1_cards
+                WHERE warehouse = %s AND state <> ALL(%s)
+                """,
+                (warehouse, list(TERMINAL_CARD_STATES)),
+            ).fetchone()
+        return int(row["total"]) if row else 0
+
+
     @staticmethod
     def _json_text(value: Any) -> str:
         return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)

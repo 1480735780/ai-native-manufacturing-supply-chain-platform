@@ -16,14 +16,21 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from app.config import Settings
 from app.s1 import axis4
 from app.s1.card_service import CardPersistenceError, S1CardService, build_snapshot_row
 from app.s1.expiry_source import ExpiryShadowSource, ExpirySourceUnavailable, apply_lot_trust
+from app.s1.guard import (
+    GuardDecision,
+    GuardError,
+    GuardThresholds,
+    build_samples,
+    evaluate_guard,
+)
 from app.s1.ops_source import OpsSnapshotSource, OpsSourceUnavailable
 from app.s1.repository import PostgresS1CardStore
 from app.s1.tick import CAP_AXIS4, MODE_DISABLED, TickResult, evaluate, freeze_snapshot
@@ -40,6 +47,27 @@ RUN_FAILED = "failed"
 
 # 工序顺序：下架段 → 在途段 → 复核段（与 PRD §5 轴二三段口径一致）。
 STAGE_ORDER = ("DOWN_PICK", "IN_TRANSIT", "LOAD_RECHECK")
+
+
+def _minute_floor(value: datetime) -> datetime:
+    """把时间归一为 UTC 分钟（naive 视为 UTC，与库内 timestamptz 对齐后再比较）。"""
+
+    moment = value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).replace(second=0, microsecond=0)
+
+
+def _samples_since(samples, onset: datetime | None):
+    """只保留降级起点之后的分钟样本。
+
+    「连续 10 分钟回落」必须从降级那一刻开始算：如果拿降级前本来就满足回落条件的
+    历史分钟充数，总闸会在写完降级状态的下一拍立刻自我解除，滞回形同虚设。
+    """
+
+    if onset is None:
+        # 人工置降级（没有记录起点）时同样不给历史充数：只从当前分钟开始计回落。
+        return samples[-1:]
+    start = _minute_floor(onset)
+    return tuple(sample for sample in samples if sample.minute >= start)
 
 
 @dataclass(frozen=True)
@@ -104,8 +132,9 @@ class S1TickRunner:
         moment = tick_at or now
         switches = await self._store.load_capability_switches(warehouse)
         guard = await self._store.load_runtime_guard(warehouse)
-        degraded = bool(guard and guard.get("degraded"))
-        degrade_reason = str(guard.get("degrade_reason") or "") if guard else ""
+        decision, guard_warnings = await self._refresh_guard(warehouse, now, guard)
+        degraded = decision.degraded
+        degrade_reason = decision.reason or ""
 
         acquired, fencing_token = await self._store.acquire_tick_lease(
             warehouse, self._owner, now, lease_seconds=self._settings.s1_tick_lease_seconds
@@ -132,6 +161,8 @@ class S1TickRunner:
                     degrade_reason=degrade_reason,
                     lease_lost=lease_lost,
                 )
+                if guard_warnings:
+                    outcome = replace(outcome, warnings=outcome.warnings + guard_warnings)
                 # 拍内告警（能力开关停发、数据源跳过等）必须进日志：只写进返回值
                 # 的话，常驻运行的人看不到「这一拍为什么少了几张卡」。
                 for warning in outcome.warnings:
@@ -279,6 +310,81 @@ class S1TickRunner:
                 logger.warning("S1 tick 租约续约失败（已被接管）：仓库=%s", warehouse)
                 lease_lost.set()
                 return
+
+    async def _refresh_guard(
+        self,
+        warehouse: str,
+        now: datetime,
+        guard_row: dict | None,
+    ):
+        """按 §4.1 自动滞回刷新熔断总闸，必要时回写 `agent_s1_runtime_guard`。
+
+        总闸必须自己会拉响也会自己解除：只靠人工改库，等于把「过载保护」变成一句口号；
+        但只要写库就必须带滞回（连续 2 分钟越限才降级、连续 10 分钟双指标回落才恢复），
+        否则阈值附近会把总闸拉成开关噪声。
+        """
+
+        try:
+            thresholds = GuardThresholds.from_guard_row(guard_row)
+            window = max(thresholds.trip_minutes, thresholds.recover_hold_minutes) + 1
+            floor = now.astimezone(timezone.utc).replace(second=0, microsecond=0)
+            since = floor - timedelta(minutes=window)
+            raw = await self._store.list_alert_minutes(warehouse, since=since)
+            alerts = {
+                key.astimezone(timezone.utc).replace(second=0, microsecond=0): value
+                for key, value in raw.items()
+            }
+            backlog = await self._store.count_open_cards(warehouse)
+            samples = build_samples(now=now, minutes=window, alert_rows=alerts, backlog=backlog)
+            current_degraded = bool(guard_row and guard_row.get("degraded"))
+            if current_degraded:
+                samples = _samples_since(samples, (guard_row or {}).get("degraded_at"))
+            decision = evaluate_guard(
+                samples,
+                current_degraded=current_degraded,
+                thresholds=thresholds,
+                current_reason=(guard_row or {}).get("degrade_reason"),
+            )
+        except GuardError as exc:
+            # 阈值配置自相矛盾（例如恢复阈值高于告警阈值）时不能让每一拍都失败：
+            # 保持当前总闸状态并高声告警，运维修正 agent_s1_runtime_guard 后自动恢复评估。
+            logger.warning(
+                "S1 降级总闸阈值不可用（保持当前状态）：仓库=%s 原因=%s", warehouse, exc
+            )
+            return (
+                GuardDecision(
+                    degraded=bool(guard_row and guard_row.get("degraded")),
+                    reason=(guard_row or {}).get("degrade_reason"),
+                    tripped=False,
+                    recovered=False,
+                    trip_run=0,
+                    recover_run=0,
+                    samples=(),
+                ),
+                (f"降级总闸阈值不可用（保持当前状态）：{exc}",),
+            )
+
+        warnings: list[str] = []
+        if decision.tripped:
+            logger.warning("S1 降级总闸拉响（只采不推）：仓库=%s 原因=%s", warehouse, decision.reason)
+            warnings.append(f"降级总闸拉响：{decision.reason}")
+            await self._store.save_runtime_guard(
+                warehouse, degraded=True, reason=decision.reason, now=now
+            )
+        elif decision.recovered:
+            logger.info(
+                "S1 降级总闸解除：仓库=%s 连续 %d 分钟回落", warehouse, decision.recover_run
+            )
+            warnings.append(f"降级总闸解除：连续 {decision.recover_run} 分钟回落")
+            await self._store.save_runtime_guard(
+                warehouse, degraded=False, reason=None, now=now
+            )
+        elif current_degraded:
+            # 仍在降级：把「已回落几分钟」写回原因，运维一眼看出还要等多久。
+            await self._store.save_runtime_guard(
+                warehouse, degraded=True, reason=decision.reason, now=now
+            )
+        return decision, tuple(warnings)
 
     def _notes(self, ops) -> dict[str, object]:
         """快照附注：数据来源与观测时刻都进快照，便于事后核对。"""
