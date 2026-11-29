@@ -224,6 +224,12 @@
 - ExecGrant 轮换只允许「同一时刻两代密钥有效」：`previousKid` 清空即代表轮换收尾，旧 kid 令牌必须立刻 401；previous 密钥同样要求 ≥32 字节。
 - 仓储层每个写方法自带 `with conn.transaction()`；失败后连接不能停在 aborted 状态（tick 下一拍还要用），原子性用例要同时断言「没有半写」与「紧接着能再写成功」。
 
+### TBD-1 退出证据（2026-11-30 F-035 定稿）
+
+- 判据是「能不能退出冷启动」而不是「跑得快不快」：显式扫描占比、14 天跨度、峰值日 2 天、三桶各 100 单、MAPE<0.20 缺一即 `INSUFFICIENT`，不给乐观结论。
+- `agent_s1_backtest_samples` 的 `chk_s1_backtest_actual_requires_explicit_scan` 限定「只有 EXPLICIT_SCAN 才允许有实测时长」，故库内占比天然 100%，低占比分支只在纯函数用例可达。
+- `actual<=0`、`predicted` 缺失、未知复杂度桶一律不计入；MAPE 用 `mean(|predicted-actual|/actual)`，不按峰值日加权。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

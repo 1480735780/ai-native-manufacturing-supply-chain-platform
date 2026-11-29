@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app.s1 import audit, axis4, metrics
+from app.s1 import audit, axis4, backtest, metrics
 from app.s1.expiry_source import ExpiryShadowSource, apply_lot_trust
 from app.s1.guard import GuardThresholds
 from app.s1.repository import PostgresS1CardStore
@@ -636,3 +636,32 @@ async def list_metrics(
             "rows": [_metric_row_payload(row) for row in rows],
         },
     }
+
+@router.get("/backtest/exit-evidence", response_model=None)
+async def backtest_exit_evidence(
+    request: Request,
+    warehouse: str | None = Query(default=None),
+    limit: int = Query(default=5000, ge=1, le=20000),
+    principal: Principal = Depends(require_principal),
+) -> dict[str, Any] | JSONResponse:
+    """TBD-1 轴一退出证据（只读；样本不足就说不足，不给乐观结论）。"""
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可访问轴一退出证据")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可查看轴一退出证据")
+    store = _store_of(request)
+    if store is None:
+        return _unavailable("S1 持久化存储未启用")
+
+    settings = request.app.state.settings
+    try:
+        target = check_warehouse_scope(principal, warehouse, list(settings.scan_warehouses))
+    except Exception as exc:  # noqa: BLE001
+        return _forbidden(str(exc))
+
+    rows = await store.list_backtest_samples(warehouse=target, limit=limit)
+    try:
+        evidence = backtest.evaluate_exit_evidence(rows, warehouse=target)
+    except backtest.BacktestError as exc:
+        return _bad_request(f"回测样本不可用：{exc}")
+    return {"code": CODE_SUCCESS, "message": "ok", "data": evidence.as_dict()}

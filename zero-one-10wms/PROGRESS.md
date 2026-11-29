@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-11-30
-- 登记队列：**34 条全部结项** —— 32 条 `passing`、2 条 `blocked`（F-002 运行时不可用、F-004 环境缺失），**当前无 in_progress**。
-- 门禁基线（全绿）：Java `./init.sh --java-test` 33 类 259 tests；Python 带真实 PG 899 passed / 12 skipped（含 TBD-3 抽检 31 例、降级总闸 20 例、KPI 聚合 21 例、协议必测 12 例）；前端全量 vitest 106 passed / 10 failed（10 个失败与开工前基线逐条相同，均为依赖真实 HTTP 的既有用例）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（cmake 缺失，C++ runtime_unverified）；权限 baseline 349/349 + 2 个已声明端点。
+- 登记队列：**35 条全部结项** —— 33 条 `passing`、2 条 `blocked`（F-002 运行时不可用、F-004 环境缺失），**当前无 in_progress**。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 915 passed / 12 skipped、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -21,6 +21,7 @@
   - S1 M1b 第七片：F-034（**unit_pass**，协议级必测 5/6/7：三槽服务令牌并发单飞（12 并发只 1 次换发）与分槽隔离；ExecGrant current/previous 双密钥轮换，清空 previous 后旧令牌立刻失效；SAVEPOINT 嵌套事务与仓储级原子性（卡/事件/快照失败不留半写、连接可续用）。修掉短寿命令牌每拍重换的缓存缺陷）。
 - S1 M1b 第六片：F-033（**e2e_pass**，每日 12 项 KPI 聚合落 `agent_s1_metric_daily`：6 项可从卡表/事件算真实数值、5 项依赖 M2 或缺失标记如实 `UNMEASURED`、对照组不足记 `INSUFFICIENT_CONTROL`；`POST /agent/s1/metrics/daily/rollup` 与 `GET /agent/s1/metrics/daily` 仅管理/主管可用，服务令牌与班组/货主 403；真实 dev 两次聚合 12 键齐全、fixture 正向量 mtta 75s / mttr 900s / 采纳率 0.667，清 fixture 后回落不足）。
 - S1 M1b 第五片：F-032（**e2e_pass**，降级总闸自动滞回：连续 2 分钟告警速率/待处理队列越限自动拉闸、只落快照不建卡；降级起点之后连续 10 分钟双指标回落自动解除并写 `recovered_at`；阈值矛盾不崩拍；`GET /agent/s1/runtime/guard` 只读可见；真实 dev 拉闸→只采不推→10 分钟解除全程取证，库存四表行级摘要一致）。
+- S1 M1b 第六片：F-035（**unit_pass**，TBD-1 轴一退出证据评估器：按 14 天跨度 / 2 峰值日 / 三档各 100 单 / MAPE<0.20 / 显式扫描≥0.70 逐项判定，样本不足如实 INSUFFICIENT；`GET /agent/s1/backtest/exit-evidence` 只读，服务令牌与班组 403）。
   - 传统队列：F-002 储位管理四页（**blocked**：8103 无 C++ 服务，前端仍 25 例 unit_pass，后端 `static_pass + runtime_unverified`）、F-003 商品明细只读页（**e2e_pass**，真实浏览器 + j5 真实返回）。
 - 运行时底座：本机 `192.168.101.91`；虚拟机 `192.168.89.128` 提供 Nacos 8848 / Redis 6379 / MySQL 3306（**PG 5432 未起**）；本机原生 PostgreSQL 16.15 @5432（库 `ragent`）。
 - 工具链实测：Python 3.14.7 = `D:\DownloadPackage\environment\python.exe`；uv 0.13.1 = `C:\Users\a\.local\bin\uv.exe`（不在 PATH）；JDK17 = `D:\DownloadPackage\environment\jdk-17.0.20.1+1`（PATH 上的 java 是 JDK8，不能用于 Spring Boot 3）；mvn = `D:\DownloadPackage\Maven\apache-maven-3.6.3-bin\apache-maven-3.6.3\bin\mvn.cmd`；Git Bash = `D:\DownloadPackage\environment\Git\Git\bin\bash.exe`（不在 PATH）。
@@ -35,7 +36,7 @@
 
 ## 下一步
 
-- M1a 十片（F-018、F-019~F-027）与 **M1b 五片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）、F-030（批次可信度来源）、F-031（TBD-3 分层抽检协议）、F-032（降级总闸自动滞回）** 已收口。用户 m08042 授权夜间按实施方案自主推进，队列已完成 F-031/F-032/F-033/F-034，夜间自主推进到此；后续只剩 M2/M3（冻结、未定稿不得开工）与 F-002/F-004（C++ 环境阻塞）；M1a/M1b 硬化项（`psycopg-pool`、能力开关种子进生产配置、真实角色数据）仍待性能证据触发，不提前；F-002/F-004 待 C++ 环境。
+- M1a 十片（F-018、F-019~F-027）与 **M1b 六片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）、F-030（批次可信度来源）、F-031（TBD-3 分层抽检协议）、F-032（降级总闸自动滞回）、F-035（TBD-1 退出证据评估器）** 已收口；夜间队列（用户 m08042 授权）至此完成。剩余可推进项：F-002/F-004 依赖 C++ 编译环境，M2/M3 仍冻结；`psycopg-pool` 等硬化项待性能证据。
 - **M1b 仅限 dev 影子；M2（库存账本架构）待独立冻结；M3 live 未放行——三者均不得开工。**
 
 - 11-28 harness 重构小节已归档，见 `harness/progress-archive/2026-11-28.md`
@@ -48,16 +49,7 @@
 
 - F-031 TBD-3 分层抽检协议小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-031.md`
 
-## 本轮 F-032 降级总闸自动滞回（M1b 第五片，2026-11-30）
-
-- 依据设计文档 §4.1：任意连续 2 分钟「告警速率 > 阈值」或「待处理队列 > 阈值」→ `degraded=true` 只采不推；必须连续 10 分钟双指标回落才解除；阈值取 `agent_s1_runtime_guard`（默认 30/100/10/30，10 分钟）。
-- 落码：新增 `app/s1/guard.py`（纯函数：阈值校验 / 分钟样本 / 滞回判定）；`tick_runner.py` 每拍 `_refresh_guard()`，新增 `_minute_floor`/`_samples_since`（回落只从降级起点之后计）与 `GuardError` 兜底（阈值矛盾保持现状不崩拍）；`repository.py` 新增 `save_runtime_guard`/`list_alert_minutes`/`count_open_cards`；`router.py` 新增只读 `GET /agent/s1/runtime/guard`（管理/主管可见，服务令牌与班组/货主 403）。
-- 口径：告警速率 = 每分钟新增卡片数（同指纹重放不建卡，天然去抖）；待处理队列 = 非终态卡片数。
-- 真实 dev 取证（真实网关+Agent+PG+j6/j7，无 mock）：阈值调到 `queue=5`（当时 11 张非终态卡）→ `03:23:44` 拉闸，`03:23`–`03:29` 每拍 `状态=degraded 快照=True 新卡=0`、卡片总数恒为 11；阈值恢复 `100/50` 后 `03:30` 原因显示「已连续 8/10 分钟回落」、`03:31` 9/10、`03:32:00` 自动解除并写 `recovered_at`，`03:33` 起每拍 `状态=ok 重放=7`。
-- dev 取证抓到三处缺陷并修掉：①**回溯解除**（首轮把降级前满足条件的分钟算进连击，`03:00` 拉闸 `03:06` 就自我解除）→ 改为只统计 `degraded_at` 之后的分钟，人工置降级未记起点时只从当前分钟计；②**原因叠加**（`8/10；9/10；9/10…`）→ 每拍剥掉旧尾巴重算；③阈值矛盾曾让每拍都失败 → 捕获 `GuardError` 保持现状并告警。
-- 测试与门禁：`tests/test_s1_guard.py` 12 例 + `tests/test_s1_guard_runtime.py` 8 例（真实 PG + 端点）；`wms-agent` 全量 **866 passed / 12 skipped**（基线 845，+21）；`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；`check-feature-json` features=32、in_progress=0。
-- 已知限制：队列维度没有历史序列，样本用「当前 backlog 铺满窗口」近似（告警速率是真实逐分钟历史）；真实生产量级过载未压测；总闸状态未接前端提示条；自动解除未接「仓经理确认」分支。
-
+- F-032 降级总闸自动滞回小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-032.md`。
 ## 本轮 F-033 每日 12 项 KPI 聚合（M1b 第六片，2026-11-30）
 
 - 依据设计文档 §4.3：12 项 KPI 的精确算式与合格线，落 `agent_s1_metric_daily`（V018 已建表，`chk_s1_metric_daily_kpis` 要求 12 键齐全）。
@@ -76,3 +68,10 @@
 - 协议 7（SAVEPOINT 原子性，真实 PG）：嵌套事务内层冲突只回滚内层；`create_card` 证据非法时卡与事件都不落库、随后可重试成功；CAS 版本不匹配不改状态/版本/事件；同拍快照冲突保留首行。
 - 门禁：协议 5 8 例、协议 7 4 例、协议 6 的 Java 4 例；`./init.sh --java-test` **34 类全部实际执行 PASS**；全量 **899 passed / 12 skipped**（基线 887，+12）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN。
 - 未覆盖：跨库补偿对账仍只有仓储级用例；三槽并发只在进程内验证；密钥轮换的运维编排与 Java 侧双 Mapper 事务中断未覆盖。
+## 本轮 F-035 TBD-1 轴一退出证据评估器（M1b 第六片，2026-11-30）
+
+- 依据 §4.2 TBD-1：显式扫描占比 ≥0.70、跨度 ≥14 天且峰值日 ≥2、`SIMPLE/NORMAL/COMPLEX` 每桶 n≥100 且 MAPE<0.20；三档缺一即 `INSUFFICIENT`，不拿乐观估计冒充已校准。
+- 落码：新增 `app/s1/backtest.py`（纯函数，剔除 `actual<=0`/缺字段/未知桶，MAPE=mean(|预测-实际|/实际)）；仓储加 `list_backtest_samples`；新增只读 `GET /agent/s1/backtest/exit-evidence`（管理/主管可读，服务令牌、班组、跨仓 403）。
+- 取证：真实 Agent+PG 调用，admin 与 `s1_sup_acc` 均 200 `INSUFFICIENT`（三桶样本 0、无可用样本、跨度 0 天、峰值日 0 天），`s1_ldr_acc`/`W99`/服务令牌分别 403；dev 回测表为空，故本片只能 `unit_pass`。
+- 测试与门禁：新增 16 例（12 纯函数 + 4 真实 PG/端点）；全量 **915 passed / 12 skipped**（基线 899，+16）；`--quick` 53 PASS；`--java-test` 34 类 PASS；`check-feature-json` features=35。
+- 已知约束：`chk_s1_backtest_actual_requires_explicit_scan` 决定库内实测时长只能来自显式扫描，占比 <0.70 的分支只在纯函数用例可达；MAPE 未按峰值日/班次加权。

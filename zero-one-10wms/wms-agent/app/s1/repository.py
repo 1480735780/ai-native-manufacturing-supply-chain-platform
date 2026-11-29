@@ -1318,3 +1318,38 @@ class PostgresS1CardStore:
                 """,
                 (warehouse, date_from, date_to),
             ).fetchall()
+
+    async def list_backtest_samples(
+        self,
+        *,
+        warehouse: str,
+        limit: int = 5000,
+    ) -> list[dict[str, Any]]:
+        """读 TBD-1 回测样本（只读；评估器据此算退出证据）。"""
+        return await asyncio.to_thread(
+            self._list_backtest_samples_sync,
+            warehouse=warehouse,
+            limit=limit,
+        )
+
+    def _list_backtest_samples_sync(
+        self,
+        *,
+        warehouse: str,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        if limit <= 0:
+            raise ValueError("limit 必须为正整数")
+        with self._connect() as conn:
+            return conn.execute(
+                f"""
+                SELECT sample_id, warehouse, entity_type, entity_id, stage,
+                       complexity_bucket, predicted_duration_sec, actual_duration_sec,
+                       is_peak_day, model_version, start_source, occurred_at
+                  FROM {SCHEMA}.agent_s1_backtest_samples
+                 WHERE warehouse = %s
+                 ORDER BY occurred_at, sample_id
+                 LIMIT %s
+                """,
+                (warehouse, limit),
+            ).fetchall()
