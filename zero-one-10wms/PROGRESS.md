@@ -21,7 +21,7 @@
   - S1 M1b 第七片：F-034（**unit_pass**，协议级必测 5/6/7：三槽服务令牌并发单飞（12 并发只 1 次换发）与分槽隔离；ExecGrant current/previous 双密钥轮换，清空 previous 后旧令牌立刻失效；SAVEPOINT 嵌套事务与仓储级原子性（卡/事件/快照失败不留半写、连接可续用）。修掉短寿命令牌每拍重换的缓存缺陷）。
 - S1 M1b 第六片：F-033（**e2e_pass**，每日 12 项 KPI 聚合落 `agent_s1_metric_daily`：6 项可从卡表/事件算真实数值、5 项依赖 M2 或缺失标记如实 `UNMEASURED`、对照组不足记 `INSUFFICIENT_CONTROL`；`POST /agent/s1/metrics/daily/rollup` 与 `GET /agent/s1/metrics/daily` 仅管理/主管可用，服务令牌与班组/货主 403；真实 dev 两次聚合 12 键齐全、fixture 正向量 mtta 75s / mttr 900s / 采纳率 0.667，清 fixture 后回落不足）。
 - S1 M1b 第五片：F-032（**e2e_pass**，降级总闸自动滞回：连续 2 分钟告警速率/待处理队列越限自动拉闸、只落快照不建卡；降级起点之后连续 10 分钟双指标回落自动解除并写 `recovered_at`；阈值矛盾不崩拍；`GET /agent/s1/runtime/guard` 只读可见；真实 dev 拉闸→只采不推→10 分钟解除全程取证，库存四表行级摘要一致）。
-- S1 M1b 第六片：F-035（**unit_pass**，TBD-1 轴一退出证据评估器：按 14 天跨度 / 2 峰值日 / 三档各 100 单 / MAPE<0.20 / 显式扫描≥0.70 逐项判定，样本不足如实 INSUFFICIENT；`GET /agent/s1/backtest/exit-evidence` 只读，服务令牌与班组 403）。
+- S1 M1b 第八片：F-035（**unit_pass**，TBD-1 轴一退出证据评估器：按 14 天跨度 / 2 峰值日 / 三档各 100 单 / MAPE<0.20 / 显式扫描≥0.70 逐项判定，样本不足如实 INSUFFICIENT；`GET /agent/s1/backtest/exit-evidence` 只读，服务令牌与班组 403）。
   - 传统队列：F-002 储位管理四页（**e2e_pass**，C++ 六处缺陷已修并真实编译进 8103；四页真实浏览器 + 真实 MySQL 数据，25 例 vitest 仍绿）、F-003 商品明细只读页（**e2e_pass**，真实浏览器 + j5 真实返回）。
 - 运行时底座：本机 `192.168.101.91`；虚拟机 `192.168.89.128` 提供 Nacos 8848 / Redis 6379 / MySQL 3306（**PG 5432 未起**）；本机原生 PostgreSQL 16.15 @5432（库 `ragent`）。
 - 工具链实测：Python 3.14.7 = `D:\DownloadPackage\environment\python.exe`；uv 0.13.1 = `C:\Users\a\.local\bin\uv.exe`（不在 PATH）；JDK17 = `D:\DownloadPackage\environment\jdk-17.0.20.1+1`（PATH 上的 java 是 JDK8，不能用于 Spring Boot 3）；mvn = `D:\DownloadPackage\Maven\apache-maven-3.6.3-bin\apache-maven-3.6.3\bin\mvn.cmd`；Git Bash = `D:\DownloadPackage\environment\Git\Git\bin\bash.exe`（不在 PATH）。
@@ -36,7 +36,7 @@
 
 ## 下一步
 
-- M1a 十片（F-018、F-019~F-027）与 **M1b 六片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）、F-030（批次可信度来源）、F-031（TBD-3 分层抽检协议）、F-032（降级总闸自动滞回）、F-035（TBD-1 退出证据评估器）** 已收口；F-004 运行时基线已闭环。剩余可推进项：M2/M3 仍冻结；`psycopg-pool` 等硬化项待性能证据；F-002 的导入 xlsx / FastDFS / 托盘删除成功路径仍为未覆盖项。
+- M1a 十片（F-018、F-019~F-027）与 **M1b 八片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）、F-030（批次可信度来源）、F-031（TBD-3 分层抽检协议）、F-032（降级总闸自动滞回）、F-033（12 项 KPI 日聚合）、F-034（协议级必测 5/6/7）、F-035（TBD-1 退出证据评估器）** 已收口；F-004 运行时基线已闭环。剩余可推进项：M2/M3 仍冻结；`psycopg-pool` 等硬化项待性能证据；F-002 的导入 xlsx / FastDFS / 托盘删除成功路径仍为未覆盖项。
 - **M1b 仅限 dev 影子；M2（库存账本架构）待独立冻结；M3 live 未放行——三者均不得开工。**
 
 - 11-28 harness 重构小节已归档，见 `harness/progress-archive/2026-11-28.md`
@@ -59,7 +59,7 @@
 - 协议 7（SAVEPOINT 原子性，真实 PG）：嵌套事务内层冲突只回滚内层；`create_card` 证据非法时卡与事件都不落库、随后可重试成功；CAS 版本不匹配不改状态/版本/事件；同拍快照冲突保留首行。
 - 门禁：协议 5 8 例、协议 7 4 例、协议 6 的 Java 4 例；`./init.sh --java-test` **34 类全部实际执行 PASS**；全量 **899 passed / 12 skipped**（基线 887，+12）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN。
 - 未覆盖：跨库补偿对账仍只有仓储级用例；三槽并发只在进程内验证；密钥轮换的运维编排与 Java 侧双 Mapper 事务中断未覆盖。
-## 本轮 F-035 TBD-1 轴一退出证据评估器（M1b 第六片，2026-11-30）
+## 本轮 F-035 TBD-1 轴一退出证据评估器（M1b 第八片，2026-11-30）
 
 - 依据 §4.2 TBD-1：显式扫描占比 ≥0.70、跨度 ≥14 天且峰值日 ≥2、`SIMPLE/NORMAL/COMPLEX` 每桶 n≥100 且 MAPE<0.20；三档缺一即 `INSUFFICIENT`，不拿乐观估计冒充已校准。
 - 落码：新增 `app/s1/backtest.py`（纯函数，剔除 `actual<=0`/缺字段/未知桶，MAPE=mean(|预测-实际|/实际)）；仓储加 `list_backtest_samples`；新增只读 `GET /agent/s1/backtest/exit-evidence`（管理/主管可读，服务令牌、班组、跨仓 403）。
