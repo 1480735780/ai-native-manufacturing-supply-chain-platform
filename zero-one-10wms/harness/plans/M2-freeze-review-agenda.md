@@ -1,4 +1,4 @@
-# M2 冻结评审议程与材料索引（v0.2，2026-11-30）
+# M2 冻结评审议程与材料索引（v0.3，2026-11-30）
 
 > 依据：设计文档 §5 六阶段放行路线（`S1_每日巡检与异常自愈Agent_代码实施设计文档_v2.3-rc1.md:351`）——
 > M2 正式冻结需要：**独立立项交付底座 B + 独立评审并冻结 §6.6 附录 F + 补 `channel_code`/底座 A/排班技能表 + 跑完 §4.2 全部 TBD-1/3/4**。
@@ -6,6 +6,10 @@
 >
 > **v0.2 变更（2026-11-30）**：评审会已对 **D1~D6 给出裁定**（见 §2「裁定结论」列），D2 的五条路径只读影响面清单已产出
 > （`harness/plans/M2-five-path-impact-list.md`）。本次评审的重心由「裁 D1~D6」转为「**签署 D1~D6 + 终签 Q1~Q4 + 确认两段结论**」。
+>
+> **v0.3 变更（2026-11-30 晚）**：全部 **8 份 M2 材料**（账本 DDL / 对账 SQL / 接口契约 / 状态机 / 冻结清单 /
+> 评审议程 / 测试计划 v0.2 / 附录 F 修订稿）口径已对齐 D1~D6，材料内部无残留矛盾；
+> 评审会只需**签署裁定 + 终签 Q1~Q4**，不必再逐份改口径。
 
 ## 1. 材料索引（全部为草案，未实施）
 
@@ -13,12 +17,12 @@
 |---|---|---|---|
 | 1 | 冻结清单（10 组 31 项） | `harness/plans/M2-freeze-checklist.md` | 预审完成（A 4 / B 9 / C 18）；**D1/D3/D4/D5/D6 已回填结论列**，待评审会签署 |
 | 2 | 预审报告 + 纠偏记录 | `harness/evidence/M2-freeze-pre-review.md` | 完成（含 2026-11-30 20:20 纠偏第五节） |
-| 3 | 附录 F 修订稿 | `harness/plans/M2-appendix-F-revision-draft.md` | 草案（列名按真实库修订） |
+| 3 | 附录 F 修订稿 | `harness/plans/M2-appendix-F-revision-draft.md` | 草案（列名按真实库修订；**§四已改为 D1~D6 裁定对照表**，§二 触发点已补源码 file:line，§六 渠道/货值口径） |
 | 4 | 账本 DDL（MySQL `zo_wms`） | `harness/plans/M2-ledger-ddl-mysql-draft.sql` | 草案（两表、8 列主键 + `s1_channel_mapping` §4，未入迁移目录） |
 | 5 | 对账口径 SQL | `harness/plans/M2-reconciliation-sql-draft.sql` | 草案（RECON_1/2/3 + 守恒自检，已实跑；D3/D4 已回填） |
 | 6 | 接口与埋点契约 | `harness/plans/M2-interface-contract-draft.md` | 草案（7 类操作触发点/幂等键/错误码 + §3.1 渠道口径） |
 | 7 | 库存账本状态机 | `harness/plans/M2-state-machine-draft.md` | 草案（两桶/四类占用/守恒/熔断解冻 + §3.1 并发锁序） |
-| 8 | 测试计划 | `harness/plans/M2-test-plan-draft.md` | 草案（L1~L5 分层、P-1~P-5 协议用例、数据门槛） |
+| 8 | 测试计划 | `harness/plans/M2-test-plan-draft.md` | 草案（**v0.2**：L1~L5 分层、P-1~P-7 协议用例、**§2.1 裁定专项用例 S-D1/S-D3/S-D4/S-D5/S-D6**、§7.1 承接 Q1~Q4） |
 | 9 | 渠道映射承接方案 | `harness/plans/s1-channel-mapping-acceptance.md` | 草案（五级求值、UNKNOWN 兜底、业务前置四项） |
 | 10 | 退出证据缺口报告 | `harness/evidence/EVIDENCE-GAP.md` | 已更新（含生产只读账号与窗口结论） |
 | 11 | **五条路径只读影响面清单（D2 交付）** | `harness/plans/M2-five-path-impact-list.md` | **完成**（五路径归属 + 源码 file:line + 缺口 + Q1~Q4） |

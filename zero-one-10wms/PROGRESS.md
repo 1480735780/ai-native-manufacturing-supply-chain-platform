@@ -73,7 +73,7 @@
 ## 本轮 M2 评审裁定落地与影子取证只读化（2026-11-30）
 
 - D2 只读影响面清单已出：`harness/plans/M2-five-path-impact-list.md` 逐条给出五条 `COMPLETED` 路径的源码 file:line 与归属（`WmToDownGoodsServiceImpl.java:503`→TRANSFER_OUT 触发点、`ReceiptServiceImpl.java:169`→DEDUCT 唯一落点、`ManyReceiptsServiceImpl.java:215`/`LoadCheckServiceImpl.java:132`/`TaskConfirmServiceImpl.java:141`→暂不落账本），另锁定 PUTAWAY（`ToShelvesServiceImpl.java:257-299`），并如实记录 ALLOCATE 本仓无写入点、RELEASE/TRANSFER_REVERT 无埋点载体；遗留 Q1~Q4 待评审会终签。
-- D1/D3/D4/D5/D6 裁定已落进 6 份材料：账本 DDL 草案（新增 `s1_channel_mapping`）、对账 SQL（RECON_2 主判定保留公式、数量 0 容忍）、接口契约、状态机、冻结清单、评审议程。
+- D1/D3/D4/D5/D6 裁定已落进 **8 份 M2 材料**并对齐口径（账本 DDL 草案新增 `s1_channel_mapping`、对账 SQL（RECON_2 主判定保留公式 + 数量 0 容忍）、接口契约、状态机 §3.1、冻结清单、评审议程 v0.3、测试计划 v0.2 新增 §2.1 裁定专项用例 S-D1/S-D3/S-D4/S-D5/S-D6、附录 F 修订稿 §四改为 D1~D6 裁定对照表 + §六 渠道/货值口径）；评审会只需签署裁定并终签 Q1~Q4。
 - 影子取证改 dev-only + 专用只读账号：新建 `s1_shadow_ro`（dev 库 `t_s_base_user`/`t_s_user`/`t_s_role_user`，绑 `s1_sup`，该角色 `t_s_role_function` 无资源授权），口令只存用户级环境变量 `WMS_SHADOW_RO_PASSWORD`（明文不入库、不落文件）；原 `WMS_SHADOW_ADMIN_PASSWORD` 已从机器环境删除。
 - `harness/tools/shadow_daily.py` 加硬护栏：base URL 主机必须是回环地址（否则退出码 2）、默认账号 `s1_shadow_ro`、用 admin 必须显式 `--allow-admin-account`；Redis 校验键写 `s1_shadow_ro:token`，不再覆写 `admin:token`（实测前后 `admin:token` 700 字符不变）。
 - 计划任务 `S1-Shadow-Daily-Capture` 动作已更新（显式 `--username s1_shadow_ro`），2026-11-30 手动 `/run` 实测 `LastTaskResult=0`，日志 `harness/data/shadow-observations/daily.log`。

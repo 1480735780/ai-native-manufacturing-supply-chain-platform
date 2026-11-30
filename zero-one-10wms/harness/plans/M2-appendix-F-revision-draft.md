@@ -3,6 +3,9 @@
 > 状态：**草案，未改设计文档**。设计文档 `zero-one-10wms/wms-agent/docs/implement/S1_每日巡检与异常自愈Agent_代码实施设计文档_v2.3-rc1.md` 的 §6.6 附录 F 保持原样，等评审会裁定后再折入（届时升 v2.4）。
 > 依据：`harness/evidence/M2-freeze-pre-review.md` 的 F-1~F-4 跨项发现；所有列名以真实库 `zo_wms@192.168.89.128` 的 `information_schema` 为准（本轮用只读账号 `wms_s1_ro` 复核，2026-11-30）。
 > 目的：让评审会能在**真实字段**上判 1/3/6 组，而不是对着错列名判「无法验证」。
+> **2026-11-30 评审裁定已回填本草案**：D1（并发与双键）、D2（五路径只读影响面）、
+> D3（数量 0 容忍）、D4（RECON_2 主判定公式）、D5（渠道双轨）、D6（货值口径与门禁）
+> —— 逐条对照见 §四；渠道与货值口径见 §六。
 
 ## 一、附录 F 表 1（键与字段映射）修订
 
@@ -33,12 +36,12 @@
 
 | 操作 | 触发点（真实列） | 余额变动 |
 |---|---|---|
-| `PUTAWAY` | `wm_to_up_goods` 新增行（`wm_to_up_id` + `goods_batch` + `bin_id`） | 批次 `ON_HAND` 增 |
-| `ALLOCATE` | `wm_om_qm_i.bin_sta` 由 N 占用（`om_notice_id` + `wave_id`） | `RESERVED` 增、`ON_HAND` 不变（**不扣实物**） |
-| `RELEASE` | `wm_om_qm_i` 行释放（`om_notice_id`） | `RESERVED` 减 |
-| `TRANSFER_OUT` + `TRANSFER_IN` | `wm_to_down_goods` 一行同时给出 `bin_id_from` / `bin_id_to` | 同批在两个储位间搬运，`ON_HAND` 总量不变 |
-| `TRANSFER_REVERT` | 上行撤销单 | 反向搬运 |
-| `DEDUCT` | `wm_notice_conf` 新增行（`wm_notice_id`），数量解析 `hd_data` | `ON_HAND` 减 |
+| `PUTAWAY` | `wm_to_up_goods` 新增行（`wm_to_up_id` + `goods_batch` + `bin_id`）；落点 `wms-j6-stockln/.../ToShelvesServiceImpl.java:257-299` `batchShelf(List<String> ids)`（`@Transactional`，按 `wm_to_up_id` 查重 → 天然幂等） | 批次 `ON_HAND` 增；幂等键 `PUTAWAY:wm_to_up_goods:<wm_to_up_id>` |
+| `ALLOCATE` | `wm_om_qm_i.bin_sta` 由 N 占用（`om_notice_id` + `wave_id`）。**本仓无写入点**：`insert into wm_om_qm_i` 全仓 0 命中 → 第一版只做期初回填/对账（Q4） | `RESERVED` 增、`ON_HAND` 不变（**不扣实物**） |
+| `RELEASE` | `wm_om_qm_i` 行释放（`om_notice_id`）——**无埋点载体**，第一版显式未闭合 + 人工处置（Q3） | `RESERVED` 减 |
+| `TRANSFER_OUT` + `TRANSFER_IN` | `wm_to_down_goods` 一行同时给出 `bin_id_from` / `bin_id_to`；写事件落点 `wms-j7-outgoodsmanage/.../WmToDownGoodsServiceImpl.java:503`（写事件条件 `goods_quaok`/`down_sta`/`base_goodscount` 任一真实跃迁，见 `:491-496`） | 同批在两个储位间搬运，`ON_HAND` 总量不变 |
+| `TRANSFER_REVERT` | 上行撤销单 —— `Action.REVERTED` 全仓只出现在事件计数 SQL，**无业务写入载体**；下架硬删（`removeDownGoods`）刻意不写事件 → 第一版显式未闭合 + 人工处置（Q3） | 反向搬运 |
+| `DEDUCT` | `wm_notice_conf` 新增行（`wm_notice_id`），数量解析 `hd_data`；唯一落点 `wms-j8-exportmana/.../ReceiptServiceImpl.java:169`（写点 `:87-94` addReceipt / `:112-130` importExcel；`:98-101` update、`:105-107` delete 不写） | `ON_HAND` 减 |
 | S1 四动作 | M2 才启用；M1a 全部 `dry_run`/影子 | 只读/影子，**不写账本** |
 
 **已核实的两条正面事实**（预审 A 项，保留）：
@@ -70,7 +73,10 @@
    换算率取 `COALESCE(md_goods.chl_shl, 1)`；两处 `chl_shl` 实测值一致，但**语义存疑**：
    附录 F 的 `goods_qua × chl_shl = base_goodscount` 在 dev 6 行里只有 2 行成立（DRIFT 全在 `chl_shl=50` 的 RL001），
    而 `goods_qua = base_goodscount` 6/6 成立 → **`chl_shl` 更像包装规格换算而非基础单位换算**，
-   该语义必须评审会裁定（见 §四 新增行），裁定前 RECON_2 不得作为漂移熔断触发项。
+   该语义**已于 2026-11-30 由 D4 裁定**（见下段；裁定前 RECON_2 不得作为漂移熔断触发项）。
+   **2026-11-30 裁定 D4**：RECON_2 主判定**保留设计公式** `goods_qua × chl_shl = base_goodscount`；
+   同单位比较 `goods_qua = base_goodscount` **降为诊断项**（只记录、不改判、不单独熔断）。
+   裁定后 RECON_2 可作为漂移熔断触发项，口径见 `M2-reconciliation-sql-draft.sql`（§二 D4 段）。
 
 3. **污染标记列 = `id`，且 `order_id` 在作业表全为 NULL**。
    dev 实测：`wm_to_up_goods.id` = `TEST-UP-0-*`、`wm_to_down_goods.id` = `TEST-DOWN-0-*`，
@@ -80,17 +86,34 @@
    - RECON_3（在途）用 `NOT EXISTS wm_notice_conf` 按 `order_id` 关联，在 dev 上恒为「全部在途」，
      **没有区分度**，该口径只能等生产只读数据后取证。
 
-## 四、留给评审会裁定的四项（本草案不替人决定）
+## 四、评审裁定对照（2026-11-30，D1~D6；原「留给评审会裁定的四项」已被覆盖）
 
-| # | 待裁 | 现状与影响 |
-|---|---|---|
-| 1.1 | **双键定义**：`pallet_id` 取 `bin_id` 还是 `ku_wei_bian_ma`？ | 附录 F 写「禁止混用 `bin_id`」，但真实库两个都存在：`wv_stock` 同时有 `bin_id` 与 `ku_wei_bian_ma`（`wm_to_up_goods` 也两个都有）。账本余额键取哪个，决定回填与对账的聚合口径。**建议**：余额键 = `(warehouse, cus_code, goods_id, goods_batch, bin_id)`（`bin_id` 是物理储位主键），`ku_wei_bian_ma` 作为展示/业务编码冗余列 |
-| 2.1 | `PUTAWAY`/`TRANSFER_*` 的触发点范围 | `S1EventType.Action` 全仓 13 处引用已枚举（COMPLETED 5、ASSIGNED 2、STARTED 3、REVERTED 1 + 测试 2）。5 条 COMPLETED 路径里哪些真对应账本 PUTAWAY，需评审圈定（预审已列具体文件与行号） |
-| 6.1/6.2 | 对账容忍度与漂移熔断阈值 | 见 `M2-reconciliation-sql-draft.sql` 的 §四建议值；容忍度直接决定 `reconcile_status='DRIFT_FROZEN'` 的触发面 |
-| 6.3 | **`chl_shl` 的业务语义**（新发现，需与 6.1/6.2 一并裁定） | 附录 F 假定 `goods_qua × chl_shl = base_goodscount`。dev 实测 6 行只有 2 行成立，4 行 DRIFT 集中在 `chl_shl=50` 的 RL001；同单位比较 `goods_qua = base_goodscount` 则 6/6 成立。**裁定前 RECON_2 只告警不熔断** |
+| # | 原待裁 | 裁定结论 | 落点 |
+|---|---|---|---|
+| 1.1 | **双键定义**：`pallet_id` 取 `bin_id` 还是 `ku_wei_bian_ma`？ | **D1 裁定**：账本余额键取 **`bin_id`**（物理储位主键），`ku_wei_bian_ma`（储位编码）仅作展示冗余列，**禁止混用**；余额键 = `(warehouse, cus_code, goods_id, goods_batch, bin_id)` | `M2-ledger-ddl-mysql-draft.sql`、`M2-state-machine-draft.md` §3.1、`M2-interface-contract-draft.md` §2.1 |
+| 1.2（并发） | 账本并发控制口径 | **D1 裁定**：8 列组合主键 + `version` 乐观锁 + `FOR UPDATE` 行锁 + 全局锁序（§6.1） | `M2-ledger-ddl-mysql-draft.sql` §2、`M2-state-machine-draft.md` §3.1 |
+| 2.1 | `PUTAWAY`/`TRANSFER_*` 的触发点范围 | **D2 已核查**（五条 `COMPLETED` 路径只读影响面）：① `WmToDownGoodsServiceImpl.java:503` → `TRANSFER_OUT` 触发点；② `ReceiptServiceImpl.java:169` → `DEDUCT` 唯一落点；③ `ManyReceiptsServiceImpl.java:215` / ④ `LoadCheckServiceImpl.java:132` / ⑤ `TaskConfirmServiceImpl.java:141` → **暂不落账本**；`PUTAWAY` 唯一落点 `ToShelvesServiceImpl.java:257-299`；`ALLOCATE` 本仓无写入点；`RELEASE`/`TRANSFER_REVERT` 无载体 | `M2-five-path-impact-list.md`（Q1~Q4 待终签）、`M2-state-machine-draft.md` §3 |
+| 6.1/6.2 | 对账容忍度与漂移熔断阈值 | **D3 裁定**：**数量 0 容忍** —— 数量偏差 1 单位即 `DRIFT_FROZEN`；**禁止自动抹平**（不得写 `UPDATE ... SET physical_qty/allocated_qty`）；货值偏差不参与数量熔断 | `M2-reconciliation-sql-draft.sql` §四、`M2-state-machine-draft.md` §4 |
+| 6.3 | **`chl_shl` 的业务语义** | **D4 裁定**：主判定保留 `goods_qua × chl_shl = base_goodscount`；同单位比较降为诊断项 | `M2-reconciliation-sql-draft.sql` §二 |
+| （新增） | 渠道口径 | **D5 裁定**：双轨 —— P1 上游透传 `wm_om_notice_h.channel_code`（列未就位）+ P2~P5 业务映射表 `s1_channel_mapping`；全未命中 → `UNKNOWN` 且 `is_high_gate=false` | `M2-ledger-ddl-mysql-draft.sql` §4、`M2-state-machine-draft.md` §2 I-5 |
+| （新增） | 货值口径 | **D6 裁定**：货值依赖 `md_goods.unit_cost_ref`（上游前置，M2 不擅自 ALTER `md_goods`）；硬门禁 `cost_missing_ratio < 5%`；**货值熔断与数量熔断分离** | `M2-interface-contract-draft.md` §1/§4、`M2-reconciliation-sql-draft.sql` §四 |
+
+> 遗留待终签：**Q1~Q4**（见 `M2-five-path-impact-list.md` §3）—— 终签前不得开工 M2 实施代码。
 
 ## 五、本草案未做的事
 
 - 未改设计文档 §6.6 原文（等评审会裁定后一次性折入 v2.4）。
 - 未建任何表、未写迁移、未写 M2 实施代码；DDL 草案另见 `M2-ledger-ddl-mysql-draft.sql`（**MySQL `zo_wms`，未纳入迁移目录，不会被执行**）。
 - 未锁定 `PUTAWAY`/`TRANSFER_*` 的完整触发点链路（j6 入库/移位链路长，需评审指定范围后专项核对）。
+- 未给 `md_goods` 加 `unit_cost_ref` 列（D6 上游前置，M2 不擅自 ALTER）。
+
+## 六、渠道与货值口径补记（D5 / D6）
+
+1. **渠道双轨（D5）**：`wm_om_notice_h.channel_code` 为 P1（上游透传），当前**列未就位**；
+   `s1_channel_mapping`（草案见 `M2-ledger-ddl-mysql-draft.sql` §4）为 P2~P5，列为
+   `mapping_id / warehouse_code / priority / match_key / channel_code / is_high_gate /
+   effective_from / effective_to / remark / created_at`，唯一键 `(priority, warehouse_code, match_key)`，
+   查询索引 `idx_channel_lookup`。全未命中 → `UNKNOWN` + `is_high_gate=false`（Fail-Safe），
+   `UNKNOWN` 占比进 F-037 每日 KPI（`channelMapping.unknownRatio`）。
+2. **货值口径（D6）**：货值依赖 `md_goods.unit_cost_ref`；硬门禁 `cost_missing_ratio < 5%`
+   （`>= 5%` 判拒绝）；货值与数量**分别熔断**——货值缺失率越限只拒绝放行，不置 `DRIFT_FROZEN`。
