@@ -263,6 +263,15 @@
 - 当前实现差距（方案 `harness/plans/s1-channel-mapping-acceptance.md` §7，**本轮未实施**）：`app/s1/audit.py` 的 `channel_of(cus_code, mapping)` 仍是一对一 dict 查表（`WMS_AGENT_S1_AUDIT_CHANNEL_MAP`）；`stratified_sample` 在高门槛池 <⌈target×0.40⌉ 时直接 `AuditError` 拒绝（缺小样本兜底）；候选未留 `channel_source`/`rule_id`/`matched_at`；无 `unknown_ratio` 报表。
 - **业务前置门禁**（不能纯研发闭门造出）：初始映射规则集 CSV（覆盖 ≥80%、人工核对一致率 ≥95%、UNKNOWN ≤10%）、≥20 张标定单据、渠道口径确认书、归口责任人与变更流程。规则「内容」是业务资产，「结构与求值」是工程资产；落库归 M2（M1b 阶段先用同结构 CSV，求值逻辑不变）。
 
+### M2 冻结准备与真实库对账事实（2026-11-30 定稿）
+
+- **M2 实施未开工**：冻结评审未过、M3 未放行；已产出的三份草案（附录 F 修订、账本 DDL V023+、对账 1~4 SQL）**只是评审会附件**，未纳入迁移目录、不会被执行。评审会待裁四项：1.1 双键定义、2.1 `PUTAWAY`/`TRANSFER_*` 触发点范围、6.1/6.2 容忍度、6.3 `chl_shl` 语义。
+- **`chl_shl` 语义存疑**：附录 F 假定 `goods_qua × chl_shl = base_goodscount`，实测 6 行仅 2 行成立（DRIFT 全在 `chl_shl=50` 的 RL001），而 `goods_qua = base_goodscount` 6/6 成立 → `chl_shl` 更像包装规格换算；裁定前 RECON_2 只告警不熔断。
+- **批次事实源 = 收货 `wm_in_qm_i.goods_batch`**（批次在此生成），`wm_om_qm_i`/`wm_to_up_goods`/`wm_to_down_goods` 都有 `goods_batch` 但属沿用；`wv_stock` 无批次列，只能回连取回；dev 上 6/6 全 unmatched，批次维度须等生产只读数据。
+- **污染标记列 = `id`**（`TEST-UP-0-*` / `TEST-DOWN-0-*`），`order_id` 与 `wm_to_up_id` 在作业表全为 NULL；回放闸门对作业表必须查 `id`。
+- **商品主数据 join 键 = `wv_stock.goods_id = md_goods.shp_bian_ma`**（实测 6 行全 join 上）；`md_goods` 无 `goods_id`、无货值列。
+- **对账 1 去中文依赖**：`wv_stock.kuctype` 是 GBK 字节按 latin1 读出，任何中文等值过滤恒 0 行；改按 `(ku_wei_bian_ma, cus_code)` 聚合 `base_goodscount`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

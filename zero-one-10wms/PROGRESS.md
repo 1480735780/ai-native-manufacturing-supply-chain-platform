@@ -36,7 +36,7 @@
 
 ## 下一步
 
-- M1a 十片（F-018、F-019~F-027）与 **M1b 八片 F-028~F-035** 已收口；F-004 运行时基线已闭环。**TBD-1/TBD-3 退出证据现受数据量阻塞**：测试环境 `wm_ops_state_event` 仅 10 行/1 天、显式扫描 0.50、仅 `NORMAL` 一桶、0 峰值日，且含 `TEST-*`/`PROBE-*` 探针行（回放闸门整批拒绝）；`wm_om_notice_h/i`、`wm_notice_conf` 均 0 行，`md_cus` 仅 3 个货主。**2026-11-30 已由工程侧创建生产只读账号 `wms_s1_ro`（8 张表仅 SELECT，口令只存用户级环境变量与 gitignored 文件，不入库）并按用户指定把窗口定为 2026-11-30→2026-12-14**；预检 `NO-GO`（未来窗口无数据，回溯窗口仍只有 1 天/10 行/0.50），即**本环境无 14 天历史**，到期后需重跑预检或换有历史的生产库，不得为凑门槛造数。**渠道映射承接方案已出**（`harness/plans/s1-channel-mapping-acceptance.md`）：四级优先级规则表（`ORDER_CHANNEL`→`OWNER_THIRD`→`OWNER_CLASS_ORDER`→`OWNER_ONLY`→未命中 `UNKNOWN` Fail-Safe）+ TBD-3「京东/猫超 ≥40%」= 分层过采样配比（高门槛 ≥80 单）+ 小样本兜底条款（<80 单则高门槛 100% 全量复核、其余补足或拉长窗口）；**规则内容属业务前置门禁**（规则集 ≥80% 覆盖、≥20 张标定单据、渠道口径确认书、归口责任人），工程侧只承接求值器与留痕，5 条待实施项列在方案 §7，本轮未实施。缺口报告 `harness/evidence/EVIDENCE-GAP.md`、采集协议 `harness/plans/M1b-exit-evidence-plan.md`、生产入口 `harness/tools/prod_sampling.py`、闸门 `harness/tools/replay_backtest.py`。M2 冻结评审清单已备并于 2026-11-30 完成 31 项预审（`A/A-` 4 项、`B` 9 项、`C` 18 项，报告 `harness/evidence/M2-freeze-pre-review.md`）；预审四项前置：按真实库修订附录 F 列名、补「账本 DDL 草案（V023+）」作为评审附件、对账 1 口径去掉 `kuctype` 中文依赖、`TEST-*`/`PROBE-*` 数据一律不得作为数量比对证据。其余可推进项：`psycopg-pool` 待性能证据；F-002 的导入 xlsx / FastDFS / 托盘删除成功路径未覆盖。
+- M1a 十片（F-018、F-019~F-027）与 **M1b 八片 F-028~F-035** 已收口；F-004 运行时基线已闭环。**TBD-1/TBD-3 退出证据现受数据量阻塞**：测试环境 `wm_ops_state_event` 仅 10 行/1 天、显式扫描 0.50、仅 `NORMAL` 一桶、0 峰值日，且含 `TEST-*`/`PROBE-*` 探针行（回放闸门整批拒绝）；`wm_om_notice_h/i`、`wm_notice_conf` 均 0 行，`md_cus` 仅 3 个货主。**2026-11-30 已由工程侧创建生产只读账号 `wms_s1_ro`（8 张表仅 SELECT，口令只存用户级环境变量与 gitignored 文件，不入库）并按用户指定把窗口定为 2026-11-30→2026-12-14**；预检 `NO-GO`（未来窗口无数据，回溯窗口仍只有 1 天/10 行/0.50），即**本环境无 14 天历史**，到期后需重跑预检或换有历史的生产库，不得为凑门槛造数。**渠道映射承接方案已出**（`harness/plans/s1-channel-mapping-acceptance.md`）：四级优先级规则表（`ORDER_CHANNEL`→`OWNER_THIRD`→`OWNER_CLASS_ORDER`→`OWNER_ONLY`→未命中 `UNKNOWN` Fail-Safe）+ TBD-3「京东/猫超 ≥40%」= 分层过采样配比（高门槛 ≥80 单）+ 小样本兜底条款（<80 单则高门槛 100% 全量复核、其余补足或拉长窗口）；**规则内容属业务前置门禁**（规则集 ≥80% 覆盖、≥20 张标定单据、渠道口径确认书、归口责任人），工程侧只承接求值器与留痕，5 条待实施项列在方案 §7，本轮未实施。缺口报告 `harness/evidence/EVIDENCE-GAP.md`、采集协议 `harness/plans/M1b-exit-evidence-plan.md`、生产入口 `harness/tools/prod_sampling.py`、闸门 `harness/tools/replay_backtest.py`。M2 冻结评审清单已备并于 2026-11-30 完成 31 项预审（`A/A-` 4 项、`B` 9 项、`C` 18 项，报告 `harness/evidence/M2-freeze-pre-review.md`）；预审四项前置：按真实库修订附录 F 列名、补「账本 DDL 草案（V023+）」作为评审附件、对账 1 口径去掉 `kuctype` 中文依赖、`TEST-*`/`PROBE-*` 数据一律不得作为数量比对证据。**2026-11-30 16:20 已产出评审输入三件套草案**：`harness/plans/M2-appendix-F-revision-draft.md`（附录 F 修订）、`harness/plans/M2-ledger-ddl-draft-V023.sql`（账本 DDL 草案，**未纳入迁移目录**）、`harness/plans/M2-reconciliation-sql-draft.sql`（对账 1~4 口径）；18 项 C 的「载体缺失」已解除，但**载体齐备 ≠ 冻结通过**，仍需评审会逐项判定。评审会待裁四项：1.1 双键定义、2.1 `PUTAWAY`/`TRANSFER_*` 触发点范围、6.1/6.2 容忍度、6.3 **`chl_shl` 语义**（实测附录 F 的 `goods_qua × chl_shl = base_goodscount` 6 行仅 2 行成立，同单位比较 6/6 成立 → 裁定前 RECON_2 只告警不熔断）。另实测修正：批次事实源是收货 `wm_in_qm_i.goods_batch`（四张作业表都有 `goods_batch`，`wv_stock` 没有）；污染标记列是 `id`（`TEST-UP-0-*`/`TEST-DOWN-0-*`），`wm_to_down_goods.order_id` 46/46 为 NULL；批次维度 dev 6/6 全 unmatched，须等生产只读数据。其余可推进项：`psycopg-pool` 待性能证据；F-002 的导入 xlsx / FastDFS / 托盘删除成功路径未覆盖。
 - **M1b 仅限 dev 影子；M2（库存账本架构）待独立冻结；M3 live 未放行——三者均不得开工。**
 
 - 11-28 harness 重构小节已归档，见 `harness/progress-archive/2026-11-28.md`
@@ -51,21 +51,8 @@
 
 - F-032 降级总闸自动滞回小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-032.md`。
 - F-033 每日 12 项 KPI 聚合小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-033.md`
-## 本轮 F-034 协议级必测 5/6/7（M1b 第七片，2026-11-30）
-
-- 依据设计文档 §4.4「7 项协议级必测，未绿禁切对应阶段」的第 5、6、7 项；第 1~4 项由 F-019/F-020/F-022 覆盖。
-- 协议 5（三槽并发刷新）：12 个并发只 1 次令牌请求、三槽互不串槽、仓库进缓存键、未过期失败保留旧令牌、过期失败显式抛错；**顺带修掉一个真实缺陷**——全局 300s 刷新窗口对短寿命令牌（120s）会把每次都判成「快过期」，导致每拍重换令牌，现按「该令牌寿命一半与全局窗口取小」判定，并新增 `test_short_lived_token_does_not_stampede` 锁死。
-- 协议 6（ExecGrant 双密钥轮换）：窗口内 current/previous 都可验签；`previousKid` 清空后旧令牌立刻被拒；再度轮换时两代令牌可用；previous 密钥过短失败关闭。
-- 协议 7（SAVEPOINT 原子性，真实 PG）：嵌套事务内层冲突只回滚内层；`create_card` 证据非法时卡与事件都不落库、随后可重试成功；CAS 版本不匹配不改状态/版本/事件；同拍快照冲突保留首行。
-- 门禁：协议 5 8 例、协议 7 4 例、协议 6 的 Java 4 例；`./init.sh --java-test` **34 类全部实际执行 PASS**；全量 **899 passed / 12 skipped**（基线 887，+12）；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN。
-- 未覆盖：跨库补偿对账仍只有仓储级用例；三槽并发只在进程内验证；密钥轮换的运维编排与 Java 侧双 Mapper 事务中断未覆盖。
-## 本轮 F-035 TBD-1 轴一退出证据评估器（M1b 第八片，2026-11-30）
-
-- 依据 §4.2 TBD-1：显式扫描占比 ≥0.70、跨度 ≥14 天且峰值日 ≥2、`SIMPLE/NORMAL/COMPLEX` 每桶 n≥100 且 MAPE<0.20；三档缺一即 `INSUFFICIENT`，不拿乐观估计冒充已校准。
-- 落码：新增 `app/s1/backtest.py`（纯函数，剔除 `actual<=0`/缺字段/未知桶，MAPE=mean(|预测-实际|/实际)）；仓储加 `list_backtest_samples`；新增只读 `GET /agent/s1/backtest/exit-evidence`（管理/主管可读，服务令牌、班组、跨仓 403）。
-- 取证：真实 Agent+PG 调用，admin 与 `s1_sup_acc` 均 200 `INSUFFICIENT`（三桶样本 0、无可用样本、跨度 0 天、峰值日 0 天），`s1_ldr_acc`/`W99`/服务令牌分别 403；dev 回测表为空，故本片只能 `unit_pass`。
-- 测试与门禁：新增 16 例（12 纯函数 + 4 真实 PG/端点）；全量 **915 passed / 12 skipped**（基线 899，+16）；`--quick` 53 PASS；`--java-test` 34 类 PASS；`check-feature-json` features=35。
-- 已知约束：`chk_s1_backtest_actual_requires_explicit_scan` 决定库内实测时长只能来自显式扫描，占比 <0.70 的分支只在纯函数用例可达；MAPE 未按峰值日/班次加权。
+- F-034 协议级必测 5/6/7 小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-034.md`
+- F-035 TBD-1 轴一退出证据评估器小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-035.md`
 
 ## 本轮 F-002 C++ 储位修复与真实 8103 验收（2026-11-30）
 
@@ -76,3 +63,16 @@
 - 实测：`query-chuwei` 200/7 行/24 字段、`huo-qu-chu-wei-xiang-xi-xin-xi` 200、`query-store` 200/7 格（红绿正确）、`get-kongchuwei-list` 200/2 行、`query-usefulbin-list` 200/2 行、`DELETE shanchutuopan/not-exist-id` 200+9999（不再挂起）。
 - 真实浏览器（Chrome 158，admin 登录态，vite 3000 → 网关 10001 → 8103）：仓位图渲染 7 个格子（KW-A-01 红、KW-E-01 绿）、储位信息 7 行含所属客户 C001/产品属性/备注、空储位 2 行、可用储位 2 行；截图 `harness/evidence/assets/f002-{cangweitu,chuwei-info,kong-chuwei,keyong-chuwei}.png`。
 - 未覆盖：导入 xlsx 实传（需构造 28 列文件）、FastDFS 上传（`dfs_client_win.dll` 未实际调用）、托盘删除成功路径（无 dev 托盘数据）。
+
+## 本轮 M2 冻结准备三件套（2026-11-30 16:20）
+
+- 起因：用户问「还不能开工 M2 吗」。结论：**M2 实施不能开工**（冻结评审未过、M3 未放行），但评审输入可补齐。
+- 三份草案（**均为评审会附件，不是 M2 实施代码**，未纳入迁移目录、不会被任何调度器或测试执行）：
+  ① `harness/plans/M2-appendix-F-revision-draft.md` —— 附录 F 表 1 按真实库改列名（`bin_id`/`pro_data`/`om_notice_id`/`im_notice_id`、`bin_id_from`/`bin_id_to`）、7 类操作触发点、4 项待裁；
+  ② `harness/plans/M2-ledger-ddl-draft-V023.sql` —— 账本/明细/预留/对账四表草案（`uk_ledger_biz_idem`、`uk_lot_balance_key`、`chk_lot_qty_conserve`、`chk_reservation_high_gate_channel`、期初回填模板、灰度顺序）；
+  ③ `harness/plans/M2-reconciliation-sql-draft.sql` —— RECON_1~4 口径 SQL 与漂移熔断建议（RECON_1 绝对差 ≤0 且相对差 ≤0.5%；RECON_2 裁定前只告警；解除需连续 2 次 OK，滞回与 §4.1 总闸同构）。
+- 真实库只读实测（账号 `wms_s1_ro`，`zo_wms@192.168.89.128:3306`）：RECON_1 通过（按 `(ku_wei_bian_ma, cus_code)` 聚合 `wv_stock.base_goodscount` → 6 行，无中文依赖）；
+  RECON_2 附录 F 原表达式 6 行仅 2 行成立（4 行 DRIFT 全在 `chl_shl=50` 的 RL001），同单位比较 6/6 成立 → `chl_shl` 语义须裁定；
+  RECON_3 因 `order_id` 全 NULL 在 dev 无区分度；批次左连接 6/6 全 unmatched；污染标记列是 `id`。
+- 状态文件：`harness/evidence/M2-freeze-pre-review.md` 新增「冻结准备三件套」小节；`harness/plans/M2-freeze-checklist.md` 的 C 项标注「载体草案已备，待评审会判」并新增待裁四项。
+- 未做：未创建任何 M2 表、未写任何 M2 实施代码、未改附录 F 正文、未改设计文档。

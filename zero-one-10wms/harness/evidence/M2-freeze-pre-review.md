@@ -56,14 +56,40 @@
 
 ## 三、给评审会的四项前置建议
 
-1. **先修订附录 F（F-1/F-2）**：表 1 的列名按真实库改写（`bin_id`/`pro_data`/`om_notice_id`/`im_notice_id`、`wm_to_down_goods.bin_id_from|bin_id_to`），并明确「批次事实源是 `wm_to_up_goods.goods_batch`，不是 `wv_stock`」；`md_goods` 的 join 键写死 `shp_bian_ma`。
+1. **先修订附录 F（F-1/F-2）**：表 1 的列名按真实库改写（`bin_id`/`pro_data`/`om_notice_id`/`im_notice_id`、`wm_to_down_goods.bin_id_from|bin_id_to`），并明确「批次事实源是**收货 `wm_in_qm_i.goods_batch`**（批次在此生成），作业表沿用；`wv_stock` 无批次列须回连取回」；`md_goods` 的 join 键写死 `shp_bian_ma`（实测可用键为 `wv_stock.goods_id = md_goods.shp_bian_ma`）。
 2. **冻结材料必须附「账本 DDL 草案（V023+）」**：否则第 2/3/4/5/6 组共 16 项只能停在设计口径，无法在评审会上判「通过」。这属于评审输入补全，不是写 M2 代码。
 3. **对账口径去中文依赖（F-3）**：6.1 改写为按 `ku_wei_bian_ma` 聚合 `base_goodscount`；若坚持用 `kuctype`，先修编码或在 SQL 里显式转码，并把容忍度写进冻结材料。
 4. **把「TEST-* 数据不可作证据」写成冻结前置**（F-4）：评审时凡涉及数量比对的检查，一律引用生产只读采样批次（`harness/data/` 的 manifest），不得引用 dev 的 `TEST-UP-*`/`TEST-DOWN-*`/`PROBE-*`。
 
+## 三之二、冻结准备三件套（2026-11-30 16:20 补产出）
+
+用户 m10126 问「还不能开工 M2 吗」后确认：**M2 实施不能开工**（冻结评审未过、M3 未放行），
+但**评审输入可以补齐**。按 m10134 选定的范围产出三份草案，**均为评审会附件，不是 M2 实施代码**：
+
+| 产物 | 文件 | 解决哪几项 | 状态 |
+|---|---|---|---|
+| 附录 F 修订草案 | `harness/plans/M2-appendix-F-revision-draft.md` | 1.1、1.2、1.3、2.1、2.2、2.3、6.x | 草案，待评审会裁定 4 项 |
+| 账本 DDL 草案（V023+） | `harness/plans/M2-ledger-ddl-draft-V023.sql` | 2.x、3.x、4.x、5.x、9.x、10.x | 草案，**未纳入迁移目录、不会被执行** |
+| 对账口径定稿 SQL | `harness/plans/M2-reconciliation-sql-draft.sql` | 6.1、6.2、10.2 | RECON_1 已实跑通过；RECON_2 口径待裁定；RECON_3 dev 不可取证；RECON_4 载体未建 |
+
+对账 SQL 的真实库实测结论（只读账号 `wms_s1_ro`，`zo_wms@192.168.89.128:3306`）：
+
+- **RECON_1 通过**：按 `(ku_wei_bian_ma, cus_code)` 聚合 `wv_stock.base_goodscount` → 6 行，无中文依赖；
+- **RECON_2 口径存疑**：附录 F 的 `goods_qua × chl_shl = base_goodscount` 只有 2/6 成立，
+  4 行 DRIFT 全在 `chl_shl=50` 的 RL001；同单位比较 `goods_qua = base_goodscount` 则 6/6 成立
+  → `chl_shl` 语义须评审会裁定，裁定前只告警不熔断；
+- **RECON_3 dev 无区分度**：`wm_to_down_goods.order_id` 46/46 为 NULL，`NOT EXISTS wm_notice_conf`
+  恒判「全部在途」；42/46 行是 `TEST-DOWN-0-*`；
+- **批次维度不可取证**：`wv_stock` ← `wm_in_qm_i` / ← `wm_om_qm_i` 左连接均 6/6 unmatched；
+- **污染标记列 = `id`**（`TEST-UP-0-*` / `TEST-DOWN-0-*`），不是 `order_id`（全 NULL）。
+
+**结论：18 项 C 里 16 项的「载体缺失」已解除（DDL 草案 + 对账 SQL + 附录 F 修订草案齐备），
+但仍需评审会逐项判定为通过 —— 载体齐备 ≠ 冻结通过。** 新增待裁 4 项：1.1 双键定义、
+2.1 PUTAWAY/TRANSFER 触发点范围、6.1/6.2 容忍度、6.3 `chl_shl` 语义。
+
 ## 四、未做与边界
 
-- 未创建任何 M2 表、未写任何 M2 代码、未改附录 F（等评审会）。
+- 未创建任何 M2 表、未写任何 M2 代码、未改附录 F 正文（等评审会；本轮只产出**修订草案**）。- 三件套草案均**未纳入迁移目录**、未被任何调度器引用、未被任何测试执行。
 - `PUTAWAY`/`TRANSFER_*` 触发点未逐一锁定（j6 入库/移位链路较长，需要评审会指定范围后专项核对）。
 - 生产只读数据未获取，`6.2/6.3/5.3` 的表达式即使定稿也无法立即取证。
 - 补充（2026-11-30 14:20）：`S1EventType.Action` 的全部追加点已枚举（见 2.1 行），其中 5 条 COMPLETED 路径是账本 `PUTAWAY` 的候选触发点，冻结评审需逐条裁定「触发 / 不触发」。
