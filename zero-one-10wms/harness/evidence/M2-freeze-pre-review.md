@@ -23,7 +23,7 @@
 | 1 键与字段映射 | 1.1 双键定义 | **B** | F-1：源头字段名需按真实库重写；`pallet_id` 到底取 `bin_id` 还是 `ku_wei_bian_ma` 需评审定 |
 | | 1.2 桶枚举 | **C** | 无账本 DDL（F-5），枚举 CHECK 无载体 |
 | | 1.3 单位口径 | **B** | F-2：`md_goods` 无 `goods_id`，换算率 join 键必须改 `shp_bian_ma`；是否以 `base_unit` 为唯一口径需评审确认 |
-| 2 状态机完备性 | 2.1 触发点唯一 | **B** | 已核实 3 处（`TaskConfirm`→COMPLETED、`AcceptServiceImpl:91`/`ToShelvesServiceImpl:167`→`bin_sta='N'`、`ReceiptServiceImpl:86-94`→DEDUCT）；`PUTAWAY`/`TRANSFER_OUT+IN`/`TRANSFER_REVERT` 尚未锁定到具体类方法，需评审补全 |
+| 2 状态机完备性 | 2.1 触发点唯一 | **B** | 已核实 3 处业务点（`TaskConfirmServiceImpl:141`→COMPLETED、`AcceptServiceImpl:91`/`ToShelvesServiceImpl:167`→`bin_sta='N'`、`ReceiptServiceImpl:86-94`→DEDUCT）；`S1EventType.Action` 全仓 13 处引用已枚举：COMPLETED 5 处（`WmToDownGoodsServiceImpl:503`、`ReceiptServiceImpl:169`、`ManyReceiptsServiceImpl:215`、`LoadCheckServiceImpl:132`、`TaskConfirmServiceImpl:141`）、ASSIGNED 2 处（`TaskConfirmServiceImpl:86,112`）、STARTED 3 处（`S1OpsStateEventWriter:201`、`S1OutboundOpsService:67,130`）、REVERTED 1 处（`S1OpsStateEventWriter:185`），另 2 处在测试。账本的 `PUTAWAY`/`TRANSFER_OUT+IN`/`TRANSFER_REVERT` 需按这 5 条 COMPLETED 路径逐条判定是否触发，仍待评审圈定范围 |
 | | 2.2 禁止重复 ALLOCATE | **A** | F-6：`TaskConfirmServiceImpl.java:127-147` 无账本写 |
 | | 2.3 终态扣减唯一 | **A** | F-6：DEDUCT 仅 `addReceipt`（`wm_notice_conf`），与 `wm_om_notice_h` 分离 |
 | | 2.4 S1 四动作边界 | **C** | 需 `chk_lot_qty_conserve` 载体；M1a 只有只读/影子，无账本 |
@@ -66,3 +66,4 @@
 - 未创建任何 M2 表、未写任何 M2 代码、未改附录 F（等评审会）。
 - `PUTAWAY`/`TRANSFER_*` 触发点未逐一锁定（j6 入库/移位链路较长，需要评审会指定范围后专项核对）。
 - 生产只读数据未获取，`6.2/6.3/5.3` 的表达式即使定稿也无法立即取证。
+- 补充（2026-11-30 14:20）：`S1EventType.Action` 的全部追加点已枚举（见 2.1 行），其中 5 条 COMPLETED 路径是账本 `PUTAWAY` 的候选触发点，冻结评审需逐条裁定「触发 / 不触发」。
