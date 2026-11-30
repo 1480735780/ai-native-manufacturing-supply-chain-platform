@@ -11,6 +11,11 @@
 > 评审议程 / 测试计划 v0.2 / 附录 F 修订稿）口径已对齐 D1~D6，材料内部无残留矛盾；
 > 评审会只需**签署裁定 + 终签 Q1~Q5**，不必再逐份改口径。
 
+> **v0.4 变更（2026-11-30 22:44）**：**本评审会已会签完成**——D1~D6 全部「通过」，Q1/Q3/Q4/Q5「通过」，
+> **Q2「带条件通过」**（条件 = 上游 `om_sta` 完整枚举，整改项 R1）。二段结论：**架构可冻结 = 是 / 运行态可放行 = 否**。
+> 完整记录见 `harness/evidence/M2-freeze-signoff-2026-11-30.md`；签署已回填 `M2-freeze-checklist.md` §「评审签署」。
+> 本文件此后仅作会议材料留档，**不再作为待办**。
+
 ## 1. 材料索引（全部为草案，未实施）
 
 | # | 材料 | 文件 | 状态 |
@@ -39,13 +44,13 @@
 | # | 事项 | 选项/建议 | 缺证据时的影响 | 裁定结论（2026-11-30） |
 |---|---|---|---|---|
 | D1 | 余额主键与 `pallet_id` 来源 | 8 列主键 `(warehouse_code, storage_bucket, location_code, pallet_id, cus_code, goods_id, goods_batch, pro_data)`；`location_code`←`ku_wei_bian_ma`、`pallet_id`←`wm_to_up_goods.bin_id`/`wm_to_down_goods.bin_id_from`/`wm_om_qm_i.tin_id`；锁用 `FOR UPDATE` + `version` | 定错会撞键或错位记账 | **已裁定**：与建议一致。并发三层 = `version` 乐观锁 + 8 列主键 `FOR UPDATE` + §6.1 全局锁序；`ku_wei_bian_ma`=库位、`bin_id`=托盘，二者**不混用**。落位：`M2-ledger-ddl-mysql-draft.sql` 头注、`M2-state-machine-draft.md` §3.1、`M2-freeze-checklist.md` 1.1 |
-| D2 | `PUTAWAY`/`ALLOCATE` 触发范围 | `PUTAWAY`=j6 `ToShelvesServiceImpl`→`wm_to_up_goods`；`ALLOCATE`=生成 `wm_om_qm_i(bin_sta IN ('N','I'))`；`batchConfirmTask` 只置 `'Y'` 不重复 ALLOCATE；5 条 COMPLETED 路径逐条裁定 | 定错会把出库确认当入库上架 | **已收敛 + 2026-11-30 21:1x 跨栈核查更正**：五条路径归属已落 `M2-five-path-impact-list.md`（①`WmToDownGoodsServiceImpl:422`/`:439`（跃迁钩子 `:461-519`）=TRANSFER_OUT 侧、②`ReceiptServiceImpl:169`=DEDUCT 落点、③`ManyReceiptsServiceImpl:215`=暂不落、④`LoadCheckServiceImpl:132`=**`DEDUCT` 路 A 锚点**（T3 复核）、⑤`TaskConfirmServiceImpl:141`=不落；`PUTAWAY`=j6 `ToShelvesServiceImpl.batchShelf:257-299`）；**新增**：`ALLOCATE` 仓内写点 W1=`waveGen`（`POST /task-confirm/wave`）、`RELEASE` 载体 W2/W3/W4、仓外插入走小时级对账。既有两处结论**已更正**（证据 `harness/evidence/M2-write-point-check-2026-11-30.md`）。**`bin_sta` 枚举分表写死（21:4x）**：出库 `wm_om_qm_i` `I`=未分波次初值/`N`=已分波次待下架/`Y`=已确认下架，入库 `wm_in_qm_i` `N`=未上架/`I`=上架中/`Y`=已上架，见 `M2-five-path-impact-list.md` §2.0。**遗留 Q1~Q5 待终签** |
+| D2 | `PUTAWAY`/`ALLOCATE` 触发范围 | `PUTAWAY`=j6 `ToShelvesServiceImpl`→`wm_to_up_goods`；`ALLOCATE`=生成 `wm_om_qm_i(bin_sta IN ('N','I'))`；`batchConfirmTask` 只置 `'Y'` 不重复 ALLOCATE；5 条 COMPLETED 路径逐条裁定 | 定错会把出库确认当入库上架 | **已收敛 + 2026-11-30 21:1x 跨栈核查更正**：五条路径归属已落 `M2-five-path-impact-list.md`（①`WmToDownGoodsServiceImpl:422`/`:439`（跃迁钩子 `:461-519`）=TRANSFER_OUT 侧、②`ReceiptServiceImpl:169`=DEDUCT 落点、③`ManyReceiptsServiceImpl:215`=暂不落、④`LoadCheckServiceImpl:132`=**`DEDUCT` 路 A 锚点**（T3 复核）、⑤`TaskConfirmServiceImpl:141`=不落；`PUTAWAY`=j6 `ToShelvesServiceImpl.batchShelf:257-299`）；**新增**：`ALLOCATE` 仓内写点 W1=`waveGen`（`POST /task-confirm/wave`）、`RELEASE` 载体 W2/W3/W4、仓外插入走小时级对账。既有两处结论**已更正**（证据 `harness/evidence/M2-write-point-check-2026-11-30.md`）。**`bin_sta` 枚举分表写死（21:4x）**：出库 `wm_om_qm_i` `I`=未分波次初值/`N`=已分波次待下架/`Y`=已确认下架，入库 `wm_in_qm_i` `N`=未上架/`I`=上架中/`Y`=已上架，见 `M2-five-path-impact-list.md` §2.0。**Q1~Q5 已于 2026-11-30 22:44 终签（Q2 带条件）** |
 | D3 | 对账容忍度 | 建议 RECON_1/3 与守恒绝对差 = 0；RECON_2 语义裁定前只告警不熔断；熔断写 `reconcile_status='DRIFT_FROZEN'`，连续 2 次全 OK 解冻 | 过松会漏账，过紧会频繁熔断 | **已裁定**：基本单位数量 **0 容忍** → 任何非零差异即 `DRIFT_FROZEN` + 人工处置，**不得自动抹平**（禁 `UPDATE ... SET physical_qty=…`）。落位：`M2-reconciliation-sql-draft.sql` 头注 + §四、`M2-interface-contract-draft.md` §4、`M2-state-machine-draft.md` §4 |
 | D4 | `chl_shl` 语义 | 保留 §6.6 原公式（`goods_qua × chl_shl = base_goodscount`）为主判定；用「1 箱=12 瓶」的已知规格生产 SKU 判定；dev 实测设计公式 2/6、同单位 6/6 | 定错会全量误报或漏报 | **已裁定**：**保留设计公式为主判定**，不因 dev 样本巧合同剔除换算；同单位比较降为**诊断项**（只记录不熔断）。`chl_shl` 语义若与公式不符须走**设计文档变更流程**，不在实现里换公式。落位：`M2-reconciliation-sql-draft.sql` RECON_2 头注、`M2-freeze-checklist.md` 1.3/6.2 |
 | D5 | `channel_code` 落地形态 | 先 CSV 规则集（业务交付）后 M2 落表；未命中 `UNKNOWN` + `unknown_ratio` 监控 | 无映射则 TBD-3 分层抽样框不成立 | **已裁定（双轨）**：**P1** 上游透传 `wm_om_notice_h.channel_code`（该列**当前不存在**，上游改造未就位前 P1 永不命中）+ **P2~P5** 业务映射表 `s1_channel_mapping`（DDL 草案 `M2-ledger-ddl-mysql-draft.sql` §4，规则集 `harness/plans/channel-rules-template.csv`）；全部未命中 → `UNKNOWN` + `is_high_gate=false`。落位：`M2-interface-contract-draft.md` §3.1、`M2-state-machine-draft.md` I-5、`M2-ledger-ddl-mysql-draft.sql` §4 |
 | D6 | TBD-4 单价补录责任 | `md_goods` 无货值列；需业务补 `unit_cost_ref` 并给出 `cost_missing_ratio < 5%` 的时限 | 覆盖率门槛无法计算，M2 运行态不能放行 | **已裁定**：货值口径依赖 `md_goods.unit_cost_ref`（上游商品主数据/财务补录，**M2 不擅自 ALTER `md_goods`**）；硬门禁 `cost_missing_ratio < 5%` 才允许进入货值类判定；**货值与数量熔断分离**（缺失率 ≥5% 只阻断货值判定，不触发 `DRIFT_FROZEN`）。落位：`M2-ledger-ddl-mysql-draft.sql` 头注、`M2-interface-contract-draft.md` §1/§4、`M2-freeze-checklist.md` 6.5 |
 
-### 2.1 D2 遗留待终签问题（Q1~Q5）
+### 2.1 D2 终签问题（Q1~Q5，2026-11-30 22:44 已签）
 
 | # | 问题 | 备选 | 影响 |
 |---|---|---|---|
@@ -95,3 +100,17 @@ TBD-3 的每日取证已挂 **Windows 计划任务 `S1-Shadow-Daily-Capture`（�
 - M2 业务代码在正式冻结前不落库；
 - M3 `live` 继续禁止；
 - 影子/回放/对账数据不得以 `DEV_FIXTURE` 或合成数据充当退出证据。
+
+## 8. 会签结果（2026-11-30 22:44）
+
+| 项 | 结论 |
+|---|---|
+| D1~D6 | 全部**通过**（回填确认，口径见 §2「裁定结论」列） |
+| Q1 | **通过**：`WmToDownGoodsServiceImpl:422`/`:439` 为 `TRANSFER_OUT` 唯一触发点；T3 复核路径排除、归 `DEDUCT` 路 A |
+| Q2 | **带条件通过**：默认拒绝 + `md_om_sta_whitelist` 配置化，`复核完成` 为白名单首项；条件 = 上游 `om_sta` 完整枚举（整改项 R1），未满足前不得新增字面量 |
+| Q3 | **通过**：`RELEASE` 补埋点（W2/W3/W4）；`TRANSFER_REVERT` 第一版显式未闭合 + 漂移进对账登记 |
+| Q4 | **通过**：仓内 W1 同事务埋点 + 仓外小时级对账**并存** |
+| Q5 | **通过**：两档并存（≥95% 准入线 / ≥98%≥99% TBD-3 退出线） |
+| 二段结论 | **架构可冻结 = 是；运行态可放行 = 否**（TBD-1 NO-GO / TBD-3 1/7 天 / TBD-4 未开始） |
+| 整改项 | R1~R6（验收口径见 `harness/evidence/M2-freeze-signoff-2026-11-30.md` §4） |
+| 下一步 | 登记并开工 **F-039**（M2 第一片：账本 DDL），默认开关关闭、逐片合入 |

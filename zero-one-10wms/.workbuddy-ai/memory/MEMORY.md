@@ -363,6 +363,15 @@
 - **已固化的精确坐标**（此前误记过，勿再抄错）：`WmToDownGoodsServiceImpl` 两条 UPDATE **执行行** = `:422`（`updateByGoodsAndOrder`，方法体 `modifyAdPick` @416）/ `:439`（`updateBatchByGoodsAndOrder`，方法体 `modifyAdPickList` @432），共用跃迁钩子 `appendDownPickEvents` @461-519、其 `S1OpStateEvent.builder()` 起于 **`:500`**、**:503 是 `.action(S1EventType.Action.COMPLETED)`（不是 builder，更不是 UPDATE）**；`LoadCheckServiceImpl` 的 `OM_STA_REVIEWED` 在 `:56`、写 `om_sta` 在 `:103`；`ToShelvesServiceImpl:266` 是 `if ("Y".equals(item.getBinSta()))` 判定行、`continue` 在 `:267`。
 - 边界：复核器只证明「源码里存在这条断言」，**不**替代语义判断（`om_sta` 终态、`RELEASE` 是否真业务释放仍需评审会/上游确认）。
 
+### M2 冻结会签结论（2026-11-30 22:44，已生效）
+
+- 会签记录唯一出处：`harness/evidence/M2-freeze-signoff-2026-11-30.md`（签署已回填 `harness/plans/M2-freeze-checklist.md` §「评审签署」）；议程文件自此只作留档，不再当待办。
+- **二段结论**：**架构可冻结 = 是 / 运行态可放行 = 否**。前者放开「按附录 F 拆片实施代码」，后者仍卡 TBD-1（NO-GO）、TBD-3（1/7 天）、TBD-4（未开始）、`wm_om_notice_h.channel_code` 列不存在。
+- **D1~D6 全部通过**；**Q1/Q3/Q4/Q5 通过**；**Q2 带条件通过**——条件 = 上游出 `om_sta` 完整枚举（整改项 R1）；未满足前白名单只有 `复核完成` 一项，DEDUCT 走 TBD 允许的两路之一，**不得新增字面量**。
+- **APPROACH 判定速记（避免再去翻议程）**：Q1 `TRANSFER_OUT` 唯一触发点 = `WmToDownGoodsServiceImpl:422`/`:439`（T3 复核路径排除、归 `DEDUCT` 路 A）；Q3 `RELEASE` 补埋点（W2/W3/W4）、`TRANSFER_REVERT` 第一版显式未闭合 + 漂移登记；Q4 仓内 W1 同事务埋点 **与** 仓外小时级对账并存；Q5 渠道验收两档并存（≥95% 准入 / ≥98%≥99% TBD-3 退出）。
+- **实施硬约束**：默认开关 `s1.ledger.enabled=false`；不得 ALTER `md_goods`；对账 0 容忍、禁止自动抹平；`bin_sta` 必须按表取枚举；每片单独提交 + 独立证据文件。
+- **整改项 R1~R6 编号即登记号**（R1 `om_sta` 枚举 / R2 映射规则集 / R3 `unit_cost_ref` / R4 `channel_code` 列 / R5 TBD-1 窗口 / R6 TBD-3 影子）；任何一项未满足都不得把运行态写成"已放行"。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

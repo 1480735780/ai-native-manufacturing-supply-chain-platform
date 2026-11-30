@@ -96,6 +96,7 @@
 
 > **2026-11-30 评审反馈已裁定 D1/D3/D4/D5/D6**（详见各行「结论」列与 `M2-ledger-ddl-mysql-draft.sql` 头注）。
 > 剩余待终签项收敛为 Q1~Q5（`harness/plans/M2-five-path-impact-list.md` §3；Q5 = 渠道验收线分两档）。
+> **2026-11-30 22:44 已终签**：Q1/Q3/Q4/Q5 通过，Q2 带条件通过（整改项 R1）；见 `harness/evidence/M2-freeze-signoff-2026-11-30.md`。
 
 | # | 待裁 | 现状与影响 | 当前状态 |
 |---|---|---|---|
@@ -113,17 +114,20 @@
 | D4 | RECON_2 保留 `goods_qua × chl_shl = base_goodscount` 主判定，同单位比较降为诊断项 | `M2-reconciliation-sql-draft.sql` RECON_2 头注、`M2-freeze-checklist.md` 1.3/6.2 |
 | D5 | 渠道双轨：上游透传 `wm_om_notice_h.channel_code`（P1，列未就位）+ 业务映射表 `s1_channel_mapping`（P2~P5）；全未命中 → `UNKNOWN` | `M2-ledger-ddl-mysql-draft.sql` §4（映射表 DDL）、`M2-interface-contract-draft.md` §1/§3.1、`M2-state-machine-draft.md` I-5 |
 | D6 | 货值口径依赖 `md_goods.unit_cost_ref`（上游补录）；`cost_missing_ratio < 5%` 硬门禁；货值与数量熔断分离 | `M2-ledger-ddl-mysql-draft.sql` 头注、`M2-interface-contract-draft.md` §1/§4、`M2-freeze-checklist.md` 6.5 |
-| **Q5（待终签）** | **渠道验收线分两档**：**≥95% = 初版映射规则表准入线（进影子模式）**；**≥98%/≥99% = TBD-3 切硬预留退出线**（200 单 + 连续 7 天影子）；「80 单高门槛 → 允许错判 0」两档数学同源、不冲突 | `M2-outbound-01-channel-mapping-rulesheet.md` §7（§7.1/§7.2）、`s1-channel-mapping-acceptance.md` §5.0、`M2-freeze-review-agenda.md` §2.1 Q5 |
+| **Q5（已终签 2026-11-30）** | **渠道验收线分两档**：**≥95% = 初版映射规则表准入线（进影子模式）**；**≥98%/≥99% = TBD-3 切硬预留退出线**（200 单 + 连续 7 天影子）；「80 单高门槛 → 允许错判 0」两档数学同源、不冲突 | `M2-outbound-01-channel-mapping-rulesheet.md` §7（§7.1/§7.2）、`s1-channel-mapping-acceptance.md` §5.0、`M2-freeze-review-agenda.md` §2.1 Q5 |
 | **D2 附则（2026-11-30 21:4x）** | **`bin_sta` 枚举分表写死**：出库 `wm_om_qm_i` = `I` 未分波次初值 / `N` 已分波次待下架 / `Y` 已确认下架；入库 `wm_in_qm_i` = `N` 未上架待上架 / `I` 上架中 / `Y` 已上架。**同字母异义，F-039 开发必须按表取枚举** | `M2-five-path-impact-list.md` §2.0、`M2-appendix-F-revision-draft.md` §二.1、`harness/evidence/M2-write-point-check-2026-11-30.md` §5、`M2-interface-contract-draft.md` §2.2/§2.3、`M2-test-plan-draft.md` §2 造数前置 |
 
 ## 评审签署
 
+> **2026-11-30 22:44 已会签（带条件通过）**：完整记录见 `harness/evidence/M2-freeze-signoff-2026-11-30.md`。
+> D1~D6 全部「通过」；Q1/Q3/Q4/Q5「通过」；**Q2「带条件通过」**（条件 = 上游出具 `om_sta` 完整枚举，见整改项 R1）。
+
 | 项 | 内容 |
 |---|---|
-| 评审日期 | 待定 |
-| 结论 | 通过 / 带条件通过 / 退回（待填） |
-| 整改项 | 待填（编号 + 验收口径 + 责任人） |
-| 签署 | 待填 |
+| 评审日期 | **2026-11-30** |
+| 结论 | **带条件通过**（架构可冻结 = 是；运行态可放行 = **否**） |
+| 整改项 | **R1** 上游 `om_sta` 完整枚举（Q2 条件，责任：出库/回单业务方 + 上游 ERP）；**R2** 渠道映射规则集（≥80% 覆盖 / ≥95% 准入线，责任：业务方）；**R3** `md_goods.unit_cost_ref` 补录（`cost_missing_ratio < 5%`，责任：商品主数据/财务）；**R4** `wm_om_notice_h.channel_code` 列（责任：上游 ERP）；**R5** TBD-1 生产 14 天窗口；**R6** TBD-3 连续 7 天影子（当前 1/7）。验收口径见 `M2-freeze-signoff-2026-11-30.md` §4 |
+| 签署 | 评审会主任（用户，2026-11-30 会话指令）；记录人：实施 Agent |
 
 ## 冻结通过后的动作
 
