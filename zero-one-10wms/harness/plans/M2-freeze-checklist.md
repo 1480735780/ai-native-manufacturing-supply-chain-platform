@@ -5,7 +5,8 @@
 > 预审：2026-11-30 已完成 10 组 31 项核对，逐项判定见 `harness/evidence/M2-freeze-pre-review.md`；下表「结论」列填预审判定（A 已预审通过 / B 需评审会裁定 / C 缺前置条件），评审会的最终判定填在文末「评审签署」区。
 > 判定口径：每项都必须给出「通过 / 带条件通过（列整改项）/ 退回」三选一，并附证据位置；全部为「通过」或「带条件通过且整改项有验收口径」才能签署冻结。
 > 评审输入附件（2026-11-30 16:20 产出，均为**草案**，未纳入迁移目录、不会被执行）：
-> `harness/plans/M2-appendix-F-revision-draft.md`（附录 F 修订）、`harness/plans/M2-ledger-ddl-draft-V023.sql`（账本 DDL V023+）、`harness/plans/M2-reconciliation-sql-draft.sql`（对账 1~4 口径 SQL）。
+> `harness/plans/M2-appendix-F-revision-draft.md`（附录 F 修订）、`harness/plans/M2-ledger-ddl-mysql-draft.sql`（账本 DDL，**MySQL `zo_wms`**，归属 wms-j6）、`harness/plans/M2-reconciliation-sql-draft.sql`（对账 1~3 口径 SQL + 守恒自检）。
+> **2026-11-30 20:20 纠偏**：早期 `M2-ledger-ddl-draft-V023.sql`（PG `wms_agent.agent_s1_stock_*` 四表）已作废并 stub，原因见 `harness/evidence/M2-freeze-pre-review.md` 第五节（库放错、`bin_id`/`ku_wei_bian_ma` 混用、擅增设计外两表）。
 > 「结论」列中的 **预审 C** 表示缺前置条件；标注 **载体草案已备** 的项，其 DDL/SQL/口径载体已产出，**仍需评审会逐项判定为通过**。
 
 ## 1. 键与字段映射（严禁混用 `bin_id`）

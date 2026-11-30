@@ -296,6 +296,14 @@
 - 观测文件是**事实留痕**不是结论：TBD-3 看 `shadow.status`，TBD-1 看 `exitEvidence.status`；连续 7 天缺一天即不算通过。
 - 令牌同时要进网关 Redis `admin:token`（`/auth/oauth/token` 只发令牌不写校验键），令牌文件只放 gitignored `.runtime_tmp/`；终端显示中文乱码属控制台编码，JSON 为 UTF-8。
 
+
+### M2 账本落位与操作语义（2026-11-30 纠偏）
+
+- **账本在 MySQL `zo_wms`（归属 wms-j6），不在 PG `wms_agent`**：`s1_stock_lot_balance` / `s1_stock_reservation_ledger` 必须与 `wm_to_up_goods`/`wm_om_qm_i`/`wm_to_down_goods`/`wm_notice_conf` 同库同事务，跨库即破坏账实守恒（设计文档 §3.1(2)）。
+- **`bin_id` 与 `ku_wei_bian_ma` 不可互换**：`location_code` ← `ku_wei_bian_ma`（或 `wm_om_qm_i.bin_id`），`pallet_id` ← `wm_to_up_goods.bin_id`/`wm_to_down_goods.bin_id_from`/`wm_om_qm_i.tin_id`；余额表主键 8 列含 `goods_batch`/`pro_data`，并发锁用 `FOR UPDATE` + `version`，文档里不存在 `um_id`。
+- **7 类操作触发点（§6.6 附录 F）**：`PUTAWAY` = j6 `ToShelvesServiceImpl` 写 `wm_to_up_goods`；`ALLOCATE` = 生成待下架任务 `wm_om_qm_i(bin_sta IN ('N','I'))`；`RELEASE` = 删除未下架任务；`TRANSFER_OUT+IN` = 写 `wm_to_down_goods` 双边；`TRANSFER_REVERT` = 硬删/撤销未回单；`DEDUCT` = `wm_notice_conf`（`ReceiptServiceImpl`）或 `wm_om_notice_h`（`ManyReceiptsServiceImpl`）；**`TaskConfirmServiceImpl.batchConfirmTask` 只置 `bin_sta='Y'`，绝不重复触发 `ALLOCATE`**。
+- **对账 2 的 `chl_shl` 不得擅自移除**（箱规≠1 会全量误报）。实测 dev：`md_goods.chl_shl` = 1/1/50，6 行 `wv_stock.goods_qua == base_goodscount`（含 4 行 `chl_shl=50`），设计公式 2/6 MATCH、同单位 6/6 MATCH → 语义待用「1 箱=12 瓶」的已知规格生产 SKU 判定后再定公式。
+- 对账结论写回 `s1_stock_lot_balance.reconcile_status`、明细进 `op_type='RECONCILE_FIX'` 的流水行；**不擅增 `reconcile_run`/`reservation` 等设计外数据表**。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

@@ -93,3 +93,16 @@
 - `PUTAWAY`/`TRANSFER_*` 触发点未逐一锁定（j6 入库/移位链路较长，需要评审会指定范围后专项核对）。
 - 生产只读数据未获取，`6.2/6.3/5.3` 的表达式即使定稿也无法立即取证。
 - 补充（2026-11-30 14:20）：`S1EventType.Action` 的全部追加点已枚举（见 2.1 行），其中 5 条 COMPLETED 路径是账本 `PUTAWAY` 的候选触发点，冻结评审需逐条裁定「触发 / 不触发」。
+
+## 五、2026-11-30 20:20 纠偏记录（外部评审 + 自查）
+
+外部评审对本轮三件套提出 4 点质疑，逐条核实结果如下：
+
+| # | 质疑 | 核实结论 | 处置 |
+|---|---|---|---|
+| 1 | `PUTAWAY`/`ALLOCATE` 触发点写反 | **口头建议错、仓库草稿对**：§6.6 附录 F L500-505 明确 `PUTAWAY`=j6 `ToShelvesServiceImpl`→`wm_to_up_goods`、`ALLOCATE`=生成待下架任务 `wm_om_qm_i(bin_sta IN ('N','I'))`，且「`batchConfirmTask` 只置 `bin_sta='Y'`，绝不重复 ALLOCATE」；`M2-appendix-F-revision-draft.md` L36-37 已按此写；错的是我在对话里给的裁定建议 | 对话层面更正；文档无需改动 |
+| 2 | 账本 DDL 放 PG 而非 MySQL | **成立**：§3.1(2) 明确 `USE zo_wms`，两表归属 `wms-j6`，与 `wm_to_up_goods`/`wm_om_qm_i`/`wm_to_down_goods`/`wm_notice_conf` 同库同事务才能账实守恒 | `M2-ledger-ddl-draft-V023.sql`（PG 四表）已 stub 作废；新建 `M2-ledger-ddl-mysql-draft.sql`（MySQL 两表，逐列对齐 §3.1(2)） |
+| 3 | 双键混用 `bin_id`/`ku_wei_bian_ma`、漏批次主键、`um_id` 无依据 | **成立**：PK 是 8 列 `(warehouse_code, storage_bucket, location_code, pallet_id, cus_code, goods_id, goods_batch, pro_data)`；`location_code`←`ku_wei_bian_ma`、`pallet_id`←`wm_to_up_goods.bin_id`/`wm_to_down_goods.bin_id_from`/`wm_om_qm_i.tin_id`；全文档 grep `um_id` 0 命中 | 已按 8 列 PK 重写；并发锁改为行级 `FOR UPDATE` + `version` 乐观锁，不用 `um_id` |
+| 4 | 把 `chl_shl` 排除出对账公式会误报 | **方向成立**：§6.6 公式原文含 `COALESCE(md_goods.chl_shl,1)`，箱规≠1 时去掉必全量误报。**但事实描述不准**：实测 `md_goods.chl_shl` = 1/1/**50**（`RL001`=50）并非全为 1；6 行 `wv_stock.goods_qua` 与 `base_goodscount` **全部相等**（含 4 行 `chl_shl=50`），故设计公式 2/6 MATCH、同单位 6/6 MATCH | 对账 SQL 改为「设计公式为主判定 + 同单位比较为诊断 + 近 2 小时变更面扫描」，并写明 `chl_shl` 语义的判定方法（取 1 箱=12 瓶的已知规格生产 SKU 比对），不在语义未定时擅自改公式 |
+
+**顺带撤销的两处设计外造物**：`agent_s1_stock_reservation`（设计无此表，预留即余额表列）与 `agent_s1_stock_reconcile_run`（设计无此表，对账结论写回 `reconcile_status`、明细进 `op_type='RECONCILE_FIX'` 的流水行）。
