@@ -3,11 +3,11 @@
     {
       "date": "2026-11-30",
       "file": "2026-11-30.json",
-      "sha256": "db1791607fc6c55305f9765f0662abbfd45dd60d8e2c93d0331169f76c9afc51",
+      "sha256": "99709ebf4b72e8dc2d192ff259addae7afae308c3433bd83e447598291e2b5ed",
       "usable": true,
       "degraded": false,
       "shadowStatus": "INSUFFICIENT"
     }
   ],
-  "updatedAt": "2026-11-30T19:35:27.867979+08:00"
+  "updatedAt": "2026-11-30T20:14:07.299056+08:00"
 }

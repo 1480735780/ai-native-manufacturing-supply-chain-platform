@@ -304,6 +304,13 @@
 - **7 类操作触发点（§6.6 附录 F）**：`PUTAWAY` = j6 `ToShelvesServiceImpl` 写 `wm_to_up_goods`；`ALLOCATE` = 生成待下架任务 `wm_om_qm_i(bin_sta IN ('N','I'))`；`RELEASE` = 删除未下架任务；`TRANSFER_OUT+IN` = 写 `wm_to_down_goods` 双边；`TRANSFER_REVERT` = 硬删/撤销未回单；`DEDUCT` = `wm_notice_conf`（`ReceiptServiceImpl`）或 `wm_om_notice_h`（`ManyReceiptsServiceImpl`）；**`TaskConfirmServiceImpl.batchConfirmTask` 只置 `bin_sta='Y'`，绝不重复触发 `ALLOCATE`**。
 - **对账 2 的 `chl_shl` 不得擅自移除**（箱规≠1 会全量误报）。实测 dev：`md_goods.chl_shl` = 1/1/50，6 行 `wv_stock.goods_qua == base_goodscount`（含 4 行 `chl_shl=50`），设计公式 2/6 MATCH、同单位 6/6 MATCH → 语义待用「1 箱=12 瓶」的已知规格生产 SKU 判定后再定公式。
 - 对账结论写回 `s1_stock_lot_balance.reconcile_status`、明细进 `op_type='RECONCILE_FIX'` 的流水行；**不擅增 `reconcile_run`/`reservation` 等设计外数据表**。
+
+### 影子取证与 M2 冻结材料（2026-11-30 定稿）
+
+- 影子期每日取证入口是 `harness/tools/shadow_daily.py`（stdlib + redis），Windows 计划任务 `S1-Shadow-Daily-Capture` 每天 22:00 触发；它先刷新管理员令牌并写 Redis `admin:token`（否则网关判「凭证已注销」），再调 `shadow_observe.py capture/verify`。
+- 该任务依赖用户级环境变量 `WMS_SHADOW_ADMIN_PASSWORD` 与 `WMS_SHADOW_REDIS_PASSWORD`（不写仓库）；同日重跑会覆盖当天 json 并更新 `index.json` 的 sha，**引用 sha 时必须写明采集时刻**。
+- M2 冻结前材料共 6 份：清单 + 预审报告 + 附录 F 修订 + MySQL DDL + 对账 SQL + 接口契约/状态机/测试计划/评审议程；**全部是草案，未入迁移目录、未接调度**。
+- 冻结评审是两段结论：「架构可冻结」看材料与口径；「运行态可放行」看 TBD-1/3/4 是否 GO。TBD 未 GO 时只能冻结架构，不得放行运行态（§5 放行表 L351）。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
