@@ -372,6 +372,14 @@
 - **实施硬约束**：默认开关 `s1.ledger.enabled=false`；不得 ALTER `md_goods`；对账 0 容忍、禁止自动抹平；`bin_sta` 必须按表取枚举；每片单独提交 + 独立证据文件。
 - **整改项 R1~R6 编号即登记号**（R1 `om_sta` 枚举 / R2 映射规则集 / R3 `unit_cost_ref` / R4 `channel_code` 列 / R5 TBD-1 窗口 / R6 TBD-3 影子）；任何一项未满足都不得把运行态写成"已放行"。
 
+### F-039 已交付（M2 切片 1，2026-11-30 23:1x）
+
+- 三份迁移在 `zero-one-10wms/documents/02、项目需求/数据库/`：`migrate_s1_stock_lot_balance.sql`、`migrate_s1_stock_reservation_ledger.sql`、`migrate_s1_channel_mapping.sql`。风格沿用既有 `migrate_s1_exec_grant_used.sql`（`USE zo_wms;` + `CREATE TABLE IF NOT EXISTS` + 注释式回滚），**尚未对 `zo_wms` 执行**。
+- 冒烟：`python harness/tools/smoke_m2_ddl.py` → 把 `USE zo_wms;` 改写为 `s1_m2_ddl_smoke_<stamp>` 后执行，**34 PASS / exit 0**，收尾 DROP 并断言 `zo_wms` 的 `s1_stock*` 表前后为空。
+- 断言覆盖：8 列主键列序、`uk_ledger_biz_idem`、`uk_channel_mapping(priority,warehouse_code,match_key)`、`DECIMAL(14,3)`、`DATETIME(3)`、CHECK 真的拦截（3819）、重复幂等键（1062）、无 `reconcile_run` 表、无触发器。
+- 三个易踩坑：① `information_schema.COLUMNS` 的秒精度在 `DATETIME_PRECISION`，`NUMERIC_PRECISION` 对 DATETIME 为 NULL；② pymysql 带参数时 SQL 里的 `%` 会被当占位符 → `not enough arguments for format string`，`LIKE 'x%'` 一律改 Python 侧过滤；③ PowerShell 不支持 `python - <<'PY'` heredoc，也不要用 `python -c` 传含反引号的文本（反引号会被吃掉）。
+- 与草案差异（已记入证据）：未建 `uk_ledger_idem`（文档无此列，不臆造）；不在 DDL 拦 `channel_code='UNKNOWN'`（会误伤 `RECONCILE_FIX` 审计行，按草案留应用层）；不建 `reconcile_run` 表。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

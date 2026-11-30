@@ -9,6 +9,7 @@
 - `zowms_procedures.sql`：脚本包含一些参考存储过程，可选执行
 - `zowms_init*.sql`：系统初始化数据，必须执行
 - `zowms_test*.sql`：系统测试数据，可选执行
+- `migrate_*.sql`：增量表迁移（S1 Day0 状态事件、ExecGrant 防重放、M2 库存账本三表等），按上线顺序执行；M2 三张 `s1_stock*` / `s1_channel_mapping` 表默认不写入（`s1.ledger.enabled=false`），独立 schema 冒烟见 `harness/tools/smoke_m2_ddl.py`
 
 在执行 `SQL` 文件的时候如果运行报错的话，检查你的 `sql_mode` 是否删除了下面的选项：
 

@@ -106,3 +106,15 @@
 - **放行边界**：仅放开「按附录 F 拆片实施代码」（账本 DDL → 7 类操作服务 → 冲销与对账 → PolicyProvider 接入 → 影子回归）；**默认开关 `s1.ledger.enabled=false`**；`md_goods` 不 ALTER；对账 0 容忍不得自动抹平；M3 live 继续禁止。
 - **登记 F-039**（`feature_list.json`，`in_progress`）：M2 第一片 = 三份可执行 MySQL 迁移（`s1_stock_lot_balance` / `s1_stock_reservation_ledger` / `s1_channel_mapping`）+ 独立 schema 建表冒烟（断言主键列序、唯一键、字段类型，跑完销毁临时 schema，不触碰 `zo_wms`）。
 - 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；断言复核 `verify_m2_claims.py` **29 PASS / 0 FAIL**。未覆盖：DDL 尚未在 dev `zo_wms` 落库（本期只做独立 schema 冒烟）；F-039 之后各片未开工；M3 live 仍禁止。
+
+## 本轮 F-039 交付（M2 切片 1：三份 MySQL 迁移 + 独立 schema 冒烟）（2026-11-30 23:0x~23:1x）
+
+- **三份迁移落地**（`documents/02、项目需求/数据库/`，与既有 `migrate_s1_*.sql` 同风格：`USE zo_wms;` + `CREATE TABLE IF NOT EXISTS` + 尾部注释式回滚）：
+  - `migrate_s1_stock_lot_balance.sql`：8 列组合主键（D1，无 `um_id`/`balance_id` 代理键）+ `version` 乐观锁 + `storage_bucket`(ON_HAND/IN_TRANSIT) + 五个 `DECIMAL(14,3)` 数量列 + `chk_lot_qty_non_neg` / `chk_lot_qty_conserve` 两条 CHECK。
+  - `migrate_s1_stock_reservation_ledger.sql`：只追加流水，`uk_ledger_biz_idem(biz_idem_key)` 幂等键 + `op_type` 13 类 + 带符号 `delta_qty`；**不建 `reconcile_run` 表**（对账结论写回余额表 `reconcile_status`，明细以 `RECONCILE_FIX` 追加）。
+  - `migrate_s1_channel_mapping.sql`：D5 双轨的业务轨，`uk_channel_mapping(priority, warehouse_code, match_key)` + `is_high_gate`；P1（`wm_om_notice_h.channel_code`）仍缺列，属整改项 R4。
+- **冒烟器** `harness/tools/smoke_m2_ddl.py`：把迁移里的 `USE zo_wms;` 改写成一次性 schema 后执行（仓库文件保持"原样可上线"），断言 **主键列序 / 唯一键列序 / 类型（`DECIMAL(14,3)`、`DATETIME(3)` 走 `DATETIME_PRECISION` 列）/ CHECK 存在且真的生效（违规插入必须报 3819）/ 幂等键重复报 1062**，收尾 DROP 并复核 `zo_wms` 的 `s1_stock*` 表前后一致。
+- **实测**：MySQL 8.0.20（`sql_mode=STRICT_TRANS_TABLES,...`），**34 PASS / 0 FAIL / exit 0**；临时 schema `s1_m2_ddl_smoke_<stamp>` 已销毁，`zo_wms` 未被触碰。
+- **证据**：`harness/evidence/F-039.md`（含完整 PASS 列表、与草案的三处收敛差异、未验证边界）；`feature_list.json` 中 **F-039 置 `passing`**（39/39 passing，`in_progress` 为空）。
+- **明确未做**：未对 `zo_wms` 执行 DDL；Java 侧无 Mapper/Service 接线，`s1.ledger.enabled=false`；落位方式（Flyway / 手工 SQL / 启动 DDL）仍待评审，`wms-j6-stockln` 无迁移目录这一事实未改；期初回填未做。
+- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（缺 cmake，既有）；`smoke_m2_ddl.py` **34 PASS**；`verify_m2_claims.py` **29 PASS**。下一步：M2 切片 2（7 类操作服务 + 同事务记账），仍受"默认开关关闭 + 逐片证据"约束。
