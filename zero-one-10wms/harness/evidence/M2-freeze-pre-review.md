@@ -106,3 +106,16 @@
 | 4 | 把 `chl_shl` 排除出对账公式会误报 | **方向成立**：§6.6 公式原文含 `COALESCE(md_goods.chl_shl,1)`，箱规≠1 时去掉必全量误报。**但事实描述不准**：实测 `md_goods.chl_shl` = 1/1/**50**（`RL001`=50）并非全为 1；6 行 `wv_stock.goods_qua` 与 `base_goodscount` **全部相等**（含 4 行 `chl_shl=50`），故设计公式 2/6 MATCH、同单位 6/6 MATCH | 对账 SQL 改为「设计公式为主判定 + 同单位比较为诊断 + 近 2 小时变更面扫描」，并写明 `chl_shl` 语义的判定方法（取 1 箱=12 瓶的已知规格生产 SKU 比对），不在语义未定时擅自改公式 |
 
 **顺带撤销的两处设计外造物**：`agent_s1_stock_reservation`（设计无此表，预留即余额表列）与 `agent_s1_stock_reconcile_run`（设计无此表，对账结论写回 `reconcile_status`、明细进 `op_type='RECONCILE_FIX'` 的流水行）。
+
+## 六、2026-11-30 21:1x 补充更正（跨栈写入点核查后）
+
+> 本节更正**上面「2.1 触发点唯一」行**的两处引用，评审会以本节与 `harness/evidence/M2-write-point-check-2026-11-30.md` 为准：
+
+| # | 原表述 | 更正后 | 证据 |
+|---|---|---|---|
+| 1 | `COMPLETED` 路径含 `WmToDownGoodsServiceImpl:503` | `:503` 是**事件构造行**（`S1OpStateEvent.builder()`）；真实 UPDATE 在 **`:422`**（`modifyAdPick` 单条）/ **`:439`**（`modifyAdPickList` 批量），共用跃迁钩子 `appendDownPickEvents:461-519` | 证据 §2 T1/T2 |
+| 2 | `LoadCheckServiceImpl:132` → 不落账本 | **改判为 `DEDUCT` 路 A 锚点**：`LoadCheckMapper.xml:5-16` 一条 SQL 同时写 `wm_to_down_goods.goods_quaok` 与 `wm_om_notice_h.om_sta='复核完成'` | 证据 §2 T3 |
+| 3 | （此前 D2 结论）「`ALLOCATE` 本仓无写入点」 | **不成立**：仓内写点 W1 = `waveGen`（`POST /task-confirm/wave` → `update wm_om_qm_i set wave_id=?, bin_sta="N"`）；仓外插入走小时级对账 | 证据 §1 W1 |
+| 4 | （此前 D2 结论）「`RELEASE`/`TRANSFER_REVERT` 无埋点载体」 | **不成立**：删除路径 3 条载体 W2/W3/W4（W2 只删 `bin_sta='I'`；W4 硬删不回填 `wm_to_up_goods`、缺撤销原因） | 证据 §1 W2~W4 |
+
+- 该核查为**只读**（源码检索 + dev 只读 SQL），未修改任何业务代码；7 份 M2 冻结材料已同步更正。

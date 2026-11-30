@@ -37,11 +37,11 @@
 | 操作 | 触发点（真实列） | 余额变动 |
 |---|---|---|
 | `PUTAWAY` | `wm_to_up_goods` 新增行（`wm_to_up_id` + `goods_batch` + `bin_id`）；落点 `wms-j6-stockln/.../ToShelvesServiceImpl.java:257-299` `batchShelf(List<String> ids)`（`@Transactional`，按 `wm_to_up_id` 查重 → 天然幂等） | 批次 `ON_HAND` 增；幂等键 `PUTAWAY:wm_to_up_goods:<wm_to_up_id>` |
-| `ALLOCATE` | `wm_om_qm_i.bin_sta` 由 N 占用（`om_notice_id` + `wave_id`）。**本仓无写入点**：`insert into wm_om_qm_i` 全仓 0 命中 → 第一版只做期初回填/对账（Q4） | `RESERVED` 增、`ON_HAND` 不变（**不扣实物**） |
-| `RELEASE` | `wm_om_qm_i` 行释放（`om_notice_id`）——**无埋点载体**，第一版显式未闭合 + 人工处置（Q3） | `RESERVED` 减 |
-| `TRANSFER_OUT` + `TRANSFER_IN` | `wm_to_down_goods` 一行同时给出 `bin_id_from` / `bin_id_to`；写事件落点 `wms-j7-outgoodsmanage/.../WmToDownGoodsServiceImpl.java:503`（写事件条件 `goods_quaok`/`down_sta`/`base_goodscount` 任一真实跃迁，见 `:491-496`） | 同批在两个储位间搬运，`ON_HAND` 总量不变 |
-| `TRANSFER_REVERT` | 上行撤销单 —— `Action.REVERTED` 全仓只出现在事件计数 SQL，**无业务写入载体**；下架硬删（`removeDownGoods`）刻意不写事件 → 第一版显式未闭合 + 人工处置（Q3） | 反向搬运 |
-| `DEDUCT` | `wm_notice_conf` 新增行（`wm_notice_id`），数量解析 `hd_data`；唯一落点 `wms-j8-exportmana/.../ReceiptServiceImpl.java:169`（写点 `:87-94` addReceipt / `:112-130` importExcel；`:98-101` update、`:105-107` delete 不写） | `ON_HAND` 减 |
+| `ALLOCATE` | **仓内写点 W1**：`POST /task-confirm/wave` → `WmOmQmIMapper.xml:5-12` `waveGen`（`update wm_om_qm_i set wave_id=?, bin_sta="N"`）；仓外插入（上游 ERP，初值 `bin_sta='I'`）在仓内**无 insert 写点** → 该部分靠**小时级对账**（`bin_sta IN ('N','I')` 聚合）（Q4 已更正，2026-11-30 21:1x） | `RESERVED` 增、`ON_HAND` 不变（**不扣实物**） |
+| `RELEASE` | `wm_om_qm_i` 行释放（`om_notice_id`）——**载体已找到**：W2 `delMission`（`POST /task-confirm/del`）、W3 `removeNoticeH`（`POST /out-goods-manager/remove`）、W4 硬删（`downGoods`/`removeDownGoods`）→ 可补埋点闭合（Q3） | `RESERVED` 减 |
+| `TRANSFER_OUT` + `TRANSFER_IN` | `wm_to_down_goods` 一行同时给出 `bin_id_from` / `bin_id_to`；写事件落点 `wms-j7-outgoodsmanage/.../WmToDownGoodsServiceImpl.java:422`（单条）/`:439`（批量），共用跃迁钩子 `:461-519`（`goods_quaok`/`down_sta`/`base_goodscount` 任一真实跃迁，见 `:491-496`） | 同批在两个储位间搬运，`ON_HAND` 总量不变 |
+| `TRANSFER_REVERT` | 下架硬删 W4（`removeDownGoods`/`downGoods`）**有载体但语义未闭合**：刻意不写 S1 事件（缺权威撤销原因）、且**不回填 `wm_to_up_goods`**（账面漂移）；`Action.REVERTED` 仍只出现在事件计数 SQL → 第一版显式未闭合 + 人工处置（Q3） | 反向搬运 |
+| `DEDUCT` | **路 A（优先）**一键复核 `wms-j7-outgoodsmanage/.../LoadCheckMapper.xml:5-16`（同一条 SQL 写 `wm_to_down_goods.goods_quaok` + `wm_om_notice_h.om_sta='复核完成'`）；既有路 `wm_notice_conf` 新增行（`wm_notice_id`），数量解析 `hd_data`，落点 `wms-j8-exportmana/.../ReceiptServiceImpl.java:169`（写点 `:87-94` addReceipt / `:112-130` importExcel；`:98-101` update、`:105-107` delete 不写）。`om_sta` **默认拒绝**、白名单见 `M2-om-sta-whitelist-draft.md`（Q2） | `ON_HAND` 减 |
 | S1 四动作 | M2 才启用；M1a 全部 `dry_run`/影子 | 只读/影子，**不写账本** |
 
 **已核实的两条正面事实**（预审 A 项，保留）：
@@ -92,7 +92,7 @@
 |---|---|---|---|
 | 1.1 | **双键定义**：`pallet_id` 取 `bin_id` 还是 `ku_wei_bian_ma`？ | **D1 裁定**：账本余额键取 **`bin_id`**（物理储位主键），`ku_wei_bian_ma`（储位编码）仅作展示冗余列，**禁止混用**；余额键 = `(warehouse, cus_code, goods_id, goods_batch, bin_id)` | `M2-ledger-ddl-mysql-draft.sql`、`M2-state-machine-draft.md` §3.1、`M2-interface-contract-draft.md` §2.1 |
 | 1.2（并发） | 账本并发控制口径 | **D1 裁定**：8 列组合主键 + `version` 乐观锁 + `FOR UPDATE` 行锁 + 全局锁序（§6.1） | `M2-ledger-ddl-mysql-draft.sql` §2、`M2-state-machine-draft.md` §3.1 |
-| 2.1 | `PUTAWAY`/`TRANSFER_*` 的触发点范围 | **D2 已核查**（五条 `COMPLETED` 路径只读影响面）：① `WmToDownGoodsServiceImpl.java:503` → `TRANSFER_OUT` 触发点；② `ReceiptServiceImpl.java:169` → `DEDUCT` 唯一落点；③ `ManyReceiptsServiceImpl.java:215` / ④ `LoadCheckServiceImpl.java:132` / ⑤ `TaskConfirmServiceImpl.java:141` → **暂不落账本**；`PUTAWAY` 唯一落点 `ToShelvesServiceImpl.java:257-299`；`ALLOCATE` 本仓无写入点；`RELEASE`/`TRANSFER_REVERT` 无载体 | `M2-five-path-impact-list.md`（Q1~Q4 待终签）、`M2-state-machine-draft.md` §3 |
+| 2.1 | `PUTAWAY`/`TRANSFER_*` 的触发点范围 | **D2 已核查 + 2026-11-30 21:1x 跨栈核查更正**（五条 `COMPLETED` 路径只读影响面 + 证据 `harness/evidence/M2-write-point-check-2026-11-30.md`）：① `WmToDownGoodsServiceImpl.java:422`/`:439`（共用跃迁钩子 `:461-519`；原记 `:503` 是**事件构造行**不是 UPDATE）→ `TRANSFER_OUT` 触发点；② `ReceiptServiceImpl.java:169` → `DEDUCT` 落点（`wm_notice_conf`）；③ `ManyReceiptsServiceImpl.java:215` → **暂不落账本**；④ `LoadCheckServiceImpl.java:132` → **改判为 `DEDUCT` 路 A 锚点**（T3 复核同事务写 `goods_quaok` + `om_sta='复核完成'`）；⑤ `TaskConfirmServiceImpl.java:141` → **不落账本**；`PUTAWAY` 唯一落点 `ToShelvesServiceImpl.java:257-299`；**`ALLOCATE` 仓内写点 W1 = `waveGen`（`POST /task-confirm/wave`）**，仓外插入走小时级对账；**`RELEASE` 载体 W2/W3/W4**（语义未闭合）；`TRANSFER_REVERT` 载体 W4 有但缺撤销原因、不回填 `wm_to_up_goods` | `M2-five-path-impact-list.md`（Q1~Q4 待终签）、`M2-state-machine-draft.md` §3、`harness/plans/M2-om-sta-whitelist-draft.md`（Q2 白名单草案） |
 | 6.1/6.2 | 对账容忍度与漂移熔断阈值 | **D3 裁定**：**数量 0 容忍** —— 数量偏差 1 单位即 `DRIFT_FROZEN`；**禁止自动抹平**（不得写 `UPDATE ... SET physical_qty/allocated_qty`）；货值偏差不参与数量熔断 | `M2-reconciliation-sql-draft.sql` §四、`M2-state-machine-draft.md` §4 |
 | 6.3 | **`chl_shl` 的业务语义** | **D4 裁定**：主判定保留 `goods_qua × chl_shl = base_goodscount`；同单位比较降为诊断项 | `M2-reconciliation-sql-draft.sql` §二 |
 | （新增） | 渠道口径 | **D5 裁定**：双轨 —— P1 上游透传 `wm_om_notice_h.channel_code`（列未就位）+ P2~P5 业务映射表 `s1_channel_mapping`；全未命中 → `UNKNOWN` 且 `is_high_gate=false` | `M2-ledger-ddl-mysql-draft.sql` §4、`M2-state-machine-draft.md` §2 I-5 |

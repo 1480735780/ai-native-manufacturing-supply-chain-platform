@@ -11,7 +11,7 @@
 
 | # | 路径 | 表 | 业务语义 | 是否落账本 | 建议归类 |
 |---|---|---|---|---|---|
-| ① | `WmToDownGoodsServiceImpl:503` | `wm_to_down_goods` | 下架明细**结果更新**（数量/状态跃迁） | **是** | `TRANSFER_OUT` 侧触发点 |
+| ① | `WmToDownGoodsServiceImpl:422` / `:439`（事件钩子 `:503`） | `wm_to_down_goods` | 下架明细**结果更新**（数量/状态跃迁） | **是** | `TRANSFER_OUT` 侧触发点（**2026-11-30 21:1x 更正**：`:503` 是事件构造行，真实 UPDATE 在 `:422`/`:439`） |
 | ② | `ReceiptServiceImpl:169` | `wm_notice_conf` | 回单**新增** | **是** | `DEDUCT` 唯一落点 |
 | ③ | `ManyReceiptsServiceImpl:215` | `wm_om_notice_h` | 回单**状态跃迁**（`om_sta`） | **否**（暂不落） | 待定「回单完成」字面量白名单后再判 |
 | ④ | `LoadCheckServiceImpl:132` | `wm_om_notice_h` | 复核完成（`OM_STA_REVIEWED`） | **否** | 内部状态推进 |
@@ -20,13 +20,22 @@
 **额外结论（不在 5 条之列，但影响 D2 终签）**
 
 - `PUTAWAY` 唯一落点已锁定：j6 `ToShelvesServiceImpl.batchShelf`（写 `wm_to_up_goods`）。
-- `ALLOCATE` 在本仓**没有写入点**：`wm_om_qm_i` 行由上游 ERP/外部写入 → M2 只能读该行生成的入口或走 DB 侧触发。
-- `TRANSFER_REVERT` / 取消冲销**当前无埋点载体**：下架硬删路径刻意不写事件 → M2 必须补一处。
+- `ALLOCATE` 仓内**有真实写入点**（W1）：`POST /task-confirm/wave` → `WmOmQmIServiceImpl.genWave:55-77` → `WmOmQmIMapper.xml:5-12`
+  `update wm_om_qm_i set wave_id=?, bin_sta="N"`（波次生成 = 任务行进入「未上架/待下架」占用态）→ M2 可同事务埋点；
+  **仓外插入**（无 `INSERT INTO wm_om_qm_i`，行由上游 ERP 写入，初值 `bin_sta='I'`）只能靠**小时级对账作业**按
+  `wm_om_qm_i (bin_sta IN ('N','I'))` 汇总同步 `allocated_outbound_qty`。
+  **2026-11-30 21:1x 更正**：本行原记「本仓没有写入点」**不成立**（原判据只 grep 了 `insert into wm_om_qm_i`，漏掉 MyBatis XML 的 `update`）。
+- `RELEASE` / `TRANSFER_REVERT` **有载体但语义未闭合**：删除路径共 3 条载体 W2/W3/W4（详见 §2.3）；
+  `TRANSFER_REVERT` 侧（W4 硬删）**缺权威撤销原因**且**不回填 `wm_to_up_goods`** → 载体在、语义缺，评审会需裁定是否补原因字段。
 - 全仓 `Action.REVERTED` **只出现在计数 SQL 里**，没有任何业务代码写它 → 撤销链路无流水。
 
 ## 1. 五条 `COMPLETED` 路径逐条影响面
 
-### ① `WmToDownGoodsServiceImpl:503` —— 下架明细结果更新
+### ① `WmToDownGoodsServiceImpl:422` / `:439`（事件钩子 `:503`）—— 下架明细结果更新
+
+- **更正（2026-11-30 21:1x）**：本节原记 `:503`，那是**事件构造行**（`S1OpStateEvent.builder()`），不是 UPDATE 语句。
+  真实写点为 **`:422` `modifyAdPick`（单条 → `updateByGoodsAndOrder`）** 与 **`:439` `modifyAdPickList`（批量 → `updateBatchByGoodsAndOrder`）**，
+  二者共用跃迁钩子 `appendDownPickEvents`（`:461-519`）。→ **Q1 的答案：① 是 `TRANSFER_OUT` 落点，但有两条 Java 写入口。**
 
 - 文件：`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmToDownGoodsServiceImpl.java`
 - 事件字段：`stage=DOWN_PICK`、`entity=WM_TO_DOWN`、`entityType` 来自实体注解。
@@ -38,10 +47,11 @@
   - `WmToDownGoodsServiceImpl.java:188-194` `batchUpdateDownGoods`（批量更新）不写事件；
   - `WmToDownGoodsServiceImpl.java:196-211` `downGoods` / `removeDownGoods`（**硬删** `wm_to_down_goods`，同时 `wm_om_qm_i` 删除见 `zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmToDownGoodsMapper.xml:23`）不写事件。
 - 注释给出的理由：删除行无法配对、缺少权威撤销原因。
-- **M2 必须补的缺口**：硬删/撤销路径当前没有任何载体可挂 `TRANSFER_REVERT` 与 `RELEASE`。候选方案（评审会裁定）：
-  1. 在 `WmToDownGoodsServiceImpl.removeDownGoods` 内补写 `wm_ops_state_event`（`Action.REVERTED` 或新增动作码）；
-  2. 或在 DB 侧用 `binlog`/触发器补；
-  3. 或先以「撤销只能人工对账处置」落地，`TRANSFER_REVERT` 流水在 M2 第一版留空并显式记 `INSUFFICIENT`。
+- **M2 缺口（2026-11-30 21:1x 更正）**：硬删/撤销路径**有载体（W4，见 §2.3）但语义未闭合** ——
+  缺权威撤销原因字段，且硬删 `wm_to_down_goods` **不回填 `wm_to_up_goods`**（账面漂移）。候选方案（评审会 Q3 裁定）：
+  1. 在 `WmToDownGoodsServiceImpl.removeDownGoods` 内补写 `wm_ops_state_event`（`Action.REVERTED` 或新增动作码），并补记原因；
+  2. 或先以「撤销只能人工对账处置」落地，`TRANSFER_REVERT` 流水在 M2 第一版留空并显式记 `INSUFFICIENT`（**当前建议**）；
+  3. 无论哪条，撤销后不回填上架侧数量这一漂移源必须进对账登记。
   **在裁定前，不得声称「7 类操作已闭合」。**
 
 ### ② `ReceiptServiceImpl:169` —— 回单新增（`DEDUCT` 唯一落点）
@@ -71,7 +81,11 @@
 - 文件：`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/LoadCheckServiceImpl.java`
 - 事件字段：`stage=LOAD_RECHECK`、`entity=WM_OM_NOTICE`；表 `wm_om_notice_h`。
 - 行为：把 `om_sta` 置 `OM_STA_REVIEWED`（复核完成）。
-- 影响面判断：**复核状态推进，不是库存移动、也不是回单** → **不落账本**。
+- **新增事实（2026-11-30 21:1x 跨栈核查）**：`LoadCheckMapper.xml:5-16` 的复核是**一条 JOIN UPDATE**：
+  `UPDATE wm_to_down_goods a JOIN wm_om_notice_h b ON a.order_id=b.om_notice_id SET a.goods_quaok=?, b.om_sta='复核完成'`
+  → **同一条 SQL 同时写「实际完成数量」与「终态」** → 这是 `DEDUCT` **原子性最好的锚点**（路 A，见 Q2 白名单草案）。
+  它**不是** `TRANSFER_OUT`（复核不改库位/托盘，只补写数量与状态）。
+- 影响面判断：**复核状态推进本身不落 `TRANSFER_OUT`/`TRANSFER_IN`**；但作为 `DEDUCT` 的路 A 锚点，**建议纳入终签范围**（Q2）。
 - 可复用的价值：可作为 TBD-3 抽检样本的「已复核」信号（抽检框里优先取已复核单），但与账本无关。
 
 ### ⑤ `TaskConfirmServiceImpl:141` —— 出库任务确认
@@ -96,19 +110,36 @@
 - 事务后续：把 `wm_in_qm_i.bin_sta` 置 `'Y'`。
 - 注意：实体 `ToShelves` 的 `@TableName` 是 **`wm_in_qm_i`**（收货质检行），不是独立上架表。
 
-### 2.2 `ALLOCATE` 在本仓无写入点（重要边界）
+### 2.2 `ALLOCATE`：仓内有写点，仓外插入走对账（**2026-11-30 21:1x 更正**）
 
-- `grep "insert into wm_om_qm_i"` **全仓 0 命中**；`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmOmQmIMapper.xml` 只有 update/delete/select。
-- `wm_om_qm_i` 行由**上游 ERP / 外部系统写入**（`iom_notice_item` 关联 `wm_om_notice_i.id`）。
-- 影响面判断：**M2 不能在 Java 侧补 `ALLOCATE` 的 insert**；只能：
-  1. 在「读取到该任务行并生成下架任务」的入口补写 `ALLOCATE`（需要评审指认该入口；`S1OutboundOpsService.startOps` 读取 `wm_om_qm_i` 但它是「作业开始」上报，属 `STARTED` 语义，**不等于分配**，不得直接当 `ALLOCATE`）；
-  2. 或走 DB 侧触发/对账补偿（以 `wm_om_qm_i(bin_sta IN ('N','I'))` 聚合作为期初回填与对账口径，`ALLOCATE` 流水在第一版可留空并显式记 `INSUFFICIENT`）。
+- **更正**：本节原标题「`ALLOCATE` 在本仓无写入点」**不成立**。原判据 `grep "insert into wm_om_qm_i"` 全仓 0 命中，
+  只证明了「没有 insert」，却漏掉了 MyBatis XML 里 `update wm_om_qm_i` 的写法。跨栈核查证据：
+  `harness/evidence/M2-write-point-check-2026-11-30.md` §1。
+- **仓内写点 W1（可同事务埋点）**：
+  - `zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmOmQmIMapper.xml:5-12` `waveGen`
+    → `update wm_om_qm_i set wave_id=#{WaveId}, bin_sta="N", update_by=#{username}, update_name=#{realname}, update_date=#{updateTime}`
+  - 服务：`WmOmQmIServiceImpl.java:55-77` `genWave`；入口：`POST /task-confirm/wave`（`TaskConfirmController.java:74-79`）。
+  - 语义：**波次生成 = 任务行进入「未上架/待下架」占用态**（`bin_sta` 置 `'N'`，看板 `cur_pick` 同口径）→ 即占用生效时刻。
+- **仓外写点（不可埋点）**：仓内确无 `INSERT INTO wm_om_qm_i`；任务行由**上游 ERP / 外部系统**插入（`iom_notice_item` 关联 `wm_om_notice_i.id`，初值 `bin_sta='I'`）。
+  → 该部分只能靠**小时级对账作业**按 `wm_om_qm_i (bin_sta IN ('N','I'))` 聚合同步 `allocated_outbound_qty`（与 `wv_today_stock_move` 待下架口径同源）。
+- 影响面判断：**仓内同事务埋点 + 仓外对账兜底，两条并存**（评审会 Q4 裁定项，建议按此签）。
 - 另需澄清：`zero-one-10wms/wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/service/impl/AcceptServiceImpl.java:91` 的 `acceptDTO.setBinSta("N")` 写的是 `wm_in_qm_i`（收货质检），**不是 `ALLOCATE`**。
+- 另需澄清：`S1OutboundOpsService.startOps` 读取 `wm_om_qm_i` 但属 `STARTED` 语义，**不等于分配**，不得当 `ALLOCATE`。
 
-### 2.3 `RELEASE` / `TRANSFER_REVERT` 无埋点载体
+### 2.3 `RELEASE` / `TRANSFER_REVERT`：载体存在，语义未闭合（**2026-11-30 21:1x 更正**）
 
-- 见 ① 的两条刻意不埋点路径；`Action.REVERTED` 在全仓只出现在 `zero-one-10wms/wms-java/wms-common/src/main/java/com/zeroone/star/project/s1/event/S1OpsStateEventWriter.java:185` 的**计数 SQL** 里（用于推导 `attempt_seq`），没有任何业务代码写它。
-- 结论：`TRANSFER_REVERT` 与 `RELEASE` 在 M2 第一版**必须显式记为未闭合**，不能靠「事件表有 REVERTED 计数」反推存在业务写入。
+- **更正**：原标题「无埋点载体」**不成立** —— `wm_om_qm_i` 的删除路径共 3 条载体（证据：`harness/evidence/M2-write-point-check-2026-11-30.md` §1）：
+
+  | 载体 | 入口 | 语句 | 释放语义 |
+  |---|---|---|---|
+  | W2 | `POST /task-confirm/del` | `WmOmQmIMapper.xml:13-20` `delete ... where id in (...) and bin_sta="I"` | 取消「上架中」任务；**`bin_sta='N'` 的行无删除入口** → 非完整释放路径 |
+  | W3 | `POST /out-goods-manager/remove` | `WmOmNoticeHServiceImpl.java:115` `wmOmQmIMapper.delete(... om_notice_id)`（级联删明细与单头） | 按单号撤销出库通知单 |
+  | W4 | `POST /outgoodsmanage/wm-to-down-goods/down-goods`、`GET .../delete-down-goods` | `WmToDownGoodsMapper.xml:15-21` / `:22-25` 硬删 | 硬删下架明细/任务 |
+
+- **语义缺口（仍然成立）**：① 删除行无法再作配对样本；② **无权威撤销原因**（`WmToDownGoodsServiceImpl.java:196-211` 注释自述「没有权威的『撤销原因』可供落 REVERTED 语义」）；
+  ③ W4 硬删 `wm_to_down_goods` **不回填 `wm_to_up_goods`** → 撤销后账面与实物可能漂移，须在 M2 对账中显式登记。
+- `Action.REVERTED` 在全仓只出现在 `zero-one-10wms/wms-java/wms-common/src/main/java/com/zeroone/star/project/s1/event/S1OpsStateEventWriter.java:185` 的**计数 SQL** 里（用于推导 `attempt_seq`），没有任何业务代码写它（此条不变）。
+- 结论：`RELEASE` 流水**可闭合**（载体明确）；`TRANSFER_REVERT` 在 M2 第一版**仍需显式记为未闭合**（缺原因字段 + 不回填库存），不得靠「事件表有 REVERTED 计数」反推存在业务写入。
 
 ### 2.4 其它只读确认（用于排除误挂）
 
@@ -117,14 +148,14 @@
 - 在途口径实现：`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/s1/mapper/S1OpsQueryMapper.java:49-62` 用 `NOT EXISTS (SELECT 1 FROM wm_notice_conf c WHERE c.wm_notice_id = d.order_id)` 判未回单 → 与 RECON_3 一致。
 - 库存视图 `wv_stock`（`zero-one-10wms/wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/entity/WvStock.java`）**没有 `goods_batch`**（只有 `goods_pro_data`）→ 批次级余额不能只靠库存视图，须以 `wm_to_up_goods.goods_batch` 为准。
 
-## 3. 终签时需要评审会回答的问题（本清单收敛为 4 条）
+## 3. 终签时需要评审会回答的问题（本清单收敛为 4 条 · 2026-11-30 21:1x 已补核查结论）
 
-| # | 问题 | 影响 |
-|---|---|---|
-| Q1 | ① 是否作为 `TRANSFER_OUT` 的唯一触发点？ | 决定账本 `TRANSFER_OUT/IN` 双边流水的起点 |
-| Q2 | ③ 的「回单完成」`om_sta` 字面量白名单能否给出？给出则 `DEDUCT` 双路，否则只认 ② | 决定 `DEDUCT` 是否需要第二条幂等键族 |
-| Q3 | `RELEASE` / `TRANSFER_REVERT` 采用「补埋点」还是「第一版显式未闭合 + 人工对账处置」？ | 决定 M2 第一版能否声称「7 类操作闭合」 |
-| Q4 | `ALLOCATE` 采用「读取入口补写」还是「第一版只做期初回填与对账」？若选前者，指认具体入口 | 决定 `allocated_outbound_qty` 是否有流水来源 |
+| # | 问题 | 核查结论（2026-11-30，证据 `harness/evidence/M2-write-point-check-2026-11-30.md`） | 评审会需拍板的点 |
+|---|---|---|---|
+| Q1 | ① 是否作为 `TRANSFER_OUT` 的唯一触发点？ | **是，但有两条 Java 写入口**：`:422`（单条 `modifyAdPick`）/ `:439`（批量 `modifyAdPickList`），共用跃迁钩子 `:461-519`；原记的 `:503` 是**事件构造行**不是 UPDATE。另有 T3 复核路径也写 `goods_quaok`（属 `DEDUCT` 路 A，不属移位） | 确认「① 为 `TRANSFER_OUT` 落点（双入口同钩子）」+ 确认 T3 归 `DEDUCT` 路 A |
+| Q2 | ③ 的「回单完成」`om_sta` 白名单能否给出？ | 白名单草案已出：`harness/plans/M2-om-sta-whitelist-draft.md`。本仓可证据化终态**只有 `复核完成`**；「已发运/已回单」在代码与 dev 库**均无证据**（dev `wm_om_notice_h` **0 行**，无法反推枚举） | 确认「默认拒绝 + 配置化白名单」；确认 `复核完成` 为白名单第 1 项（方案 A）；**上游需提供** `om_sta` 完整枚举表及「已发运/已回单」对应字段 |
+| Q3 | `RELEASE` / `TRANSFER_REVERT` 补埋点还是显式未闭合？ | `RELEASE` **有 3 条载体**（W2 `delMission` / W3 `removeNoticeH` / W4 硬删）→ 可闭合；`TRANSFER_REVERT` 载体有（W4）但**缺权威撤销原因**且**硬删不回填 `wm_to_up_goods`**（账面漂移）→ 语义未闭合 | 确认 `RELEASE` 在 W2/W3/W4 补埋点；确认 `TRANSFER_REVERT` 第一版留空 + 显式 `INSUFFICIENT` + 漂移源进对账登记 |
+| Q4 | `ALLOCATE` 读取入口补写还是只做期初回填与对账？ | **既有结论更正**：仓内**有**写点 **W1**（`POST /task-confirm/wave` → `waveGen` 置 `bin_sta='N'`）；仓外**无 insert**（行由上游插入，初值 `bin_sta='I'`） | 确认「仓内同事务埋点（W1）+ 仓外小时级对账兜底」两条并存 —— 仓内部分**无需等 S3**，与评审「不强造假入口」的方向不冲突 |
 
 ## 4. 未做与边界
 

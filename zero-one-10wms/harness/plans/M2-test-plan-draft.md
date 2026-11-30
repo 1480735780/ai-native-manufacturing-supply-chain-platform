@@ -23,11 +23,11 @@
 | 操作 | 正向 | 反向（必须被拒） |
 |---|---|---|
 | `PUTAWAY` | 余额 `physical +q`、流水 1 行、`version +1`；幂等键 `PUTAWAY:wm_to_up_goods:<wm_to_up_id>` 重复投递只记一次 | 数量来源全 NULL → 拒绝且业务回滚；同 `wm_to_up_id` 重放 → 不重复记账；`ku_wei_bian_ma`（储位编码）与 `bin_id`（物理储位主键）混用 → 拒绝 |
-| `ALLOCATE` | 本仓**无写入点**（`insert into wm_om_qm_i` 全仓 0 命中）→ 第一版只做期初回填/对账，`RESERVED` 口径可查 | `TaskConfirmServiceImpl.batchConfirmTask` 路径**不得**触发；`AcceptServiceImpl`（写 `wm_in_qm_i`）与 `S1OutboundOpsService.startOps`（`STARTED` 语义）**不得**当 ALLOCATE 触发点 |
-| `RELEASE` | `allocated -q` | 对已 `'Y'` 确认的任务 → 拒绝；扣到负数 → 拒绝 |
-| `TRANSFER_OUT+IN` | 双边各 1 行、总量不变；触发点 `WmToDownGoodsServiceImpl.java:503`（写事件条件见 `:491-496`） | 只写一侧 → 回滚；目标批次 `DEDUCT` 后 → 拒绝 |
-| `TRANSFER_REVERT` | 第一版**显式未闭合**（`Action.REVERTED` 无业务写入载体）→ 断言零流水并进入人工处置队列 | 不得凭空生成还原流水；不得把下架硬删（`removeDownGoods`）当成 REVERT |
-| `DEDUCT` | 仅 `wm_notice_conf` 一路（`ReceiptServiceImpl.java:169`，写点 `:87-94` / `:112-130`）：`IN_TRANSIT -q` | 更新/删除回单 → 不埋点（断言零流水）；`wm_om_notice_h.om_sta` 跃迁（`ManyReceiptsServiceImpl.java:215`）在白名单给出前**不得**记 DEDUCT |
+| `ALLOCATE` | **仓内写点 W1**：`POST /task-confirm/wave` → `waveGen` 置 `bin_sta='N'` → `allocated +q`、流水 1 行；仓外插入部分由**小时级对账**按 `bin_sta IN ('N','I')` 聚合同步 | `TaskConfirmServiceImpl.batchConfirmTask` 路径**不得**触发；`AcceptServiceImpl`（写 `wm_in_qm_i`）与 `S1OutboundOpsService.startOps`（`STARTED` 语义）**不得**当 ALLOCATE 触发点 |
+| `RELEASE` | `allocated -q`（W2/W3/W4 三条载体各记一次） | 对已 `'Y'` 确认的任务 → 拒绝；扣到负数 → 拒绝 |
+| `TRANSFER_OUT+IN` | 双边各 1 行、总量不变；触发点 `WmToDownGoodsServiceImpl.java:422`（单条）/`:439`（批量），跃迁判定见 `:491-496` | 只写一侧 → 回滚；目标批次 `DEDUCT` 后 → 拒绝 |
+| `TRANSFER_REVERT` | 第一版**显式未闭合**（W4 硬删有载体但**缺权威撤销原因**、且**不回填 `wm_to_up_goods`**）→ 断言零流水并进入人工处置队列 | 不得凭空生成还原流水；不得把下架硬删（`removeDownGoods`）当成 REVERT |
+| `DEDUCT` | **路 A（优先）**一键复核 `LoadCheckMapper.xml:5-16`（同一条 SQL 写 `goods_quaok` + `om_sta='复核完成'`）+ 既有路 `ReceiptServiceImpl.java:169`（写点 `:87-94` / `:112-130`）：`IN_TRANSIT -q` | 更新/删除回单 → 不埋点（断言零流水）；`om_sta` 不在白名单 → **默认拒绝**，不记 DEDUCT；`已删除`/作废态 → 严禁扣减实物 |
 | 守恒 | `I-3` 边界值相等 → 通过 | 越界 1 单位 → 拒绝 + 冻结 |
 | 加锁 | 并发两事务按 8 列字典序 → 无死锁 | 反向加锁顺序 → 由代码审查 + 压测发现（不允许人工绕序） |
 
@@ -81,12 +81,12 @@
 
 ### 7.1 承接 D2 影响面清单的 Q1~Q4（见 `M2-five-path-impact-list.md` §3）
 
-| # | 待裁 | 影响到的用例 |
-|---|---|---|
-| Q1 | `WmToDownGoodsServiceImpl.java:503` 是否作 `TRANSFER_OUT` 唯一触发点 | §2 `TRANSFER_OUT+IN` 行 |
-| Q2 | `wm_om_notice_h.om_sta` 跃迁（`ManyReceiptsServiceImpl.java:215`）白名单能否给出 → 决定 `DEDUCT` 是否双路 | §2 `DEDUCT` 行、S-D5 |
-| Q3 | `RELEASE` / `TRANSFER_REVERT` 补埋点，还是第一版显式未闭合 + 人工处置 | §2 `RELEASE` / `TRANSFER_REVERT` 行 |
-| Q4 | `ALLOCATE` 补写入点，还是只做期初回填/对账 | §2 `ALLOCATE` 行 |
+| # | 待裁 | 核查结论（2026-11-30 21:1x 跨栈核查后） | 影响到的用例 |
+|---|---|---|---|
+| Q1 | `TRANSFER_OUT` 的唯一触发点在哪 | `WmToDownGoodsServiceImpl.java:422`（单条 `modifyAdPick`）/ `:439`（批量 `modifyAdPickList`）**共用跃迁钩子** `:461-519`；原记的 `:503` 是**事件构造行**不是 UPDATE；另有 T3 复核 `LoadCheckMapper.xml:5-16` 也写 `goods_quaok`，但归 `DEDUCT` 路 A 不归移位 | §2 `TRANSFER_OUT+IN` 行 |
+| Q2 | `wm_om_notice_h.om_sta` 跃迁白名单能否给出 → 决定 `DEDUCT` 是否双路 | 白名单**草案已出**（`harness/plans/M2-om-sta-whitelist-draft.md`）：Fail-Safe 默认拒绝、配置化 `md_om_sta_whitelist`、白名单第 1 项 = `复核完成`、路 A（复核同事务）优先 + 路 B（回单补录）、禁「先扣后冲正」；「已发运/已回单」字面量**待业务给权威枚举** | §2 `DEDUCT` 行、S-D5 |
+| Q3 | `RELEASE` / `TRANSFER_REVERT` 补埋点，还是第一版显式未闭合 + 人工处置 | 载体已确认：`RELEASE` = W2/W3/W4 三条删除路径（其中 W2 只删 `bin_sta='I'`）；`TRANSFER_REVERT` = W4 硬删，**缺撤销原因、不回填 `wm_to_up_goods`** → 载体在、语义缺 | §2 `RELEASE` / `TRANSFER_REVERT` 行 |
+| Q4 | `ALLOCATE` 补写入点，还是只做期初回填/对账 | 仓内**有**写点 W1 = `waveGen`（`POST /task-confirm/wave` → `update wm_om_qm_i set wave_id=?, bin_sta="N"`）→ 可同事务埋点；**仓外插入**（无 `INSERT INTO wm_om_qm_i`）只能小时级对账汇总 | §2 `ALLOCATE` 行 |
 
 > 未终签前，相关用例按「第一版显式未闭合 + 人工处置」口径准备，不写自动补账逻辑。
 

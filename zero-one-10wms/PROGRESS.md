@@ -70,11 +70,11 @@
 - 真实 dev：2026-11-29 无批次 → `INSUFFICIENT`（不给 0）；2026-11-30 三个 dev 批次 18 样本 → `unknownRatio=0.333333`、`ruleEvaluated=6`、`configMapEvaluated=12`、`highGateSamples=6`、`reviewed=4`，并带「高于 10% 目标」原因。
 - 未覆盖：前端展示、业务规则集、10% 目标确认、订单级 200 单数据源（TBD-3 仍 INSUFFICIENT）。
 
-## 本轮 M2 评审裁定落地与影子取证只读化（2026-11-30）
+## 本轮 M2 跨栈写入点核查与评审输入（2026-11-30 21:1x~21:3x）
 
-- D2 只读影响面清单已出：`harness/plans/M2-five-path-impact-list.md` 逐条给出五条 `COMPLETED` 路径的源码 file:line 与归属（`WmToDownGoodsServiceImpl.java:503`→TRANSFER_OUT 触发点、`ReceiptServiceImpl.java:169`→DEDUCT 唯一落点、`ManyReceiptsServiceImpl.java:215`/`LoadCheckServiceImpl.java:132`/`TaskConfirmServiceImpl.java:141`→暂不落账本），另锁定 PUTAWAY（`ToShelvesServiceImpl.java:257-299`），并如实记录 ALLOCATE 本仓无写入点、RELEASE/TRANSFER_REVERT 无埋点载体；遗留 Q1~Q4 待评审会终签。
-- D1/D3/D4/D5/D6 裁定已落进 **8 份 M2 材料**并对齐口径（账本 DDL 草案新增 `s1_channel_mapping`、对账 SQL（RECON_2 主判定保留公式 + 数量 0 容忍）、接口契约、状态机 §3.1、冻结清单、评审议程 v0.3、测试计划 v0.2 新增 §2.1 裁定专项用例 S-D1/S-D3/S-D4/S-D5/S-D6、附录 F 修订稿 §四改为 D1~D6 裁定对照表 + §六 渠道/货值口径）；评审会只需签署裁定并终签 Q1~Q4。
-- 影子取证改 dev-only + 专用只读账号：新建 `s1_shadow_ro`（dev 库 `t_s_base_user`/`t_s_user`/`t_s_role_user`，绑 `s1_sup`，该角色 `t_s_role_function` 无资源授权），口令只存用户级环境变量 `WMS_SHADOW_RO_PASSWORD`（明文不入库、不落文件）；原 `WMS_SHADOW_ADMIN_PASSWORD` 已从机器环境删除。
-- `harness/tools/shadow_daily.py` 加硬护栏：base URL 主机必须是回环地址（否则退出码 2）、默认账号 `s1_shadow_ro`、用 admin 必须显式 `--allow-admin-account`；Redis 校验键写 `s1_shadow_ro:token`，不再覆写 `admin:token`（实测前后 `admin:token` 700 字符不变）。
-- 计划任务 `S1-Shadow-Daily-Capture` 动作已更新（显式 `--username s1_shadow_ro`），2026-11-30 手动 `/run` 实测 `LastTaskResult=0`，日志 `harness/data/shadow-observations/daily.log`。
-- F-038 影子期每日观测取证小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-038.md`；本轮未写任何 M2 实施代码。
+- **跨栈只读核查**（Java + C++ + DB 三层，未改任何业务代码）：证据 `harness/evidence/M2-write-point-check-2026-11-30.md` —— `wm_om_qm_i` 仓内 5 个写点 W1~W5、`wm_to_down_goods`/`wm_om_notice_h` 的 T1~T5、C++ 栈 0 命中、DB 侧 7 个存储过程 0 写入 / 0 触发器、`bin_sta`（`N`=未上架待下架 / `I`=上架中 / `Y`=已确认下架）与 `om_sta` 现状。
+- **更正 D2 两处结论**：①「ALLOCATE 本仓无写入点」**错** → 仓内写点 W1 = `waveGen`（`POST /task-confirm/wave` → `update wm_om_qm_i set wave_id=?, bin_sta="N"`）可同事务埋点，仓外插入（无 `INSERT INTO wm_om_qm_i`）走**小时级对账**汇总；②「RELEASE/TRANSFER_REVERT 无埋点载体」**错** → 删除路径 3 条载体 W2/W3/W4（W2 只删 `bin_sta='I'`；W4 硬删不回填 `wm_to_up_goods`、缺撤销原因 → 载体在、语义未闭合）。另更正 `:503` 是事件构造行（真实 UPDATE 在 `:422`/`:439`）、`LoadCheckServiceImpl:132` 改判为 `DEDUCT` 路 A 锚点。
+- **7 份 M2 材料 + 渠道承接文档已同步更正**（影响面清单 / 接口契约 / 状态机 / 测试计划 §7.1 / 附录 F §四 2.1 / 冻结清单 §2.1 §5.2 / 评审议程 §1 §2 §2.1 §3）；归档 `harness/progress-archive/2026-11-30.md` 与预审证据 `harness/evidence/M2-freeze-pre-review.md` §六 已加更正块；**Q2 白名单草案** `harness/plans/M2-om-sta-whitelist-draft.md`（默认拒绝 + 配置化 `md_om_sta_whitelist` + 白名单第 1 项 `复核完成` + 路 A 优先 / 路 B 补录）。
+- **两份对外清单已产出**（可直接发业务/上游）：`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md`（CSV 表头 + 4 项业务交付物 + 5 个口径问题 + 验收 ≥95%/UNKNOWN ≤10%）、`harness/plans/M2-outbound-02-unit-cost-ref-backfill.md`（3 个先定口径问题 + 需主数据新增列 + A/B/C 分档时限 + 硬门禁 <5%）。实测底数：`md_goods` **无 `unit_cost_ref` 列**（54 列 / dev 3 行）→ 缺失率恒 100%，D6 硬门禁必然不过；**库内无商品单价事实源**；`wm_om_notice_h` **35 列无 `channel_code`** 且 0 行。
+- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（既有缺 cmake 提示）；`feature_list.json` 38 条全 passing、无 in_progress。
+- 未覆盖：本轮**未写任何 M2 实施代码**，Q1~Q4 仍待终签，M3 live 仍禁止；dev `wm_om_qm_i` 仅 4 行、`wm_om_notice_h` 0 行 → 端到端无法验证；TBD-3 第 2 天影子样本待今晚 22:00 计划任务首次自动执行后累积。上两轮小节（D1~D6 裁定落地、影子取证只读化、8 份材料口径对齐）见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-038.md`。

@@ -36,8 +36,8 @@
 | 操作 | 桶/列迁移 | 允许前置 | 事务边界 |
 |---|---|---|---|
 | `PUTAWAY` | `ON_HAND.physical += q` | 业务上架记录未回滚 | 与 `wm_to_up_goods` 同事务 |
-| `ALLOCATE` | `allocated_outbound += q` | 任务行 `bin_sta IN ('N','I')` 且未重复 | 与 `wm_om_qm_i` 生成同事务 |
-| `RELEASE` | `allocated_outbound -= q` | 该任务未 `'Y'` 确认 | 与删除同事务 |
+| `ALLOCATE` | `allocated_outbound += q` | 任务行 `bin_sta IN ('N','I')` 且未重复 | **仓内**与 `waveGen`（`POST /task-confirm/wave`）同事务；**仓外插入**（上游）走小时级对账 |
+| `RELEASE` | `allocated_outbound -= q` | 该任务未 `'Y'` 确认 | 与删除同事务（W2 `delMission` / W3 `removeNoticeH` / W4 硬删） |
 | `TRANSFER_OUT` | `ON_HAND.physical -= q` | 目标批次尚未 `DEDUCT` | 与 `wm_to_down_goods` 同事务 |
 | `TRANSFER_IN` | `IN_TRANSIT.physical += q` | 与 OUT 成对 | 同上（缺一侧回滚） |
 | `TRANSFER_REVERT` | `IN_TRANSIT.physical -= q`、`ON_HAND.physical += q` | 未回单 | 与撤销同事务 |

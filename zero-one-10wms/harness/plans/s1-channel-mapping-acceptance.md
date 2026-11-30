@@ -4,6 +4,7 @@
 > 边界：本文件**只做方案设计**，不建表、不写 M2 实现代码。M2 仍冻结待评审。
 > 相关：`harness/plans/M1b-exit-evidence-plan.md`、`harness/plans/M2-freeze-checklist.md`、
 > `harness/evidence/EVIDENCE-GAP.md`、`wms-agent/app/s1/audit.py`。
+> **外发清单（2026-11-30 21:2x 产出）**：`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md` —— 业务/上游 OMS 可直接回填的规则集表单 + 5 个口径问题 + 验收口径 + 签收栏；本文只讲**方案**，清单才讲**要交付什么**。
 
 ## 1. 为什么不能按 `md_cus` 做「客户 → 渠道」一对一
 
@@ -151,7 +152,7 @@
 | 设计假设 | 实测 | 结论 |
 |---|---|---|
 | P1 用 `wm_om_notice_h.channel_code` | `wm_om_notice_h` 35 列中**没有** `channel_code` | **P1 需要上游新增/透传该列**，属 M2 前置的跨系统改造；在该列就位前，P1 永远不命中 |
-| P2 用 `md_cus_other` | `md_cus_other` 53 列、**3 行**，有 `suo_shu_ke_hu`（所属客户）+ `ke_hu_bian_ma`（三方客户编码），**无渠道字段** | P2 的键链路成立（`wm_om_notice_h.ocus_code` → `md_cus_other.ke_hu_bian_ma`，且 `suo_shu_ke_hu = cus_code`），但**映射内容必须由业务提供** |
+| P2 用 `md_cus_other` | `md_cus_other` 53 列、**3 行**，有 `suo_shu_ke_hu`（所属客户）+ `ke_hu_bian_ma`（三方客户编码），**无渠道字段** | P2 的键链路成立（`wm_om_notice_h.ocus_code` → `md_cus_other.ke_hu_bian_ma`），但**映射内容必须由业务提供**。**2026-11-30 21:2x 复核更正**：原写的「`suo_shu_ke_hu = cus_code`」**等值断言在 dev 数据上不成立** —— `md_cus_other.suo_shu_ke_hu` 存的是**中文全称**（`可口可乐饮料有限公司`/`大江大河有限公司`/`零壹星球有限公司`），而 `md_cus` 侧是**编码**（`ke_hu_bian_ma`=`1250`/`710500`/`X00001`）；且 `wm_om_notice_h` **0 行**、`cus_code` 实际取值域未知 → 需业务确认 `cus_code` 语义（见 `M2-outbound-01-channel-mapping-rulesheet.md` §6 问题 3） |
 | P3 用 `pi_class` + `order_type_code` | `wm_om_notice_h` 确有 `pi_class`（对接单据类型）、`order_type_code`（订单类型） | P3 的键齐备，可作为 B2C 兜底 |
 | 货主主数据 | `md_cus` 52 列、**3 行**，无渠道字段 | 佐证「渠道不能挂在货主上」 |
 | 抽检候选池 | `wm_om_notice_h` / `wm_om_notice_i` 均 **0 行** | 抽样框目前为空，业务需先补真实单据或改用影子批次候选 |

@@ -22,7 +22,7 @@
 
 | 检查 | 判定标准 | 证据要求 | 结论 |
 |---|---|---|---|
-| 2.1 触发点唯一 | `PUTAWAY`/`ALLOCATE`/`RELEASE`/`TRANSFER_OUT+IN`/`TRANSFER_REVERT`/`DEDUCT` 各自只有一个业务触发点，且与 Java 源码位置一一对应 | 附录 F 表 2 每行注明 `wms-j6`/`wms-j8` 类名与方法 | **D2 已收敛**（`harness/plans/M2-five-path-impact-list.md`）：① `WmToDownGoodsServiceImpl:503`=移位结果更新（`TRANSFER_OUT` 侧）、② `ReceiptServiceImpl:169`=回单新增（`DEDUCT`）、③ `ManyReceiptsServiceImpl:215`=状态跃迁（暂不落）、④ `LoadCheckServiceImpl:132`=复核推进（不落）、⑤ `TaskConfirmServiceImpl:141`=任务确认（不落）；`PUTAWAY`=j6 `ToShelvesServiceImpl.batchShelf`。**遗留 Q1~Q4 见影响面清单 §3** |
+| 2.1 触发点唯一 | `PUTAWAY`/`ALLOCATE`/`RELEASE`/`TRANSFER_OUT+IN`/`TRANSFER_REVERT`/`DEDUCT` 各自只有一个业务触发点，且与 Java 源码位置一一对应 | 附录 F 表 2 每行注明 `wms-j6`/`wms-j8` 类名与方法 | **D2 已收敛 + 2026-11-30 21:1x 跨栈核查更正**（`harness/plans/M2-five-path-impact-list.md` §3；证据 `harness/evidence/M2-write-point-check-2026-11-30.md`）：① `WmToDownGoodsServiceImpl:422`/`:439`（共用跃迁钩子 `:461-519`）=移位结果更新（`TRANSFER_OUT` 侧）、② `ReceiptServiceImpl:169`=回单新增（`DEDUCT`）、③ `ManyReceiptsServiceImpl:215`=状态跃迁（暂不落）、④ `LoadCheckServiceImpl:132`=复核推进（**改判为 `DEDUCT` 路 A 锚点**）、⑤ `TaskConfirmServiceImpl:141`=任务确认（不落）；`PUTAWAY`=j6 `ToShelvesServiceImpl.batchShelf`；**`ALLOCATE` 仓内写点 = `waveGen`（`POST /task-confirm/wave`）**、**`RELEASE` 载体 = W2/W3/W4** —— 既有「ALLOCATE 无写入点 / RELEASE 无载体」结论**已更正**。**遗留 Q1~Q4 见影响面清单 §3** |
 | 2.2 禁止重复 ALLOCATE | `TaskConfirmServiceImpl.batchConfirmTask` 仅置 `bin_sta='Y'`，不得再次触发 `ALLOCATE` | 代码引用 + 单测断言（账本无第二条 ALLOCATE 事件） | 预审 A |
 | 2.3 终态扣减唯一 | 只有写 `wm_notice_conf` 或 `wm_om_notice_h` 终态回单时才 `DEDUCT` | 与 M1a 只读口径（`wm_om_notice_h` 未达复核）不冲突 | 预审 A |
 | 2.4 S1 四动作边界 | `RESERVE`/`TTL_RELEASE`/`LOCK`/`UNLOCK` 只改 `reserved_high_qty`/`reserved_mid_qty`/`locked_temp_qty`，不动 `physical_qty` | 与 §6.5 正逆向公式、`chk_lot_qty_conserve` 对齐 | 预审 C · 载体草案已备，待评审会判 |
@@ -48,7 +48,7 @@
 | 检查 | 判定标准 | 证据要求 | 结论 |
 |---|---|---|---|
 | 5.1 ON_HAND 回填 | 按 `(ku_wei_bian_ma, bin_id, cus_code, goods_id, goods_batch, goods_pro_data)` 聚合净量 | 回填 SQL + 行数核对 + 与 `wv_stock` 差异清单 | 预审 C · 载体草案已备，待评审会判 |
-| 5.2 已分配回填 | `wm_om_qm_i (bin_sta IN ('N','I'))` 聚合进 `allocated_outbound_qty` | 与 `wv_today_stock_move` 待下架口径比对 | 预审 C · 载体草案已备，待评审会判 |
+| 5.2 已分配回填 | `wm_om_qm_i (bin_sta IN ('N','I'))` 聚合进 `allocated_outbound_qty` | 与 `wv_today_stock_move` 待下架口径比对 | 预审 C · 载体草案已备，待评审会判。**2026-11-30 21:1x 补**：仓内写点 W1 已定位（`waveGen` 同事务埋点），**仓外插入**部分由**小时级对账作业**兜底（Q4 拍板方向）；dev 实测 `wm_om_qm_i` 仅 **4 行**（`bin_sta` `'I'`×2 / `'N'`×2，`wave_id`/`bin_id`/`tin_id`/`base_goodscount` **全 NULL**）→ **无真实流量，回填与熔断均无法在 dev 端到端验证**，须在影子期取样后复核 |
 | 5.3 在途回填 | `wm_to_down_goods WHERE order_id NOT IN (wm_notice_conf)` | 行数与金额级抽样核对 | 预审 C · 载体草案已备，待评审会判 |
 | 5.4 停窗与回滚 | 停窗步骤、校验点、失败回滚脚本齐备 | 演练记录（测试库执行一次并回滚） | 预审 C · 载体草案已备，待评审会判 |
 
