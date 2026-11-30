@@ -230,6 +230,12 @@
 - `agent_s1_backtest_samples` 的 `chk_s1_backtest_actual_requires_explicit_scan` 限定「只有 EXPLICIT_SCAN 才允许有实测时长」，故库内占比天然 100%，低占比分支只在纯函数用例可达。
 - `actual<=0`、`predicted` 缺失、未知复杂度桶一律不计入；MAPE 用 `mean(|predicted-actual|/actual)`，不按峰值日加权。
 
+- C++ 服务本机可编译：VS Code 内置 CMake/Ninja（`...\VsStudio\BuildTool\...\CMake\CMake\bin`）+ MSVC 14.44 + `wms-cpp/lib-*/lib64` 预编译库；增量构建 `cmake --build out\build\windows-x64-debug --target <module>`，**编译前必须先停占用 target/*.jar|exe 的进程**。
+- 同名 class 的 inline 成员函数会跨 TU 被链接器合并：`dao/cangweitu/StoreMapper.h` 与 `dao/cangkudingyi/StoreMapper.h` 曾同名，导致仓位图把 `StoreDO` 当 `WvDO` 解释、栈损坏（`Run-Time Check Failure #2`）并永久挂起；C++ 里同类名必须全局唯一（现为 `WvStoreMapper`）。
+- 8103 启动参数：`wms-c3-chuweiguanli.exe sp=8103 du=root dp=123456 dn=zo_wms dh=192.168.89.128 dP=3306 dm=5`；FastDFS 为 `192.168.89.128:22122`（`http-secret-key FastDFS1234567890`、`http-anti-steal-token true`）；Redis `192.168.89.128:6379` 密码 `01star`。
+- 仓位图 DTO 字段名是 `bin_id`（不是 `binid`），`colour` 由 `tincount` 推导（`0` → green）。
+- dev 储位验收数据：`BIN-F002-E01/E02` 为新增空储位，5 个 `BIN-KW-*` 被补坐标并置 `ting_yong='Y'`；回滚 SQL 见 `harness/evidence/F-002.md`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

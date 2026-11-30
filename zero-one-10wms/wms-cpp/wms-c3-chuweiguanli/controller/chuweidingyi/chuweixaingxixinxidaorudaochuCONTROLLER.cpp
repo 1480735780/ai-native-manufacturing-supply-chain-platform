@@ -77,6 +77,11 @@ StringJsonVO::Wrapper apixiangxixinxi::execDaoRuWenJianOne(std::shared_ptr<Incom
 
 	int con = container->count();
 	
+	// 汇总所有文件与所有行的导入结果，避免只返回最后一行
+	int totalRows = 0;
+	int failedRows = 0;
+	int firstFailedRow = 0;
+
 	for (int file_i = 0; file_i < con; file_i++)
 	{
 		string filename = "file";
@@ -91,7 +96,6 @@ StringJsonVO::Wrapper apixiangxixinxi::execDaoRuWenJianOne(std::shared_ptr<Incom
 		std::vector<std::vector<std::string>> data = ExcelComponent::readIntoVector(file->c_str(), file->size(), ZH_WORDS_GETTER("bin.xlsx.sheet.s1"));
 
 		int i = 0;
-		string s = "";
 		for (auto& row : data) {
 			if (i > 2)
 			{
@@ -131,17 +135,32 @@ StringJsonVO::Wrapper apixiangxixinxi::execDaoRuWenJianOne(std::shared_ptr<Incom
 
 				//service传输数据
 				xiangxixinxiSERVICE sev;
-				s = sev.addchuweiSERVICE(jsdto, payload);
+				++totalRows;
+				string rowResult = sev.addchuweiSERVICE(jsdto, payload);
+				if (rowResult.empty())
+				{
+					++failedRows;
+					if (firstFailedRow == 0)
+					{
+						firstFailedRow = i + 1;
+					}
+				}
 			}
 			i++;
 		}
-		if (s == "")
-		{
-			return {};
-		}
+	}
+	// 只要有任一环节写入失败就显式失败，不再用空响应体掩盖部分失败
+	if (failedRows > 0)
+	{
+		auto jvo = StringJsonVO::createShared();
+		string msg = "import failed: total=" + std::to_string(totalRows)
+			+ ", failed=" + std::to_string(failedRows)
+			+ ", firstFailedRow=" + std::to_string(firstFailedRow);
+		jvo->init(String(""), ResultStatus(msg, 9999));
+		return jvo;
 	}
 	auto jvo = StringJsonVO::createShared();
-	jvo->success("OK");
+	jvo->success(String(std::string("OK, imported rows=") + std::to_string(totalRows)));
 	return jvo;
 }
 

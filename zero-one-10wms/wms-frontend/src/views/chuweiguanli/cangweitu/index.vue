@@ -13,8 +13,8 @@ definePage({
 
 interface BinCell {
 	bin_store: string;
-	/** 后端 SQL 别名 binid（md.ku_wei_bian_ma AS binid），响应里没有 ku_wei_bian_ma 字段 */
-	binid: string;
+	/** 后端仓位图 DTO 字段名是 bin_id（早期误写成 binid，真实响应从未返回该字段） */
+	bin_id: string;
 	xnode: string;
 	ynode: string;
 	znode: string;
@@ -22,8 +22,8 @@ interface BinCell {
 	tincount: string;
 }
 
-/** 格子与 tooltip 显示的储位编码：只认后端别名 binid */
-const cellLabel = (cell: BinCell) => String(cell?.binid ?? "");
+/** 格子与 tooltip 显示的储位编码：只认后端 bin_id 字段 */
+const cellLabel = (cell: BinCell) => String(cell?.bin_id ?? "");
 
 const loading = ref(false);
 const allBins = ref<BinCell[]>([]);

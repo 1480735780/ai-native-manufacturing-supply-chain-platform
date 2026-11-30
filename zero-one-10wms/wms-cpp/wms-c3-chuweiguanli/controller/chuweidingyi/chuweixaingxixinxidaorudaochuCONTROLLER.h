@@ -30,7 +30,7 @@ public:
 		// 定义其他查询参数描述
 		API_DEF_ADD_QUERY_PARAMS(String, "weiyiid", ZH_WORDS_GETTER("chuweixiangxixinxi.bs.id"), "2ce255sad", false);
 	}
-    ENDPOINT(API_M_GET, "chuweiguanli/chuweidingyi/huo-qu-chu-wei-xiang-xi-xin-xi", xinxiall, QUERIES(QueryParams, weiyiid), API_HANDLER_AUTH_PARAME) {
+    ENDPOINT(API_M_GET, "/chuweiguanli/chuweidingyi/huo-qu-chu-wei-xiang-xi-xin-xi", xinxiall, QUERIES(QueryParams, weiyiid), API_HANDLER_AUTH_PARAME) {
 
         // 解析查询参数为Query领域模型
         API_HANDLER_QUERY_PARAM(cusZhanShi, xiangxixinxiQUERY, weiyiid);

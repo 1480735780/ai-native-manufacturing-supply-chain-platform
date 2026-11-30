@@ -270,9 +270,9 @@ describe("可用储位（keyong-chuwei）", () => {
 });
 
 describe("仓位图（cangweitu）", () => {
-	const bin = (binid: string, x: string, y: string, z = "1", colour = "green", tincount = "1", bin_store = "W01") => ({
+	const bin = (bin_id: string, x: string, y: string, z = "1", colour = "green", tincount = "1", bin_store = "W01") => ({
 		bin_store,
-		binid,
+		bin_id,
 		xnode: x,
 		ynode: y,
 		znode: z,
@@ -280,7 +280,7 @@ describe("仓位图（cangweitu）", () => {
 		tincount,
 	});
 
-	it("请求永远不带条件（后端 StoreDAO 的 ? 占位符未绑定，带条件会返回空）；格子显示后端别名 binid", async () => {
+	it("请求永远不带条件（后端只做全量渲染，过滤在前端）；格子显示后端字段 bin_id", async () => {
 		okOnce(mocks.queryCangweiMap, [bin("A-01", "1", "1"), bin("A-02", "1", "2", "1", "red", "2")]);
 		const w = await mountPage(Cangweitu);
 		expect(mocks.queryCangweiMap.mock.calls[0][0]).toEqual({});
@@ -293,14 +293,14 @@ describe("仓位图（cangweitu）", () => {
 		expect(cells[0].attributes("style")).toContain("103, 194, 58");
 	});
 
-	it("无坐标时按每行 8 个虚拟网格排列，仍显示 binid", async () => {
+	it("无坐标时按每行 8 个虚拟网格排列，仍显示 bin_id", async () => {
 		const rows = Array.from({ length: 10 }, (_, i) => bin(`B-${String(i + 1).padStart(2, "0")}`, "", "", "1"));
 		okOnce(mocks.queryCangweiMap, rows);
 		const w = await mountPage(Cangweitu);
 		const cells = w.findAll(".cell");
 		// 2 行 × 8 列 = 16 个格子，前 10 个对应真实储位，其余为空位
 		expect(cells.length).toBe(16);
-		expect(cells.slice(0, 10).map(c => c.text())).toEqual(rows.map(r => r.binid));
+		expect(cells.slice(0, 10).map(c => c.text())).toEqual(rows.map(r => r.bin_id));
 		expect(cells[10].text()).toBe("");
 	});
 
