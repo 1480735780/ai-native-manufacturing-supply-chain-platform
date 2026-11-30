@@ -245,6 +245,14 @@
 - 回放闸门 `harness/tools/replay_backtest.py`：manifest 哈希/行数不符即拒；`entity_id` 等含 `PROBE`/`TEST-`/`F030-SEED`/`F002-FIX`/`DEV_` 前缀整批拒绝（exit 2）；缺 `predicted_duration_sec` 只进缺口报告、**不补造**；仅当跨度 ≥14 天、峰值日 ≥2、显式扫描 ≥0.70、三桶各 ≥100 且 MAPE ≤0.20 时，`--write --dsn` 才写 `agent_s1_backtest_samples`。
 - 批次目录固定 `harness/data/<batch-id>/{manifest.json, raw.csv, raw.csv.sha256}`；`harness/tools/extract_ops_batch.py` 可确定性重放（同窗口两次导出 sha256 相同）。
 
+### M2 冻结前置事实（2026-11-30 预审）
+
+- 附录 F 表 1 与真实库有 4 处列名不符：`wm_om_qm_i`/`wm_in_qm_i` 是 `bin_id`/`pro_data`/`om_notice_id`/`im_notice_id`（不是 `ku_wei_bian_ma`/`goods_pro_data`/`order_id`）；`wm_to_down_goods` 是 `bin_id_from`/`bin_id_to`；`wv_stock` **没有** `goods_batch`，批次事实源只能是 `wm_to_up_goods.goods_batch`。
+- `md_goods` 主键是 `id`，**没有 `goods_id`**、**没有货值列**；任何要关联商品的 SQL 用 `shp_bian_ma`（客户侧用 `SHP_BIAN_MAKH`）。对账 2 的 `md_goods.chl_shl` 换算必须按此 join。
+- `wv_stock.kuctype` 是 GBK 字节被按 latin1 读出，按 `kuctype='库存'` 过滤**恒 0 行**；库存判定改用 `base_goodscount` + `ku_wei_bian_ma` 聚合。
+- dev 的 `wm_to_up_goods`（13 行）与 `wm_to_down_goods`（42/46 行）**全是 `TEST-*` 合成行**且 `base_goodscount`/`goods_id`/`order_id` 为 NULL；对账 2/3 在 dev 不可取证，任何数量结论必须引用生产只读采样批次。
+- M2 账本 DDL 尚不存在：PG `wms_agent` 无 `s1_stock_*`，`schema_migrations` 停在 V022；冻结评审需额外附「账本 DDL 草案（V023+）」，否则第 2/3/4/5/6 组共 16 项无法判。
+- 已证实的正面事实：`TaskConfirmServiceImpl.batchConfirmTask` 只 `set("bin_sta","Y")` + 追加 `COMPLETED` 事件、**不写账本**；`ReceiptServiceImpl.addReceipt`（`wm_notice_conf`）是唯一 DEDUCT 终态点，`ManyReceiptsServiceImpl`（`wm_om_notice_h`）不混记。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

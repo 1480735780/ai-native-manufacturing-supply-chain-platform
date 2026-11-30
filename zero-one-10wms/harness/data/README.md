@@ -57,11 +57,12 @@ python harness/tools/prod_sampling.py extract --config harness/data/prod-ro.json
 
 预检判定：
 
-- **账号闸门**：`information_schema.user_privileges` 出现 `INSERT/UPDATE/DELETE/CREATE/DROP/ALTER/TRUNCATE/FILE` 任一项即 `[REFUSED]`（exit 2），不论是否真有写库意图；
-- **窗口闸门**：`GO` 需同时满足 `spanDays>=14`、`peakDays>=2`、`explicitRatio>=0.70`，否则 `NO-GO`（exit 3）并提示「若近 8 周均无 2 个峰值日，TBD-1 只能记 blocked，不得放宽门槛」；
+- **账号闸门**：用 `SHOW GRANTS` 检查当前账号的完整授权；只接受直接授予的 `USAGE` / `SELECT`。出现库级/表级/列级写权限、角色授权、`GRANT OPTION` 或其它特殊权限即 `[REFUSED]`（exit 2），不以「工具本身只发 SELECT」代替账号权限校验；
+- **窗口闸门**：`GO` 需同时满足 `spanDays>=14`、`peakDays>=2`、`explicitRatio>=0.70`，否则 `NO-GO`（exit 3）。`extract` 会再次检查配置窗口，未通过预检直接拒绝，且批次目录已存在时拒绝覆盖；
+- **仓库边界**：预检与导出都按配置的 `warehouse` 过滤 `wm_ops_state_event.warehouse_code`，不会把其它仓库数据标成本仓库；
 - **分桶 ≥100 与 MAPE** 需要导出后由 `replay_backtest.py` 判定。
 
-已用 dev 库实测两条路径：`root` 账号被 `[REFUSED] 账号具备写权限 ['ALTER','CREATE',...]` 拒绝（exit 2）；临时 `SELECT`-only 账号通过闸门并给出 `NO-GO`（`rows=10 spanDays=1 peakDays=0 explicitRatio=0.5`，exit 3）。
+已用 dev 库实测两条路径：`root` 账号因完整授权含非只读权限被 `[REFUSED]`（exit 2）；临时 `SELECT`-only 账号通过闸门并给出 `NO-GO`（`rows=10 spanDays=1 peakDays=0 explicitRatio=0.5`，exit 3）。
 
 ## 重新生成
 
