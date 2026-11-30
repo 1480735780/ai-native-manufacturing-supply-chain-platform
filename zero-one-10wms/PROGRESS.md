@@ -6,7 +6,7 @@
 ## 当前已验证状态
 
 - 日期：2026-11-30
-- 登记队列：**35 条全部结项** —— 34 条 `passing`、1 条 `blocked`（F-004 环境缺失），**当前无 in_progress**。
+- 登记队列：**35 条全部 passing**，0 blocked / 0 in_progress；F-004 运行时基线已于 2026-11-30 闭环。
 - 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 915 passed / 12 skipped、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
@@ -31,12 +31,12 @@
 ## 当前阻塞
 
 - **F-002 已解除**：本机具备 cmake + ninja + MSVC 14.44，`wms-c3-chuweiguanli` 已真实编译并在 8103 运行；详情/托盘删除/列错位/透传/仓库属性/导入结果六处缺陷修复后，四页在真实浏览器中正常渲染。
-- **F-004（blocked）**：本机无 cmake/MSVC，C++ 只能 `static_pass + runtime_unverified`；2026-11-28 已取得部分运行时证据（Nacos/MySQL/Redis/PG 可用，gateway+login 真实登录 200，j7/j5 启动并按角色返回真实数据），仅差 C++ 编译与启动。
+- **F-004 已解除**：本机 cmake + Ninja + MSVC 14.44 可真实编译 C++；Nacos/MySQL/Redis 可用，gateway/login/C++ 8103 已启动，真实登录与 `/chuweiguanli/**` 业务查询经网关返回 200，状态 `passing / e2e_pass`（证据 `harness/evidence/F-004.md`）。
 - **生产上线待办（与 dev 收口无关）**：业务确认 prod 温度词表/阈值/间隔；518 接口角色矩阵落库后开启 `deny-unregistered`；prod 独立凭据初始化与轮换；定时巡检 / 失败恢复 / 监控 / 保留期观察。
 
 ## 下一步
 
-- M1a 十片（F-018、F-019~F-027）与 **M1b 六片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）、F-030（批次可信度来源）、F-031（TBD-3 分层抽检协议）、F-032（降级总闸自动滞回）、F-035（TBD-1 退出证据评估器）** 已收口；夜间队列（用户 m08042 授权）至此完成。剩余可推进项：F-004（Nacos/MySQL/Redis 编排类环境基线）、M2/M3 仍冻结；`psycopg-pool` 等硬化项待性能证据。
+- M1a 十片（F-018、F-019~F-027）与 **M1b 六片 F-028（轴四 dev 影子）、F-029（常驻 tick 调度）、F-030（批次可信度来源）、F-031（TBD-3 分层抽检协议）、F-032（降级总闸自动滞回）、F-035（TBD-1 退出证据评估器）** 已收口；F-004 运行时基线已闭环。剩余可推进项：M2/M3 仍冻结；`psycopg-pool` 等硬化项待性能证据；F-002 的导入 xlsx / FastDFS / 托盘删除成功路径仍为未覆盖项。
 - **M1b 仅限 dev 影子；M2（库存账本架构）待独立冻结；M3 live 未放行——三者均不得开工。**
 
 - 11-28 harness 重构小节已归档，见 `harness/progress-archive/2026-11-28.md`
