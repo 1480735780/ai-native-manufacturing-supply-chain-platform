@@ -19,6 +19,12 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from app.s1.channel_rules import (
+    ChannelOrder,
+    ChannelRule,
+    evaluate_channel,
+)
+
 LEVELS = ("high", "medium", "low", "unknown")
 CHANNEL_JD = "JD"
 CHANNEL_TMALL = "TMALL"
@@ -66,6 +72,7 @@ class AuditCandidate:
     card_type: str | None
     observed_at: datetime
     severity: str = SEVERITY_NORMAL
+    rule_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.entity_key:
@@ -107,6 +114,8 @@ class SampleStats:
     shortfall: int
     floor_met: bool
     seed: int
+    fallback_used: bool = False
+    fallback_reason: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -118,6 +127,8 @@ class SampleStats:
             "selectedByStratum": dict(sorted(self.selected_by_stratum.items())),
             "shortfall": self.shortfall,
             "floorMet": self.floor_met,
+            "fallbackUsed": self.fallback_used,
+            "fallbackReason": self.fallback_reason,
             "seed": self.seed,
         }
 
@@ -142,7 +153,9 @@ def stratified_sample(
 
     - 每层先保底 1 个（层数不超过 target 时），余量按最大余数分配；
     - 候选总量不足 target 时直接拒绝：TBD-3 是 200 单协议，凑不满就不该开批次；
-    - 京东 + 猫超凑不足下限时直接抛错，交由人工补数据，绝不凑数。
+    - 京东 + 猫超不足 40% 下限时按「小样本兜底」执行：高门槛单全量复核，
+      其余名额由中/低门槛与未映射单补足，同时 ``floor_met`` 记 False，
+      让「配比未达」的事实不被掩盖（口径见 harness/plans/s1-channel-mapping-acceptance.md）。
     """
     if target <= 0:
         raise AuditError("抽样目标必须为正整数")
@@ -215,13 +228,21 @@ def stratified_sample(
     floor_needed = _floor_channel_count(effective_target, channel_floor)
     strict_selected = sum(1 for item in selected if item.candidate.channel in STRICT_CHANNEL_GROUP)
     strict_pool = sum(1 for item in pool if item.channel in STRICT_CHANNEL_GROUP)
+    fallback_used = False
+    fallback_reason = ""
     if strict_pool < floor_needed:
-        raise AuditError(
-            f"高门槛渠道样本不足：京东+猫超仅 {strict_pool} 个，"
-            f"抽 {effective_target} 单需 ≥ {floor_needed} 个；请补充真实候选后再抽"
+        # 小样本兜底（TBD-3 口径，2026-11-30 用户裁定）：高门槛真实单不足下限时，
+        # 改为「高门槛 100% 全量复核 + 其余名额由中/低门槛及未映射补足」，
+        # 而不是直接拒绝；但 floor_met 记 False —— 40% 配比未达的事实不得被掩盖。
+        selected, fallback_reason = _fallback_strict_all(
+            shuffled, strict_pool, effective_target
         )
-    # 比例分配可能让高门槛渠道偏少：用同渠道「未入选」替换其它渠道的末位。
-    if strict_selected < floor_needed:
+        fallback_used = True
+        strict_selected = sum(
+            1 for item in selected if item.candidate.channel in STRICT_CHANNEL_GROUP
+        )
+    elif strict_selected < floor_needed:
+        # 比例分配可能让高门槛渠道偏少：用同渠道「未入选」替换其它渠道的末位。
         selected = _top_up_strict_channel(selected, shuffled, floor_needed - strict_selected)
         strict_selected = sum(
             1 for item in selected if item.candidate.channel in STRICT_CHANNEL_GROUP
@@ -242,8 +263,63 @@ def stratified_sample(
         shortfall=max(0, target - len(selected)),
         floor_met=strict_selected >= floor_needed,
         seed=seed,
+        fallback_used=fallback_used,
+        fallback_reason=fallback_reason,
     )
     return tuple(selected), stats
+
+
+def _fallback_strict_all(
+    shuffled: Mapping[str, Sequence[AuditCandidate]],
+    strict_pool: int,
+    target: int,
+) -> tuple[list[SampledItem], str]:
+    """小样本兜底：高门槛候选全量入选，其余名额按分层比例由非高门槛补足。
+
+    高门槛池不足 40% 下限时不再直接拒绝（拒绝会让 TBD-3 永远无法开工），
+    改为把高门槛单全部纳入复核，剩余名额由中/低门槛与未映射单补足。
+    """
+    strict_items: list[SampledItem] = []
+    others: dict[str, list[AuditCandidate]] = {}
+    for name in sorted(shuffled):
+        bucket = shuffled[name]
+        strict = [item for item in bucket if item.channel in STRICT_CHANNEL_GROUP]
+        rest = [item for item in bucket if item.channel not in STRICT_CHANNEL_GROUP]
+        if strict:
+            strict_items.extend(SampledItem(candidate=item, stratum=name) for item in strict)
+        if rest:
+            others[name] = rest
+    remaining = max(0, target - len(strict_items))
+    total_others = sum(len(bucket) for bucket in others.values())
+    picked: list[SampledItem] = []
+    if remaining and total_others:
+        quotas: dict[str, int] = {}
+        remainders: list[tuple[float, str]] = []
+        for name, bucket in others.items():
+            exact = remaining * len(bucket) / total_others
+            quotas[name] = int(math.floor(exact))
+            remainders.append((exact - math.floor(exact), name))
+        assigned = sum(quotas.values())
+        for _fraction, name in sorted(remainders, reverse=True):
+            if assigned >= remaining:
+                break
+            if quotas[name] < len(others[name]):
+                quotas[name] += 1
+                assigned += 1
+        for name in sorted(others):
+            while assigned < remaining and quotas[name] < len(others[name]):
+                quotas[name] += 1
+                assigned += 1
+        for name in sorted(others):
+            for candidate in others[name][: quotas[name]]:
+                picked.append(SampledItem(candidate=candidate, stratum=name))
+    reason = (
+        f"高门槛渠道样本不足：京东+猫超仅 {strict_pool} 个，"
+        f"抽 {target} 单需 ≥ {_floor_channel_count(target, CHANNEL_FLOOR)} 个；"
+        "已按小样本兜底执行：高门槛全量复核，其余名额由中/低门槛及未映射补足，"
+        "40% 配比未达（floorMet=false）"
+    )
+    return strict_items + picked, reason
 
 
 def _top_up_strict_channel(
@@ -544,9 +620,10 @@ def channel_of(cus_code: str | None, mapping: Mapping[str, str]) -> tuple[str, s
 def build_candidates(
     lots: Sequence[Any],
     *,
-    channel_map: Mapping[str, str],
+    channel_map: Mapping[str, str] | None = None,
     findings: Sequence[Any] = (),
     now: datetime | None = None,
+    rules: Sequence[ChannelRule] = (),
 ) -> tuple[AuditCandidate, ...]:
     """把效期批次 + 影子结论装配成抽检候选（无 I/O，便于单测）。
 
@@ -567,7 +644,15 @@ def build_candidates(
     for lot in lots:
         lot_id = str(getattr(lot, "lot_id", ""))
         cus_code = getattr(lot, "cus_code", None)
-        channel, source = channel_of(cus_code, channel_map)
+        if rules:
+            decision = evaluate_channel(
+                ChannelOrder(order_id=lot_id, cus_code=cus_code), rules, now=now
+            )
+            channel, source = decision.channel, decision.source
+            rule_id = decision.rule_id
+        else:
+            channel, source = channel_of(cus_code, channel_map or {})
+            rule_id = None
         trust = getattr(lot, "trust_level", None) or "unknown"
         cards = by_lot.get(lot_id, [])
         card_type = cards[0] if cards else None
@@ -588,6 +673,64 @@ def build_candidates(
                 card_type=card_type,
                 observed_at=observed_at,
                 severity=severity,
+                rule_id=rule_id,
+            )
+        )
+    return tuple(candidates)
+
+
+def build_order_candidates(
+    orders: Sequence[Any],
+    *,
+    rules: Sequence[ChannelRule],
+    now: datetime | None = None,
+) -> tuple[AuditCandidate, ...]:
+    """把订单级抽检帧装配成候选（TBD-3 的 200 单真实口径）。
+
+    `orders` 每项需具备 order_id / cus_code / channel_code / ocus_code /
+    pi_class / order_type_code / predicted_level / card_type / observed_at。
+    渠道由 `channel_rules.evaluate_channel` 五级求值决定，未命中一律
+    Fail-Safe 记 OTHER + UNKNOWN_SOURCE（并留痕 rule_id=None）。
+    """
+    candidates: list[AuditCandidate] = []
+    for order in orders:
+        order_id = str(getattr(order, "order_id", "") or "")
+        if not order_id:
+            raise AuditError("订单缺少 order_id")
+        decision = evaluate_channel(
+            ChannelOrder(
+                order_id=order_id,
+                cus_code=getattr(order, "cus_code", None),
+                channel_code=getattr(order, "channel_code", None),
+                ocus_code=getattr(order, "ocus_code", None),
+                pi_class=getattr(order, "pi_class", None),
+                order_type_code=getattr(order, "order_type_code", None),
+            ),
+            rules,
+            now=now,
+        )
+        predicted_level = str(getattr(order, "predicted_level", "") or "unknown")
+        if predicted_level not in LEVELS:
+            raise AuditError(f"订单 {order_id} 的 predicted_level 非法：{predicted_level}")
+        card_type = getattr(order, "card_type", None)
+        severity = (
+            SEVERITY_HIGH_GATE
+            if card_type in HIGH_GATE_CARD_TYPES or predicted_level == "low"
+            else SEVERITY_NORMAL
+        )
+        observed_at = getattr(order, "observed_at", None) or now
+        if not isinstance(observed_at, datetime):
+            raise AuditError(f"订单 {order_id} 缺少 observed_at")
+        candidates.append(
+            AuditCandidate(
+                entity_key=order_id,
+                channel=decision.channel,
+                channel_source=decision.source,
+                predicted_level=predicted_level,
+                card_type=card_type,
+                observed_at=observed_at,
+                severity=severity,
+                rule_id=decision.rule_id,
             )
         )
     return tuple(candidates)

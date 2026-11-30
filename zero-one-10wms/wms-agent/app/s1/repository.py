@@ -899,6 +899,12 @@ class PostgresS1CardStore:
                     item.candidate.card_type, item.candidate.predicted_level,
                     item.candidate.is_high_gate, item.candidate.severity,
                     item.candidate.observed_at,
+                    Jsonb(
+                        {
+                            "ruleId": item.candidate.rule_id,
+                            "channelSource": item.candidate.channel_source,
+                        }
+                    ),
                 )
                 for item in samples
             ]
@@ -908,8 +914,8 @@ class PostgresS1CardStore:
                     INSERT INTO {SCHEMA}.agent_s1_audit_samples
                         (batch_id, warehouse, stratum, channel, channel_source,
                          entity_key, card_type, predicted_level, is_high_gate,
-                         severity, observed_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         severity, observed_at, attributes)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (batch_id, entity_key) DO NOTHING
                     """,
                     rows,

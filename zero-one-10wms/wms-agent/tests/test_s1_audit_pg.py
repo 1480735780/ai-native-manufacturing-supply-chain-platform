@@ -234,7 +234,8 @@ async def test_create_batch_persists_samples_and_strata(store: Any) -> None:
         }
 
 
-async def test_high_gate_floor_shortfall_is_rejected(store: Any) -> None:
+async def test_high_gate_floor_shortfall_falls_back_and_is_reported(store: Any) -> None:
+    """高门槛真实单不足下限时按小样本兜底，并把「配比未达」如实写进统计。"""
     settings = _settings()
     few_strict = (
         _lot("JD-0", "1250", remaining_days=3, trust=axis4.TRUST_HIGH),
@@ -248,10 +249,39 @@ async def test_high_gate_floor_shortfall_is_rejected(store: Any) -> None:
         store, settings, _FakeExpiry(few_strict), _FakeTrust(), _holder()
     ) as client:
         response = await _create_batch(client, target=8)
-        assert response.status_code == 400
-        body = response.json()
-        assert body["code"] == 9994
-        assert "高门槛渠道样本不足" in body["message"]
+        assert response.status_code == 200, response.text
+        stats = response.json()["data"]["sampleStats"]
+        assert stats["fallbackUsed"] is True
+        assert stats["floorMet"] is False
+        assert "高门槛渠道样本不足" in stats["fallbackReason"]
+        assert "小样本兜底" in stats["fallbackReason"]
+
+
+async def test_channel_rules_endpoint_exposes_rules_and_rejects_others(
+    store: Any,
+) -> None:
+    """渠道规则只读端点：管理/主管可见，服务令牌与班组拒绝。"""
+    settings = _settings()
+    holder = _holder()
+    async with _client(
+        store, settings, _FakeExpiry(_pool()), _FakeTrust(), holder
+    ) as client:
+        response = await client.get("/agent/s1/audit/channel-rules")
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert data["source"] == "CONFIG_MAP"
+        assert data["ruleCount"] >= 1
+        assert data["unmappedPolicy"].startswith("未命中一律 OTHER")
+
+        holder["principal"] = _principal("svc", token_use="agent_service")
+        service = await client.get("/agent/s1/audit/channel-rules")
+        assert service.status_code == 403
+        assert "服务令牌" in service.json()["message"]
+
+        holder["principal"] = _principal("ldr1", authorities=("s1_ldr",))
+        leader = await client.get("/agent/s1/audit/channel-rules")
+        assert leader.status_code == 403
+        assert "仅调度主管或管理层" in leader.json()["message"]
 
 
 async def test_two_reviewers_record_verdict_and_summary(store: Any) -> None:

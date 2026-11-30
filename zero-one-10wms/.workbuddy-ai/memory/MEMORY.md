@@ -272,6 +272,15 @@
 - **商品主数据 join 键 = `wv_stock.goods_id = md_goods.shp_bian_ma`**（实测 6 行全 join 上）；`md_goods` 无 `goods_id`、无货值列。
 - **对账 1 去中文依赖**：`wv_stock.kuctype` 是 GBK 字节按 latin1 读出，任何中文等值过滤恒 0 行；改按 `(ku_wei_bian_ma, cus_code)` 聚合 `base_goodscount`。
 
+
+### 渠道映射与抽检兜底（2026-11-30 F-036 定稿）
+
+- 渠道映射按**五级优先级**求值（P1 订单渠道 → P2 `(cus_code, ocus_code)` → P3 `(cus_code, pi_class, order_type_code)` → P4 仅 `cus_code` → 未命中 `OTHER`+`UNKNOWN_SOURCE`）；同级按 `rule_id` 升序取首条，保证可复算；命中必须在规则生效区间内。规则内容属业务资产（`source_ref` 指向业务批次），工程侧只求值与留痕。
+- 旧环境变量 `WMS_AGENT_S1_AUDIT_CHANNEL_MAP` 保留可用，自动降级为 P4 规则（JD/TMALL 置高门槛）；新规则文件用 `WMS_AGENT_S1_AUDIT_CHANNEL_RULES_PATH`（CSV 或 JSON 数组）。
+- TBD-3「京东+猫超 ≥40%」是**分层过采样配比**，不是自然业务占比；高门槛真实单不足下限时改为「高门槛全量复核 + 其余名额由中/低门槛与未映射补足」，并记 `floorMet=false` + `fallbackUsed=true` + 原因文本。**候选池总量不足 target 仍然拒绝**（不虚构样本）。
+- 未映射一律 Fail-Safe 记 `OTHER`/`UNKNOWN_SOURCE`，绝不猜渠道；`unknownRatio` 随批次返回供影子期监控（方案阈值 ≤10%，待业务确认）；样本行 `attributes` 记 `ruleId` 与 `channelSource`。
+- 只读端点 `GET /agent/s1/audit/channel-rules` 供管理/主管查看生效规则集，服务令牌与班组 403；模板见 `harness/plans/channel-rules-template.csv`（示例行是占位，不是业务规则集）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

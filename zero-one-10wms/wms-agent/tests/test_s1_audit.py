@@ -122,14 +122,27 @@ def test_sampling_top_up_keeps_strict_channel_floor() -> None:
     assert stats.floor_met is True
 
 
-def test_sampling_refuses_when_strict_channel_pool_is_insufficient() -> None:
+def test_sampling_falls_back_to_full_high_gate_review_when_strict_pool_is_small() -> None:
+    """高门槛真实单不足 80 时按小样本兜底：高门槛全量复核，其余由非高门槛补足。
+
+    TBD-3 口径（2026-11-30 用户裁定）：配比未达要如实记 floorMet=false，
+    但不能因为高门槛池小就把整个协议卡死。
+    """
     pool = [_candidate(channel="JD", level="high", key=f"JD-{i:02d}") for i in range(10)]
     pool += [
         _candidate(channel="OTHER", level="high", key=f"OT-{i:03d}")
         for i in range(290)
     ]
-    with pytest.raises(audit.AuditError, match="高门槛渠道样本不足"):
-        audit.stratified_sample(pool, target=200, seed=5, channel_floor=Decimal("0.40"))
+    samples, stats = audit.stratified_sample(
+        pool, target=200, seed=5, channel_floor=Decimal("0.40")
+    )
+    strict = sum(1 for item in samples if item.candidate.channel in audit.STRICT_CHANNEL_GROUP)
+    assert strict == 10
+    assert len(samples) == 200
+    assert stats.fallback_used is True
+    assert stats.floor_met is False
+    assert "高门槛渠道样本不足" in stats.fallback_reason
+    assert "小样本兜底" in stats.fallback_reason
 
 
 def test_sampling_refuses_short_pool_instead_of_degrading_protocol() -> None:

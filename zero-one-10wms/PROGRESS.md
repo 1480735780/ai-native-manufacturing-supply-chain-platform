@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-11-30
-- 登记队列：**35 条全部 passing**，0 blocked / 0 in_progress；F-004 运行时基线已于 2026-11-30 闭环。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 915 passed / 12 skipped、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**36 条全部 passing**，0 blocked / 0 in_progress；F-004 运行时基线已于 2026-11-30 闭环，F-036 渠道映射工程片已收口。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 930 passed / 12 skipped、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -54,15 +54,7 @@
 - F-034 协议级必测 5/6/7 小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-034.md`
 - F-035 TBD-1 轴一退出证据评估器小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-035.md`
 
-## 本轮 F-002 C++ 储位修复与真实 8103 验收（2026-11-30）
-
-- 本机实测可编译：`cmake`（VS Code 内置 CMake/Ninja）+ MSVC 14.44 + 全部预编译库，既有 `out/build/windows-x64-debug` 可直接增量构建 —— 推翻此前「本机无 cmake/MSVC」的结论，`wms-cpp/AGENTS.md` 的 static-only 前提按实情更正。
-- 六处缺陷修复：①详情 GET 路由缺前导 `/`（永远 404）；②托盘 DELETE 声明 `{id}` 却从 body 取参（请求挂起）；③`ChuWeiMapper` 比 SELECT 少读一列导致第 10 列起全部错位（`zui_da_ti_ji` 等恒空、`znode` 读不到）；④`listAll` 只透传 10 字段 → 25 字段；⑤`cangkudingyi/StoreDAO` 第 3 列重复 `store_code`（`store_text` 永远错值）；⑥导入控制器只保留末行结果、失败返回空响应体 → 汇总 total/failed/firstFailedRow 并以 9999 返回。
-- 另修一处跨 TU 的 ODR 冲突：`dao/cangweitu/StoreMapper.h` 与 `dao/cangkudingyi/StoreMapper.h` 同名 class 的 inline 成员被链接器合并，仓位图查询把 `StoreDO` 当 `WvDO` 解释 → 栈损坏（`Run-Time Check Failure #2` / mysqlcppconn 断言）与永久挂起；改名为 `WvStoreMapper` 并重写 SQL（派生表左连接 + 参数化 + LIMIT 1000）后恢复。
-- dev 验收数据（可回滚）：5 个既有储位补坐标并置 `ting_yong='Y'`，新增 `BIN-F002-E01/E02`（KW-E-01、KW-F-01，空储位）→ 空储位/可用储位各 2 行、仓位图 7 格；回滚 SQL 记在证据文件。
-- 实测：`query-chuwei` 200/7 行/24 字段、`huo-qu-chu-wei-xiang-xi-xin-xi` 200、`query-store` 200/7 格（红绿正确）、`get-kongchuwei-list` 200/2 行、`query-usefulbin-list` 200/2 行、`DELETE shanchutuopan/not-exist-id` 200+9999（不再挂起）。
-- 真实浏览器（Chrome 158，admin 登录态，vite 3000 → 网关 10001 → 8103）：仓位图渲染 7 个格子（KW-A-01 红、KW-E-01 绿）、储位信息 7 行含所属客户 C001/产品属性/备注、空储位 2 行、可用储位 2 行；截图 `harness/evidence/assets/f002-{cangweitu,chuwei-info,kong-chuwei,keyong-chuwei}.png`。
-- 未覆盖：导入 xlsx 实传（需构造 28 列文件）、FastDFS 上传（`dfs_client_win.dll` 未实际调用）、托盘删除成功路径（无 dev 托盘数据）。
+- F-002 C++ 储位修复与真实 8103 验收小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-002.md`
 
 ## 本轮 M2 冻结准备三件套（2026-11-30 16:20）
 
@@ -76,3 +68,12 @@
   RECON_3 因 `order_id` 全 NULL 在 dev 无区分度；批次左连接 6/6 全 unmatched；污染标记列是 `id`。
 - 状态文件：`harness/evidence/M2-freeze-pre-review.md` 新增「冻结准备三件套」小节；`harness/plans/M2-freeze-checklist.md` 的 C 项标注「载体草案已备，待评审会判」并新增待裁四项。
 - 未做：未创建任何 M2 表、未写任何 M2 实施代码、未改附录 F 正文、未改设计文档。
+
+## 本轮 F-036 渠道映射工程片（2026-11-30）
+
+- 依据 `harness/plans/s1-channel-mapping-acceptance.md` §7 的第 1/3/4 项：工程侧只做**求值与留痕**，规则内容仍是业务资产。
+- 落码：新增 `app/s1/channel_rules.py`（五级优先级求值 + CSV/JSON 规则加载 + 旧映射降级 P4 + `unknown_ratio`）；`audit.py` 增 `rule_id` 留痕、`SampleStats.fallback_used/fallback_reason`、高门槛不足改为小样本兜底、`build_order_candidates`；`config.py` 增 `WMS_AGENT_S1_AUDIT_CHANNEL_RULES_PATH`；`repository.py` 样本行写 `attributes(ruleId, channelSource)`；`router.py` 增 `_load_channel_rules`/`_channel_stats`、批次响应 `channelStats`、只读端点 `GET /agent/s1/audit/channel-rules`；新增 `harness/plans/channel-rules-template.csv`（业务规则集模板）。
+- 口径：京东+猫超 ≥40% 是**分层过采样配比**而非自然业务占比；高门槛真实单 <80 时改为「高门槛全量复核 + 其余由中低门槛与未映射补足」，并记 `floorMet=false`（配比未达不掩盖）；候选池不足 200 单仍直接拒绝。
+- 测试与门禁：新增 `tests/test_s1_channel_rules.py` 14 例，改写抽检 2 例并新增端点 1 例（定向 46 passed）；全量 **930 passed / 12 skipped**；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN。
+- 真实 dev 取证（网关 + Agent + PG，无 mock）：`channel-rules` 在默认配置下 `source=CONFIG_MAP`（2 条 P4 规则）、挂规则文件后 `source=RULE_FILE`（4 条覆盖四类 match_type）；两次批次 200，`unknownRatio` 分别 0.1667 与 0.8333（未映射走 Fail-Safe 不猜渠道），规则文件场景真实触发小样本兜底（`fallbackUsed=true`、`floorMet=false`、原因文本完整）。
+- 未覆盖：业务规则集未交付（模板占位）；P1 需上游 `wm_om_notice_h.channel_code`；UNKNOWN 跨池隔离属 M2；订单级 200 单帧无数据源；`unknownRatio` 未进每日 KPI 聚合；TBD-3 结论仍 `INSUFFICIENT`。

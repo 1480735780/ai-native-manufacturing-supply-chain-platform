@@ -207,6 +207,10 @@ class Settings(BaseSettings):
     )
     # 货主 → 渠道映射（`1250=JD,710500=TMALL`）。效期视图没有渠道字段，
     # 未配置的货主一律记 OTHER + UNKNOWN_SOURCE，绝不推断。
+    s1_audit_channel_rules_path: str = Field(
+        default="",
+        validation_alias="WMS_AGENT_S1_AUDIT_CHANNEL_RULES_PATH",
+    )
     s1_audit_channel_map: Annotated[dict[str, str], NoDecode] = Field(
         default_factory=dict, validation_alias="WMS_AGENT_S1_AUDIT_CHANNEL_MAP"
     )

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app.s1 import audit, axis4, backtest, metrics
+from app.s1 import audit, axis4, channel_rules, backtest, metrics
 from app.s1.expiry_source import ExpiryShadowSource, apply_lot_trust
 from app.s1.guard import GuardThresholds
 from app.s1.repository import PostgresS1CardStore
@@ -210,6 +210,41 @@ def _store_of(request: Request) -> PostgresS1CardStore | None:
     return getattr(request.app.state, "s1_store", None)
 
 
+def _load_channel_rules(settings: Any) -> tuple[tuple[channel_rules.ChannelRule, ...], str]:
+    """加载渠道映射规则：优先规则文件，其次兼容旧的「货主→渠道」配置映射。"""
+    path = str(getattr(settings, "s1_audit_channel_rules_path", "") or "").strip()
+    if path:
+        return channel_rules.load_rules(path), "RULE_FILE"
+    mapping = {
+        str(key): str(value)
+        for key, value in getattr(settings, "s1_audit_channel_map", {}).items()
+    }
+    return channel_rules.rules_from_mapping(mapping), "CONFIG_MAP"
+
+
+def _channel_stats(
+    candidates: Sequence[Any],
+    rules: Sequence[channel_rules.ChannelRule],
+    rules_source: str,
+) -> dict[str, Any]:
+    """渠道分布与未映射占比（影子期监控指标）。"""
+    total = len(candidates)
+    unmapped = sum(
+        1 for item in candidates if item.channel_source == channel_rules.SOURCE_UNKNOWN
+    )
+    by_source: dict[str, int] = {}
+    for item in candidates:
+        by_source[item.channel_source] = by_source.get(item.channel_source, 0) + 1
+    return {
+        "source": rules_source,
+        "ruleCount": len(rules),
+        "candidates": total,
+        "unmapped": unmapped,
+        "unknownRatio": round(unmapped / total, 4) if total else 0.0,
+        "bySource": by_source,
+    }
+
+
 @router.post("/audit/batches", response_model=None)
 async def create_audit_batch(
     request: Request,
@@ -264,6 +299,9 @@ async def create_audit_batch(
         except LotTrustSourceUnavailable as exc:
             warnings.append(f"可信度数据源不可用（不判低可信）：{exc.reason}")
 
+    rules, rules_source = _load_channel_rules(settings)
+    if rules_source == "RULE_FILE":
+        warnings.append(f"渠道映射已按规则文件求值（{len(rules)} 条规则）")
     findings, axis_warnings = axis4.evaluate_axis4(lots, now=moment)
     warnings.extend(axis_warnings)
     candidates = audit.build_candidates(
@@ -273,6 +311,7 @@ async def create_audit_batch(
         },
         findings=findings,
         now=moment,
+        rules=rules,
     )
     try:
         samples, stats = audit.stratified_sample(
@@ -310,8 +349,40 @@ async def create_audit_batch(
             "target": target,
             "seed": seed,
             "sampleStats": stats.as_dict(),
+            "channelStats": _channel_stats(candidates, rules, rules_source),
             "warnings": warnings,
             "nextStep": "两位复核人分别 POST /agent/s1/audit/samples/{id}/review",
+        },
+    }
+
+
+@router.get("/audit/channel-rules", response_model=None)
+async def list_channel_rules(
+    request: Request,
+    principal: Principal = Depends(require_principal),
+) -> dict[str, Any] | JSONResponse:
+    """只读查看当前生效的渠道映射规则（规则内容属业务资产，工程侧只做求值与留痕）。"""
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可查看渠道映射规则")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可查看渠道映射规则")
+    settings = request.app.state.settings
+    try:
+        rules, source = _load_channel_rules(settings)
+    except channel_rules.ChannelRuleError as exc:
+        return _bad_request(str(exc))
+    by_type: dict[str, int] = {}
+    for rule in rules:
+        by_type[rule.match_type] = by_type.get(rule.match_type, 0) + 1
+    return {
+        "code": CODE_SUCCESS,
+        "message": "ok",
+        "data": {
+            "source": source,
+            "ruleCount": len(rules),
+            "byMatchType": by_type,
+            "rules": [rule.as_dict() for rule in rules],
+            "unmappedPolicy": "未命中一律 OTHER + UNKNOWN_SOURCE（Fail-Safe），影子期统计 unknown_ratio",
         },
     }
 
