@@ -39,7 +39,10 @@
 
 - 触发点：**仓内写点 W1** = `POST /task-confirm/wave` → `WmOmQmIServiceImpl:55-77` `genWave` → `WmOmQmIMapper.xml:5-12` `waveGen`
   （`update wm_om_qm_i set wave_id=#{WaveId}, bin_sta="N", update_by/update_name/update_date`）——
-  **波次生成**把任务行置为「未上架/待下架」占用态，即占用生效时刻。
+  **波次生成**把任务行置为「**已分波次 / 待下架**」占用态，即占用生效时刻。
+- **`bin_sta` 前置条件（出库口径，2026-11-30 21:4x 写死）**：`I`=**未分波次初值**（仓外插入）/ `N`=**已分波次待下架**（占用生效）/ `Y`=**已确认下架**。
+  **与入库表 `wm_in_qm_i` 语义不同，不得混用**（入库：`N`=未上架待上架 / `I`=上架中 / `Y`=已上架）——
+  权威表见 `M2-five-path-impact-list.md` §2.0、`M2-appendix-F-revision-draft.md` §二.1、`harness/evidence/M2-write-point-check-2026-11-30.md` §5。
 - **仓外写点（不可埋点）**：仓内**没有** `INSERT INTO wm_om_qm_i`（全仓 0 命中），任务行由**上游 ERP / 外部系统**插入（初值 `bin_sta='I'`）。
   → 该部分只能靠**小时级对账作业**按 `wm_om_qm_i (bin_sta IN ('N','I'))` 汇总同步 `allocated_outbound_qty`（与 `wv_today_stock_move` 待下架口径同源）。
 - **2026-11-30 21:1x 更正**：此前 D2 结论「`ALLOCATE` 本仓无写入点」**不成立**（该结论来自字面量 grep `insert into wm_om_qm_i`，
@@ -57,7 +60,7 @@
 
 - 触发点：`wm_om_qm_i` 行被删除且此前 `bin_sta` 非 `'Y'`。**2026-11-30 21:1x 更正：删除路径确有 3 条载体**（原 D2「无埋点载体」不成立）：
   - **W2** `POST /task-confirm/del` → `WmOmQmIServiceImpl:79-89` `delMission` → `WmOmQmIMapper.xml:13-20`
-    `delete from wm_om_qm_i where id in (...) and bin_sta="I"`（**只删 `bin_sta='I'` 的行**；`'N'` 的行无此入口）。
+    `delete from wm_om_qm_i where id in (...) and bin_sta="I"`（**只删 `bin_sta='I'`（未分波次初值）的行**；`'N'`（已分波次待下架）的行无此入口）。
   - **W3** `POST /out-goods-manager/remove` → `WmOmNoticeHServiceImpl:98-119` `removeNoticeH`（`@Transactional`）
     → `wmOmQmIMapper.delete(QueryWrapper.eq("om_notice_id", noticeId))` + 级联删 `wm_om_notice_i` 与单头。
   - **W4** `POST /outgoodsmanage/wm-to-down-goods/down-goods`（`downGoods`，硬删 `wm_to_down_goods`）
@@ -157,7 +160,7 @@
 ## 5. 未决项（评审会裁定）
 
 > 2026-11-30 D2 已把原第 1 条（五条 `COMPLETED` 路径归属）收敛为 `harness/plans/M2-five-path-impact-list.md`；
-> 2026-11-30 21:1x 跨栈写入点核查后，Q1~Q4 的**事实基础已补齐**（`harness/evidence/M2-write-point-check-2026-11-30.md`），
+> 2026-11-30 21:1x 跨栈写入点核查后，Q1~Q5 的**事实基础已补齐**（`harness/evidence/M2-write-point-check-2026-11-30.md`），
 > 其中 Q1/Q3/Q4 的既有判断**被更正**（ALLOCATE 仓内有写点、RELEASE 有载体）；第 2~4 条保持不变。
 
 1. ~~`PUTAWAY` 的 5 条 `COMPLETED` 路径归属~~ → **已收敛**，见 `M2-five-path-impact-list.md` §3（核查结论已并入）：
@@ -169,6 +172,10 @@
      **待拍板**：`TRANSFER_REVERT` 第一版留空 + 显式 `INSUFFICIENT` + 撤销不回填库存的漂移登记。
    - Q4：`ALLOCATE` 仓内写点已找到（W1 `waveGen`）；
      **待拍板**：仓内同事务埋点 + 仓外小时级对账兜底，两条并存。
+   - Q5（2026-11-30 21:4x 新增）：**渠道验收线分两档** ——
+     **待拍板**：确认「≥95% = 初版映射规则表准入线（进影子模式）」与「≥98% / ≥99% = TBD-3 切硬预留退出线」**两档并存**，
+     并把 `S1_每日巡检与异常自愈Agent_代码实施设计文档_v2.3-rc1.md` §7 第 3 条的「待同步」改读为两档口径；
+     落点：`M2-outbound-01-channel-mapping-rulesheet.md` §7（§7.1 初版导入 / §7.2 TBD-3 切硬预留）、`s1-channel-mapping-acceptance.md` §5.0。
 2. `SYSTEM_OUT` / `SYSTEM_IN`（S1 四个动作在 `wm_ops_state_event` 里的动作码）是否也需落账本流水；
 3. `TRANSFER_OUT+IN` 是否允许跨仓（当前设计只描述同仓位移）；
 4. 期初回填（首次部署时 `ON_HAND = wv_stock.base_goodscount` 快照）的时点与幂等键。

@@ -72,9 +72,19 @@
 
 ## 本轮 M2 跨栈写入点核查与评审输入（2026-11-30 21:1x~21:3x）
 
-- **跨栈只读核查**（Java + C++ + DB 三层，未改任何业务代码）：证据 `harness/evidence/M2-write-point-check-2026-11-30.md` —— `wm_om_qm_i` 仓内 5 个写点 W1~W5、`wm_to_down_goods`/`wm_om_notice_h` 的 T1~T5、C++ 栈 0 命中、DB 侧 7 个存储过程 0 写入 / 0 触发器、`bin_sta`（`N`=未上架待下架 / `I`=上架中 / `Y`=已确认下架）与 `om_sta` 现状。
+- **跨栈只读核查**（Java + C++ + DB 三层，未改任何业务代码）：证据 `harness/evidence/M2-write-point-check-2026-11-30.md` —— `wm_om_qm_i` 仓内 5 个写点 W1~W5、`wm_to_down_goods`/`wm_om_notice_h` 的 T1~T5、C++ 栈 0 命中、DB 侧 7 个存储过程 0 写入 / 0 触发器、`bin_sta` 与 `om_sta` 现状（`bin_sta` 语义已按本节下一小节**分表写死**）。
 - **更正 D2 两处结论**：①「ALLOCATE 本仓无写入点」**错** → 仓内写点 W1 = `waveGen`（`POST /task-confirm/wave` → `update wm_om_qm_i set wave_id=?, bin_sta="N"`）可同事务埋点，仓外插入（无 `INSERT INTO wm_om_qm_i`）走**小时级对账**汇总；②「RELEASE/TRANSFER_REVERT 无埋点载体」**错** → 删除路径 3 条载体 W2/W3/W4（W2 只删 `bin_sta='I'`；W4 硬删不回填 `wm_to_up_goods`、缺撤销原因 → 载体在、语义未闭合）。另更正 `:503` 是事件构造行（真实 UPDATE 在 `:422`/`:439`）、`LoadCheckServiceImpl:132` 改判为 `DEDUCT` 路 A 锚点。
 - **7 份 M2 材料 + 渠道承接文档已同步更正**（影响面清单 / 接口契约 / 状态机 / 测试计划 §7.1 / 附录 F §四 2.1 / 冻结清单 §2.1 §5.2 / 评审议程 §1 §2 §2.1 §3）；归档 `harness/progress-archive/2026-11-30.md` 与预审证据 `harness/evidence/M2-freeze-pre-review.md` §六 已加更正块；**Q2 白名单草案** `harness/plans/M2-om-sta-whitelist-draft.md`（默认拒绝 + 配置化 `md_om_sta_whitelist` + 白名单第 1 项 `复核完成` + 路 A 优先 / 路 B 补录）。
-- **两份对外清单已产出**（可直接发业务/上游）：`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md`（CSV 表头 + 4 项业务交付物 + 5 个口径问题 + 验收 ≥95%/UNKNOWN ≤10%）、`harness/plans/M2-outbound-02-unit-cost-ref-backfill.md`（3 个先定口径问题 + 需主数据新增列 + A/B/C 分档时限 + 硬门禁 <5%）。实测底数：`md_goods` **无 `unit_cost_ref` 列**（54 列 / dev 3 行）→ 缺失率恒 100%，D6 硬门禁必然不过；**库内无商品单价事实源**；`wm_om_notice_h` **35 列无 `channel_code`** 且 0 行。
+- **两份对外清单已产出**（可直接发业务/上游）：`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md`（CSV 表头 + 4 项业务交付物 + 5 个口径问题 + 验收 §7.1 ≥95% / §7.2 ≥98%≥99%）、`harness/plans/M2-outbound-02-unit-cost-ref-backfill.md`（3 个先定口径问题 + 需主数据新增列 + A/B/C 分档时限 + 硬门禁 <5%）。实测底数：`md_goods` **无 `unit_cost_ref` 列**（54 列 / dev 3 行）→ 缺失率恒 100%，D6 硬门禁必然不过；**库内无商品单价事实源**；`wm_om_notice_h` **35 列无 `channel_code`** 且 0 行。
 - 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（既有缺 cmake 提示）；`feature_list.json` 38 条全 passing、无 in_progress。
-- 未覆盖：本轮**未写任何 M2 实施代码**，Q1~Q4 仍待终签，M3 live 仍禁止；dev `wm_om_qm_i` 仅 4 行、`wm_om_notice_h` 0 行 → 端到端无法验证；TBD-3 第 2 天影子样本待今晚 22:00 计划任务首次自动执行后累积。上两轮小节（D1~D6 裁定落地、影子取证只读化、8 份材料口径对齐）见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-038.md`。
+- 未覆盖：本轮**未写任何 M2 实施代码**，Q1~Q5 仍待终签，M3 live 仍禁止；dev `wm_om_qm_i` 仅 4 行、`wm_om_notice_h` 0 行 → 端到端无法验证；TBD-3 第 2 天影子样本待今晚 22:00 计划任务首次自动执行后累积。上两轮小节（D1~D6 裁定落地、影子取证只读化、8 份材料口径对齐）见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-038.md`。
+
+## 本轮 `bin_sta` 分表写死 + 渠道验收线分两档（2026-11-30 21:4x~21:5x）
+
+- **`bin_sta` 枚举拆开写死**（评审指令：防 F-039 把出库 `I`/`N` 写反）。两表同名列、字母语义不同：
+  - **出库 `wm_om_qm_i`**：`I`=**未分波次/待拣货初值**（上游 INSERT，本仓无写入点，全仓 `set bin_sta='I'` 0 命中）、`N`=**已分波次/待下架**（W1 `waveGen`，`WmOmQmIMapper.xml:7`）、`Y`=**已确认下架**（`TaskConfirmServiceImpl:61,134`；**不是「已上架」**）。
+  - **入库 `wm_in_qm_i`**：`N`=**未上架/待上架**（`AcceptServiceImpl:91`、`ToShelvesServiceImpl:167`）、`I`=**上架中**（本仓无写入点，仅 `NoUpMapper.xml:64,78` 与前端三处展示口径）、`Y`=**已上架**（`ToShelvesServiceImpl:302`，与 PUTAWAY 同事务）。
+  - 出库待下架区间 = `bin_sta IN ('N','I')`（`S1OpsQueryMapper:36,43`、`S1OpsSnapshotVO:43`、视图 `wv_today_stock_move`）→ 与账本 `allocated_outbound_qty` 同源；W2 只删 `'I'`，`'N'` 无取消入口。
+- **落位 6 份材料**：`harness/evidence/M2-write-point-check-2026-11-30.md` §5（重写成分表写死 + 两表对照表）、`M2-five-path-impact-list.md` 新增 **§2.0**（改 §3 为 Q1~Q5）、`M2-appendix-F-revision-draft.md` 表 1 两行 + 新增 **§二.1**、`M2-interface-contract-draft.md` §2.2/§2.3 前置条件、`M2-test-plan-draft.md` §2 造数前置 + §7.1 Q5、`M2-state-machine-draft.md` §7、`M2-freeze-checklist.md` 新增 D2 附则行、`M2-freeze-review-agenda.md` §2/§2.1/§5。
+- **渠道验收线分两档（Q5，评审会顺口定）**：**≥95% = 初版映射规则表准入线（进影子模式）**；**≥98%/≥99% = TBD-3 从影子切硬预留退出线**（v2.3-rc1 §4.2，200 单 + 连续 7 天影子）；「80 单高门槛 → 允许错判 0」两档**数学同源**，不打架。落位：`M2-outbound-01-channel-mapping-rulesheet.md` §7 拆成 **§7.1 初版导入门禁 / §7.2 TBD-3 切硬预留门禁**、`s1-channel-mapping-acceptance.md` 新增 **§5.0 两档验收线**、议程 §2.1 **Q5**。
+- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（唯一 WARN = 既有「缺少 cmake，C++ 只做静态检查，记 runtime_unverified」）。未覆盖：仍未写 M2 实施代码；Q1~Q5 待终签；M3 live 仍禁止。

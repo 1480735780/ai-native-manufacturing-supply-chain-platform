@@ -22,10 +22,10 @@
 
 | 源表 | 货主键 | 商品键 | 批次键 | 储位键 | 数量列 | 单据键 | 备注 |
 |---|---|---|---|---|---|---|---|
-| `wm_in_qm_i`（收货入库） | `cus_code` | `goods_id` | `pro_data` | `bin_id` | `base_goodscount` | `im_notice_id` | 有 `bin_sta`、F-030 补的 `pro_source`（效期来源） |
+| `wm_in_qm_i`（收货入库） | `cus_code` | `goods_id` | `pro_data` | `bin_id` | `base_goodscount` | `im_notice_id` | 有 `bin_sta`（**入库口径**：`N`=未上架待上架 / `I`=上架中 / `Y`=已上架）、F-030 补的 `pro_source`（效期来源） |
 | `wm_to_up_goods`（上架） | `cus_code` | `goods_id` | **`goods_batch`**（另 `goods_pro_data`） | `bin_id` / `ku_wei_bian_ma` | `base_goodscount` | `wm_to_up_id` | 有 `goods_batch`（批次沿用；dev 13 行全为 `TEST-UP-0-*`，该列全 NULL） |
 | `wm_to_down_goods`（下架/移位） | `cus_code` | `goods_id` | `goods_batch` | **`bin_id_from` / `bin_id_to`** | `base_goodscount` | `order_id` | 有 `goods_qua`、`order_type_code` |
-| `wm_om_qm_i`（任务） | `cus_code` | `goods_id` | `pro_data` | `bin_id` | `base_goodscount` | `om_notice_id` | `bin_sta`（N=已分配未上架 / Y=已上架）、`wave_id`、`tin_id` |
+| `wm_om_qm_i`（任务） | `cus_code` | `goods_id` | `pro_data` | `bin_id` | `base_goodscount` | `om_notice_id` | `bin_sta`（**出库口径**：`I`=未分波次初值 / `N`=已分波次待下架 / `Y`=**已确认下架**）、`wave_id`、`tin_id` |
 | `wv_stock`（在库） | `cus_code` | `goods_id` | **无** `goods_batch`（只有 `goods_pro_data`） | `bin_id` / `ku_wei_bian_ma` | `base_goodscount`（+ `goods_qua` 原始量） | — | 批次只能靠 join 收货/任务表的 `goods_batch`；dev 实测 6/6 全 unmatched，见 §三 |
 | `wm_notice_conf`（回单） | `cus_code` | —（在 `hd_data` JSON 内） | — | — | —（在 `hd_data` 内） | `wm_notice_id` | 数量在 `hd_data` JSON 里，**不是独立列** |
 | `md_goods`（商品） | `shp_bian_ma`（客户侧编码） | **`shp_bian_ma`** | — | — | `chl_shl`（换算率）/ `chl_kong_zhi` | — | **没有 `goods_id`**，join 键只能是 `shp_bian_ma` |
@@ -47,6 +47,21 @@
 **已核实的两条正面事实**（预审 A 项，保留）：
 - `TaskConfirmServiceImpl.batchConfirmTask` 只 `set("bin_sta","Y")` + 追加 `COMPLETED` 事件，**不写账本** → 不得在此重复 ALLOCATE；
 - `ReceiptServiceImpl.addReceipt`（实体 `wm_notice_conf`）是**唯一 DEDUCT 终态点**，`ManyReceiptsServiceImpl`（`wm_om_notice_h`）不混记。
+
+### 二.1 `bin_sta` 枚举**分表写死**（2026-11-30 21:4x · 防 F-039 开发写反）
+
+> `wm_om_qm_i`（**出库**）与 `wm_in_qm_i`（**入库**）同名列 `bin_sta`，**字母语义不同**，必须按表取枚举。
+> 权威证据与 file:line 见 `harness/evidence/M2-write-point-check-2026-11-30.md` §5（分表写死版）。
+
+| 字母 | **出库** `wm_om_qm_i`（j7-outgoodsmanage） | **入库** `wm_in_qm_i`（j6-stockln） | 写反的后果 |
+|---|---|---|---|
+| `I` | **未分波次 / 待拣货初值**（仓外 INSERT，本仓无写入点） | **上架中**（本仓无写入点，仅展示/口径） | 把出库 `I` 当「上架中」→ 会把未分波次任务误判为已占用的下架中任务 |
+| `N` | **已分波次 / 待下架**（占用生效态，W1 `waveGen` 写入） | **未上架 / 待上架** | 把出库 `N` 当「未上架」→ 占用语义反了，`allocated_outbound_qty` 口径颠倒 |
+| `Y` | **已确认下架**（终态；**不是「已上架」**） | **已上架**（终态，PUTAWAY 同事务写入） | 把出库 `Y` 当「已上架」→ 实物与账面方向反了 |
+
+- 出库待下架区间 = **`bin_sta IN ('N','I')`**（`S1OpsQueryMapper:36,43`、`S1OpsSnapshotVO:43`、视图 `wv_today_stock_move`）→ 与 M2 账本 `allocated_outbound_qty` 同源。
+- 出库 `I` 与 `N` **不可互换**：W2（`POST /task-confirm/del`）只删 `bin_sta='I'` → 已分波次（`N`）无取消入口。
+- C++ 栈 `bin_sta` 0 命中，不参与两表状态机。
 
 ## 三、必须写死的两条口径（评审会前先定，否则 5 组 12 项没法判）
 
@@ -92,13 +107,14 @@
 |---|---|---|---|
 | 1.1 | **双键定义**：`pallet_id` 取 `bin_id` 还是 `ku_wei_bian_ma`？ | **D1 裁定**：账本余额键取 **`bin_id`**（物理储位主键），`ku_wei_bian_ma`（储位编码）仅作展示冗余列，**禁止混用**；余额键 = `(warehouse, cus_code, goods_id, goods_batch, bin_id)` | `M2-ledger-ddl-mysql-draft.sql`、`M2-state-machine-draft.md` §3.1、`M2-interface-contract-draft.md` §2.1 |
 | 1.2（并发） | 账本并发控制口径 | **D1 裁定**：8 列组合主键 + `version` 乐观锁 + `FOR UPDATE` 行锁 + 全局锁序（§6.1） | `M2-ledger-ddl-mysql-draft.sql` §2、`M2-state-machine-draft.md` §3.1 |
-| 2.1 | `PUTAWAY`/`TRANSFER_*` 的触发点范围 | **D2 已核查 + 2026-11-30 21:1x 跨栈核查更正**（五条 `COMPLETED` 路径只读影响面 + 证据 `harness/evidence/M2-write-point-check-2026-11-30.md`）：① `WmToDownGoodsServiceImpl.java:422`/`:439`（共用跃迁钩子 `:461-519`；原记 `:503` 是**事件构造行**不是 UPDATE）→ `TRANSFER_OUT` 触发点；② `ReceiptServiceImpl.java:169` → `DEDUCT` 落点（`wm_notice_conf`）；③ `ManyReceiptsServiceImpl.java:215` → **暂不落账本**；④ `LoadCheckServiceImpl.java:132` → **改判为 `DEDUCT` 路 A 锚点**（T3 复核同事务写 `goods_quaok` + `om_sta='复核完成'`）；⑤ `TaskConfirmServiceImpl.java:141` → **不落账本**；`PUTAWAY` 唯一落点 `ToShelvesServiceImpl.java:257-299`；**`ALLOCATE` 仓内写点 W1 = `waveGen`（`POST /task-confirm/wave`）**，仓外插入走小时级对账；**`RELEASE` 载体 W2/W3/W4**（语义未闭合）；`TRANSFER_REVERT` 载体 W4 有但缺撤销原因、不回填 `wm_to_up_goods` | `M2-five-path-impact-list.md`（Q1~Q4 待终签）、`M2-state-machine-draft.md` §3、`harness/plans/M2-om-sta-whitelist-draft.md`（Q2 白名单草案） |
+| 2.1 | `PUTAWAY`/`TRANSFER_*` 的触发点范围 | **D2 已核查 + 2026-11-30 21:1x 跨栈核查更正**（五条 `COMPLETED` 路径只读影响面 + 证据 `harness/evidence/M2-write-point-check-2026-11-30.md`）：① `WmToDownGoodsServiceImpl.java:422`/`:439`（共用跃迁钩子 `:461-519`；原记 `:503` 是**事件构造行**不是 UPDATE）→ `TRANSFER_OUT` 触发点；② `ReceiptServiceImpl.java:169` → `DEDUCT` 落点（`wm_notice_conf`）；③ `ManyReceiptsServiceImpl.java:215` → **暂不落账本**；④ `LoadCheckServiceImpl.java:132` → **改判为 `DEDUCT` 路 A 锚点**（T3 复核同事务写 `goods_quaok` + `om_sta='复核完成'`）；⑤ `TaskConfirmServiceImpl.java:141` → **不落账本**；`PUTAWAY` 唯一落点 `ToShelvesServiceImpl.java:257-299`；**`ALLOCATE` 仓内写点 W1 = `waveGen`（`POST /task-confirm/wave`）**，仓外插入走小时级对账；**`RELEASE` 载体 W2/W3/W4**（语义未闭合）；`TRANSFER_REVERT` 载体 W4 有但缺撤销原因、不回填 `wm_to_up_goods` | `M2-five-path-impact-list.md`（Q1~Q5 待终签）、`M2-state-machine-draft.md` §3、`harness/plans/M2-om-sta-whitelist-draft.md`（Q2 白名单草案）、**`bin_sta` 分表写死：`M2-five-path-impact-list.md` §2.0 + 本草案 §二.1 + `harness/evidence/M2-write-point-check-2026-11-30.md` §5** |
 | 6.1/6.2 | 对账容忍度与漂移熔断阈值 | **D3 裁定**：**数量 0 容忍** —— 数量偏差 1 单位即 `DRIFT_FROZEN`；**禁止自动抹平**（不得写 `UPDATE ... SET physical_qty/allocated_qty`）；货值偏差不参与数量熔断 | `M2-reconciliation-sql-draft.sql` §四、`M2-state-machine-draft.md` §4 |
 | 6.3 | **`chl_shl` 的业务语义** | **D4 裁定**：主判定保留 `goods_qua × chl_shl = base_goodscount`；同单位比较降为诊断项 | `M2-reconciliation-sql-draft.sql` §二 |
 | （新增） | 渠道口径 | **D5 裁定**：双轨 —— P1 上游透传 `wm_om_notice_h.channel_code`（列未就位）+ P2~P5 业务映射表 `s1_channel_mapping`；全未命中 → `UNKNOWN` 且 `is_high_gate=false` | `M2-ledger-ddl-mysql-draft.sql` §4、`M2-state-machine-draft.md` §2 I-5 |
+| （新增） | **渠道验收线分两档** | **Q5 待终签（2026-11-30 21:4x）**：**≥95% = 初版映射规则表的准入线（进影子模式）**，**≥98% / ≥99% = TBD-3 从影子切硬预留的退出线**（v2.3-rc1 §4.2，200 单 + 连续 7 天影子）；「80 单高门槛 → 允许错判 0」两档数学同源 → **不冲突，两档并存** | `M2-outbound-01-channel-mapping-rulesheet.md` §7（§7.1/§7.2）、`s1-channel-mapping-acceptance.md` §5.0 |
 | （新增） | 货值口径 | **D6 裁定**：货值依赖 `md_goods.unit_cost_ref`（上游前置，M2 不擅自 ALTER `md_goods`）；硬门禁 `cost_missing_ratio < 5%`；**货值熔断与数量熔断分离** | `M2-interface-contract-draft.md` §1/§4、`M2-reconciliation-sql-draft.sql` §四 |
 
-> 遗留待终签：**Q1~Q4**（见 `M2-five-path-impact-list.md` §3）—— 终签前不得开工 M2 实施代码。
+> 遗留待终签：**Q1~Q5**（见 `M2-five-path-impact-list.md` §3；Q5 = 渠道验收线分两档：≥95% 初版导入门禁 vs ≥98%/≥99% TBD-3 切硬预留门禁）—— 终签前不得开工 M2 实施代码。
 
 ## 五、本草案未做的事
 

@@ -69,16 +69,40 @@
 - 全库只有 `zo_wms` 一个 schema 存在 `wm_om_qm_i` → **无跨库写入**。
 - 仓库 SQL 侧只读引用（视图）：`wv_today_stock_move`（待下架口径 = `bin_sta IN ('N','I')`）、`rp_wm_down_and_qm`（**`om_sta <> '已删除'`**）、`wave_to_down`/`wave_to_fj`/`wave_to_zcfh`、`wv_gi_notice`、`wv_last_picking`、`wv_stock_base_stock`。
 
-## 5. `bin_sta` 状态语义（实测自代码注释 + 看板口径）
+## 5. `bin_sta` 状态语义 —— **分表写死**（出库表与入库表同字母不同义，禁止混用）
 
-| 值 | 语义 | 证据 |
-|---|---|---|
-| `N` | **未上架 / 待下架**（波次生成后） | `NoUpMapper.xml:64`「N=未上架 / I=上架中 / Y=已上架」；`waveGen` 置 `N`；看板 `cur_pick` = `bin_sta='N'` |
-| `I` | **上架中 / 已分配待作业**（仓外插入时的初值） | 看板 `pick` = `bin_sta='I'`；`delMission` 只删 `I` 的行 |
-| `Y` | **已确认下架** | `TaskConfirmServiceImpl:134` `set("bin_sta", BIN_STA_CONFIRMED)`；`S1OutboundOpsService:166` 守卫「已确认下架不能再上报作业开始」 |
+> 2026-11-30 21:4x 按评审要求拆开写死。`wm_om_qm_i`（出库）与 `wm_in_qm_i`（入库）**共用列名 `bin_sta` 但三个字母的语义互不相同**，
+> F-039 开发必须按表取枚举，不得照搬另一张表的映射。
 
+### 5.1 出库任务表 `wm_om_qm_i`（j7-outgoodsmanage）
+
+| 值 | 语义（写死） | 产生方式 | 证据 |
+|---|---|---|---|
+| `I` | **未分波次 / 待拣货初值**（仓外插入时的初始值，**本仓无写入点**） | 上游 ERP / 外部系统 INSERT | 仓内唯一读 `bin_sta='I'` 的是看板 `WmOmQmIServiceImpl:40`（`pick` 口径）与 W2 删除条件 `WmOmQmIMapper.xml:19` `and bin_sta="I"`；全仓 `update ... set bin_sta='I'` **0 命中** |
+| `N` | **已分波次 / 待下架**（占用生效态） | 仓内 W1 生波次 | `WmOmQmIMapper.xml:7` `waveGen` → `set wave_id=..., bin_sta="N"`（`WmOmQmIServiceImpl.genWave:55-77`，入口 `POST /task-confirm/wave`）；看板 `cur_pick` = `bin_sta='N'`（`WmOmQmIServiceImpl:76`） |
+| `Y` | **已确认下架**（终态，**不是「已上架」**） | 仓内 W5 任务确认 | `TaskConfirmServiceImpl:61` `BIN_STA_CONFIRMED="Y"`、`:134` `set("bin_sta","Y")`（入口 `POST /task-confirm/confirm-task`）；`:58` 注释「取 `Y` 表示该行已确认下架」；`S1OutboundOpsService:165` 守卫「已是 Y 不能再上报作业开始」 |
+
+- **待下架区间 = `bin_sta IN ('N','I')`**：`S1OpsQueryMapper:36`、`:43`、`S1OpsSnapshotVO:43`；视图 `wv_today_stock_move` 同口径 → 与 M2 账本 `allocated_outbound_qty` 同源，可直接对账。
+- **`N` 与 `I` 不可互换**：W2（`POST /task-confirm/del`）**只删 `bin_sta='I'`** 的行 → 已分波次（`N`）的任务**没有取消入口**（除 W3/W4 级联硬删）。
+
+### 5.2 入库验收表 `wm_in_qm_i`（j6-stockln / j3-daycheck）
+
+| 值 | 语义（写死） | 产生方式 | 证据 |
+|---|---|---|---|
+| `N` | **未上架 / 待上架** | 仓内写入 | `AcceptServiceImpl:91` `acceptDTO.setBinSta("N")`（收货验收受理）；`ToShelvesServiceImpl:167` `toShelves.setBinSta("N")`（上架单建行）；看板 `WmInQmIServiceImpl:41` `to_up` = `bin_sta='N'`；巡检 `NoUpMapper.xml:100` `bin_sta='N' OR IS NULL` |
+| `I` | **上架中**（**本仓无写入点**，仅展示/口径） | 上游或本仓未覆盖流程 | `NoUpMapper.xml:64` 页面三态「N=未上架 / I=上架中 / Y=已上架」；`NoUpMapper.xml:78`「上架中 'I' 不计入」未上架口径；前端 `GoodsReceivePage.vue:109`、`receied-unlisted-stock/index.vue:52`、`received-unsold/index.vue:62` 均映射 `I → 上架中`；全仓 `set bin_sta='I'`（入库侧）**0 命中** |
+| `Y` | **已上架**（终态） | 仓内写入 | `ToShelvesServiceImpl:302` `updateWrapper.set("bin_sta","Y")`（`batchShelf:259-308`，同事务写 `wm_to_up_goods` = **PUTAWAY 落点**）；`:86` 查询排除 `Y`；`:266` 跳过已上架行 |
+
+### 5.3 两表对照（防写反）
+
+| 字母 | 入库 `wm_in_qm_i` | 出库 `wm_om_qm_i` | 冲突提示 |
+|---|---|---|---|
+| `N` | 未上架 / **待上架** | 已分波次 / **待下架** | 方向相反：入库「等上架」，出库「等下架」 |
+| `I` | 上架中 | **未分波次初值**（待拣货） | **同字母异义**：`wm_in_qm_i` 的 `I` 是上架中，`wm_om_qm_i` 的 `I` 是未分波次 |
+| `Y` | **已上架** | **已确认下架** | 同字母、方向相反 —— 入库 `Y` 是终态「已入库」，出库 `Y` 是终态「已下架」 |
+
+- C++ 栈 `bin_sta` **0 命中** → 不参与两表状态机。
 - dev 库实测 `wm_om_qm_i` 共 4 行（`bin_sta='I'` 2 行 / `'N'` 2 行，`wave_id` 全 NULL，`bin_id`/`tin_id`/`base_goodscount` 全 NULL）→ **dev 无真实出库流量**，W1/W2/W3 路径在 dev 无法产生真实样本。
-- `wv_today_stock_move` 把 `bin_sta IN ('N','I')` 计入「待下架」负数行 → 与 M2 账本的 `allocated_outbound_qty` 口径**同源**，可直接对账。
 
 ## 6. `om_sta` 枚举现状（Q2 输入）
 

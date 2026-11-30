@@ -329,10 +329,32 @@
 - **T3 复核是 DEDUCT 原子性锚点**：`LoadCheckMapper.xml:5-16` 一条 SQL 同时写 `wm_to_down_goods.goods_quaok` 与 `wm_om_notice_h.om_sta='复核完成'`（`LoadCheckServiceImpl:56` `OM_STA_REVIEWED="复核完成"`）。
 - **C++ 栈不参与出库任务写入**：`wm_om_qm_i`/`wm_om_notice_h` 在 `wms-cpp` 全栈 0 命中；C++ 只写 `wm_to_down_goods`（`wms-c4-icmanagement/dao/batch-modify-goods/DownGoodsDAO.cpp:49` 写 `goods_quaok`，**盘点调整语义，j7 跃迁钩子不覆盖 → 对账漂移源**）与 `wm_to_up_goods`（`AdjustlistDAO.cpp:151`、`AdditionAdjustDAO.cpp:11`）。
 - **DB 侧无写入源**：`zo_wms` 7 个存储过程无一写 `wm_om_qm_i`（`update_rp_period_in_out` 只读 `wm_to_down_goods`/`wm_to_up_goods`）、`TRIGGERS` = 0、全库仅 `zo_wms` 有该表 → 无跨库写入。视图只读引用：`wv_today_stock_move`（待下架 = `bin_sta IN ('N','I')`）、`rp_wm_down_and_qm`（**`om_sta <> '已删除'`**）、`wave_to_down`/`wave_to_fj`/`wave_to_zcfh`、`wv_gi_notice`、`wv_last_picking`、`wv_stock_base_stock`。
-- **`bin_sta` 语义**：`N`=未上架/待下架（`NoUpMapper.xml:64`）、`I`=上架中（看板 `pick`）、`Y`=已确认下架（`TaskConfirmServiceImpl:134` `BIN_STA_CONFIRMED`，`S1OutboundOpsService:166` 守卫）。
+- **`bin_sta` 语义（已纠偏，见下节「`bin_sta` 分表枚举」）**：早先混写的「`N`=未上架/待下架、`I`=上架中、`Y`=已确认下架」实为**两表语义拼接的错解**；出库 `wm_om_qm_i` 与入库 `wm_in_qm_i` 必须分表取枚举，`Y` 在出库表是**已确认下架**（`TaskConfirmServiceImpl:134` `BIN_STA_CONFIRMED`，`S1OutboundOpsService:166` 守卫）、在入库表是**已上架**。
 - **`om_sta` 枚举**：本仓只有 3 个字面量 —— `计划中`（`WmOmNoticeIServiceImpl:136` 创建态）、`复核完成`（终态）、`已删除`（视图排除项）；字典 `t_s_type` 无 `om_sta` → 白名单必须由业务/上游给权威枚举；草案见 `harness/plans/M2-om-sta-whitelist-draft.md`（Fail-Safe 默认拒绝、配置化 `md_om_sta_whitelist`、白名单第 1 项 `复核完成`、路 A 复核同事务优先 + 路 B 回单补录、禁「先扣后冲正」）。
 - **货值/渠道现实底数（dev 只读实测）**：`md_goods` 54 列**无 `unit_cost_ref`**（PK `id`，唯一键 `shp_bian_ma`，dev 仅 3 行）→ D6 缺失率恒 100%，硬门禁必然不过；**库内无商品单价事实源**（`wm_day_cost`/`wm_cost_conf`/`wm_cus_cost_i`/`ba_cost*` 是费用/计费配置，`vw_loading_fee.danjia`/`vw_unloading_fee.danjia` 是装卸服务费，`tms_*` 是运费价）；`wm_om_notice_h` 35 列**无 `channel_code`**（`cus_code`/`ocus_code`/`pi_class`/`order_type_code` 在列），dev 0 行；`md_cus_other.suo_shu_ke_hu` 存**中文全称**而 `md_cus.ke_hu_bian_ma` 存编码（1250/710500/X00001）→ 两者**不是等值键**，原 P2 断言已更正。
 - **已验证命令（只读 SQL 探针）**：dev MySQL `zo_wms@192.168.89.128:3306`（root/123456 只读可用）；`pymysql` 可用（`D:\DownloadPackage\environment\python.exe`，无 mysql CLI）；**`cur.execute(sql, args=())` 会把 SQL 里的 `%` 当占位符 → 报 `not enough arguments for format string`，必须 `cur.execute(sql)` 不传 args**；PowerShell `>` 写出的文本是 UTF-16，需 `Get-Content -Encoding Unicode`。
+
+### `bin_sta` 分表枚举（2026-11-30 21:4x 写死，防 F-039 写反）
+
+> `wm_om_qm_i`（**出库**）与 `wm_in_qm_i`（**入库**）同名列 `bin_sta`，**同字母异义，必须按表取枚举**。
+
+| 字母 | 出库 `wm_om_qm_i` | 入库 `wm_in_qm_i` |
+|---|---|---|
+| `I` | **未分波次/待拣货初值**（上游 INSERT，**本仓无写入点**；全仓 `set bin_sta='I'` 0 命中） | **上架中**（本仓无写入点，仅展示口径） |
+| `N` | **已分波次/待下架**（W1 `waveGen`：`WmOmQmIMapper.xml:7` 置 `N`，`POST /task-confirm/wave`） | **未上架/待上架**（`AcceptServiceImpl:91`、`ToShelvesServiceImpl:167`） |
+| `Y` | **已确认下架**（`TaskConfirmServiceImpl:61` `BIN_STA_CONFIRMED="Y"`、`:134`；**不是「已上架」**） | **已上架**（`ToShelvesServiceImpl:302`，与写 `wm_to_up_goods` 同事务） |
+
+- 出库待下架区间 = **`bin_sta IN ('N','I')`**（`S1OpsQueryMapper:36,43`、`S1OpsSnapshotVO:43`、视图 `wv_today_stock_move`）→ 与账本 `allocated_outbound_qty` 同源，可直接对账；**W2（`POST /task-confirm/del`）只删 `bin_sta='I'`**，已分波次（`N`）无取消入口。
+- 入库 `I` 的证据只有展示层：`NoUpMapper.xml:64`（三态注释）、`:78`（「上架中 'I' 不计入」）、前端 `GoodsReceivePage.vue:109` / `receied-unlisted-stock/index.vue:52` / `received-unsold/index.vue:62`。
+- C++ 栈 `bin_sta` **0 命中**，不参与两表状态机。
+- 权威落位：`harness/evidence/M2-write-point-check-2026-11-30.md` §5、`harness/plans/M2-five-path-impact-list.md` §2.0、`M2-appendix-F-revision-draft.md` §二.1、`M2-interface-contract-draft.md` §2.2/§2.3、`M2-test-plan-draft.md` §2 造数前置、`M2-freeze-checklist.md` D2 附则行。
+
+### 渠道映射验收线分两档（2026-11-30 21:4x 评审会定，Q5）
+
+- **≥95% = 初版映射规则表准入线**（业务交回初版 → 能否**进影子模式**）；出处是原型 v3.1 冷启动 Modal `channel_code ≥95%`（`S1_每日巡检与异常自愈Agent_代码实施设计文档_v2.3-rc1.md:529` §7 第 3 条登记为「待同步为 TBD-3 200 单抽检 ≥98%/≥99% + 7 天影子」）。
+- **≥98%（总准确率）/ ≥99%（高门槛识别率）= TBD-3 从影子切硬预留的退出线**；出处 `v2.3-rc1.md:308` §4.2 TBD-3（`PRD_v1.0.md:329` 同口径），要求 200 单分层抽检（京东/猫超 ≥40%）+ 双人复核 + 连续 7 天影子零严重漏保护。
+- 「80 单高门槛 → 允许错判 0」两档**数学同源**（80 单 ≥99% 本就 = 0 错判），**两个数字不打架、两档并存**。
+- 落位：`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md` §7 拆成 §7.1 初版导入门禁 / §7.2 TBD-3 切硬预留门禁；`harness/plans/s1-channel-mapping-acceptance.md` 新增 §5.0 两档验收线；`M2-freeze-review-agenda.md` §2.1 Q5 待终签。
 
 ## 不要写入本文件
 

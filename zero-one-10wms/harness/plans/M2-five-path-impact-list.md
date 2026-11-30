@@ -98,6 +98,39 @@
 
 ## 2. 五条路径之外的必要落点（终签必须一起看）
 
+### 2.0 `bin_sta` 枚举**分表写死**（防 F-039 开发把出库 `I`/`N` 写反 · 2026-11-30 21:4x）
+
+> `wm_om_qm_i`（**出库**任务表）与 `wm_in_qm_i`（**入库**验收表）**同名列 `bin_sta`、字母语义不同**。
+> F-039 开发**必须按表取枚举**，不得照搬另一张表的映射。权威证据：`harness/evidence/M2-write-point-check-2026-11-30.md` §5（分表写死版）。
+
+**出库任务表 `wm_om_qm_i`（j7-outgoodsmanage）**
+
+| 值 | 语义（写死） | 产生方式 | 证据 |
+|---|---|---|---|
+| `I` | **未分波次 / 待拣货初值**（仓外 INSERT 写入，**本仓无写入点**） | 上游 ERP / 外部系统 | 仓内只有读：看板 `WmOmQmIServiceImpl:40`（`pick` 口径）、W2 删除条件 `WmOmQmIMapper.xml:19` `and bin_sta="I"`；全仓 `update … set bin_sta='I'` **0 命中** |
+| `N` | **已分波次 / 待下架**（占用生效态） | 仓内 W1 | `WmOmQmIMapper.xml:7` `waveGen` → `set wave_id=#{WaveId}, bin_sta="N"`（`WmOmQmIServiceImpl.genWave:55-77`，入口 `POST /task-confirm/wave`）；看板 `cur_pick` = `bin_sta='N'`（`WmOmQmIServiceImpl:76`） |
+| `Y` | **已确认下架**（终态；**不是「已上架」**） | 仓内 W5 | `TaskConfirmServiceImpl:61` `BIN_STA_CONFIRMED="Y"`、`:134` `set("bin_sta","Y")`（入口 `POST /task-confirm/confirm-task`）、`:58` 注释「取 `Y` 表示该行已确认下架」；`S1OutboundOpsService:165-167` 守卫「已是 Y 不能再上报作业开始」 |
+
+**入库验收表 `wm_in_qm_i`（j6-stockln / j3-daycheck / j1-dashboard）**
+
+| 值 | 语义（写死） | 产生方式 | 证据 |
+|---|---|---|---|
+| `N` | **未上架 / 待上架** | 仓内写入 | `AcceptServiceImpl:91` `acceptDTO.setBinSta("N")`；`ToShelvesServiceImpl:167` `toShelves.setBinSta("N")`；看板 `WmInQmIServiceImpl:41` `to_up` = `bin_sta='N'`；巡检 `NoUpMapper.xml:100` `bin_sta='N' OR IS NULL` |
+| `I` | **上架中**（**本仓无写入点**，仅展示/口径） | 上游或本仓未覆盖流程 | `NoUpMapper.xml:64` 三态「N=未上架 / I=上架中 / Y=已上架」；`NoUpMapper.xml:78`「上架中 'I' 不计入」未上架口径；前端 `GoodsReceivePage.vue:109`、`receied-unlisted-stock/index.vue:52`、`received-unsold/index.vue:62` 映射 `I → 上架中` |
+| `Y` | **已上架**（终态） | 仓内写入 | `ToShelvesServiceImpl:302` `updateWrapper.set("bin_sta","Y")`（`batchShelf:259-308`，同事务写 `wm_to_up_goods` = **PUTAWAY 落点**）；`:86` 查询排除 `Y`；`:266` 跳过已上架行 |
+
+**两表对照（写反高发点）**
+
+| 字母 | 入库 `wm_in_qm_i` | 出库 `wm_om_qm_i` | 冲突提示 |
+|---|---|---|---|
+| `N` | 未上架 / **待上架** | 已分波次 / **待下架** | 方向相反 |
+| `I` | **上架中** | **未分波次初值** | **同字母异义** |
+| `Y` | **已上架** | **已确认下架** | 同字母、方向相反 |
+
+- **待下架区间 = `bin_sta IN ('N','I')`**（出库口径）：`S1OpsQueryMapper:36,43`、`S1OpsSnapshotVO:43`、视图 `wv_today_stock_move` 同口径 → 与 M2 账本 `allocated_outbound_qty` 同源，可直接对账。
+- **出库 `I` 与 `N` 不可互换**：W2（`POST /task-confirm/del`）**只删 `bin_sta='I'`** → 已分波次（`N`）的任务**没有取消入口**（除 W3/W4 级联硬删）。
+- C++ 栈 `bin_sta` **0 命中** → 不参与两表状态机。
+
 ### 2.1 `PUTAWAY` 唯一落点（已锁定）
 
 - 文件：`zero-one-10wms/wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/service/impl/ToShelvesServiceImpl.java:257-299` `batchShelf(List<String> ids)`（`@Transactional`）。
@@ -119,7 +152,7 @@
   - `zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmOmQmIMapper.xml:5-12` `waveGen`
     → `update wm_om_qm_i set wave_id=#{WaveId}, bin_sta="N", update_by=#{username}, update_name=#{realname}, update_date=#{updateTime}`
   - 服务：`WmOmQmIServiceImpl.java:55-77` `genWave`；入口：`POST /task-confirm/wave`（`TaskConfirmController.java:74-79`）。
-  - 语义：**波次生成 = 任务行进入「未上架/待下架」占用态**（`bin_sta` 置 `'N'`，看板 `cur_pick` 同口径）→ 即占用生效时刻。
+  - 语义：**波次生成 = 任务行进入「已分波次 / 待下架」占用态**（出库 `bin_sta` 置 `'N'`，看板 `cur_pick` 同口径；**别与入库表 `wm_in_qm_i` 的 `N`=未上架 混用**，见 §2.0）→ 即占用生效时刻。
 - **仓外写点（不可埋点）**：仓内确无 `INSERT INTO wm_om_qm_i`；任务行由**上游 ERP / 外部系统**插入（`iom_notice_item` 关联 `wm_om_notice_i.id`，初值 `bin_sta='I'`）。
   → 该部分只能靠**小时级对账作业**按 `wm_om_qm_i (bin_sta IN ('N','I'))` 聚合同步 `allocated_outbound_qty`（与 `wv_today_stock_move` 待下架口径同源）。
 - 影响面判断：**仓内同事务埋点 + 仓外对账兜底，两条并存**（评审会 Q4 裁定项，建议按此签）。
@@ -132,7 +165,7 @@
 
   | 载体 | 入口 | 语句 | 释放语义 |
   |---|---|---|---|
-  | W2 | `POST /task-confirm/del` | `WmOmQmIMapper.xml:13-20` `delete ... where id in (...) and bin_sta="I"` | 取消「上架中」任务；**`bin_sta='N'` 的行无删除入口** → 非完整释放路径 |
+  | W2 | `POST /task-confirm/del` | `WmOmQmIMapper.xml:13-20` `delete ... where id in (...) and bin_sta="I"` | 取消**未分波次任务**（出库 `I` = 未分波次初值，**不是「上架中」**——「上架中」是入库表 `wm_in_qm_i` 的 `I`，见 §2.0）；**`bin_sta='N'`（已分波次待下架）的行无删除入口** → 非完整释放路径 |
   | W3 | `POST /out-goods-manager/remove` | `WmOmNoticeHServiceImpl.java:115` `wmOmQmIMapper.delete(... om_notice_id)`（级联删明细与单头） | 按单号撤销出库通知单 |
   | W4 | `POST /outgoodsmanage/wm-to-down-goods/down-goods`、`GET .../delete-down-goods` | `WmToDownGoodsMapper.xml:15-21` / `:22-25` 硬删 | 硬删下架明细/任务 |
 
@@ -148,7 +181,7 @@
 - 在途口径实现：`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/s1/mapper/S1OpsQueryMapper.java:49-62` 用 `NOT EXISTS (SELECT 1 FROM wm_notice_conf c WHERE c.wm_notice_id = d.order_id)` 判未回单 → 与 RECON_3 一致。
 - 库存视图 `wv_stock`（`zero-one-10wms/wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/entity/WvStock.java`）**没有 `goods_batch`**（只有 `goods_pro_data`）→ 批次级余额不能只靠库存视图，须以 `wm_to_up_goods.goods_batch` 为准。
 
-## 3. 终签时需要评审会回答的问题（本清单收敛为 4 条 · 2026-11-30 21:1x 已补核查结论）
+## 3. 终签时需要评审会回答的问题（本清单收敛为 5 条 · 2026-11-30 21:1x 已补核查结论）
 
 | # | 问题 | 核查结论（2026-11-30，证据 `harness/evidence/M2-write-point-check-2026-11-30.md`） | 评审会需拍板的点 |
 |---|---|---|---|
@@ -156,6 +189,7 @@
 | Q2 | ③ 的「回单完成」`om_sta` 白名单能否给出？ | 白名单草案已出：`harness/plans/M2-om-sta-whitelist-draft.md`。本仓可证据化终态**只有 `复核完成`**；「已发运/已回单」在代码与 dev 库**均无证据**（dev `wm_om_notice_h` **0 行**，无法反推枚举） | 确认「默认拒绝 + 配置化白名单」；确认 `复核完成` 为白名单第 1 项（方案 A）；**上游需提供** `om_sta` 完整枚举表及「已发运/已回单」对应字段 |
 | Q3 | `RELEASE` / `TRANSFER_REVERT` 补埋点还是显式未闭合？ | `RELEASE` **有 3 条载体**（W2 `delMission` / W3 `removeNoticeH` / W4 硬删）→ 可闭合；`TRANSFER_REVERT` 载体有（W4）但**缺权威撤销原因**且**硬删不回填 `wm_to_up_goods`**（账面漂移）→ 语义未闭合 | 确认 `RELEASE` 在 W2/W3/W4 补埋点；确认 `TRANSFER_REVERT` 第一版留空 + 显式 `INSUFFICIENT` + 漂移源进对账登记 |
 | Q4 | `ALLOCATE` 读取入口补写还是只做期初回填与对账？ | **既有结论更正**：仓内**有**写点 **W1**（`POST /task-confirm/wave` → `waveGen` 置 `bin_sta='N'`）；仓外**无 insert**（行由上游插入，初值 `bin_sta='I'`） | 确认「仓内同事务埋点（W1）+ 仓外小时级对账兜底」两条并存 —— 仓内部分**无需等 S3**，与评审「不强造假入口」的方向不冲突 |
+| Q5 | 渠道映射验收线**分两档**（初版导入 vs TBD-3 切硬预留）是否认可？ | 两个数字**不冲突**，出处不同、阶段不同：**≥95%** = 业务交回**初版映射规则表**的**准入线**（进影子模式；出处：原型 v3.1 冷启动 Modal `channel_code ≥95%`，v2.3-rc1 §7 第 3 条登记为待同步）；**≥98% / ≥99%** = **TBD-3 从影子切硬预留的退出线**（v2.3-rc1 §4.2，200 单分层抽检 + 连续 7 天影子）。「80 单高门槛 → 允许错判 0」在两档中**数学同源**（80 单 ≥99% 本就 = 0 错判） | 确认「两档并存」并**把 v2.3-rc1 §7 第 3 条的「待同步」改读为两档口径**；外发清单已按此拆成 §7.1 / §7.2，见 `M2-outbound-01-channel-mapping-rulesheet.md` §7 与 `s1-channel-mapping-acceptance.md` §5.0 |
 
 ## 4. 未做与边界
 

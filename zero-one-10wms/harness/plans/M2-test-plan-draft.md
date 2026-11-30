@@ -20,6 +20,11 @@
 
 ## 2. L1/L2 用例清单（按操作）
 
+> **造数前置条件（2026-11-30 21:4x 写死）**：`bin_sta` **按表取值** ——
+> 出库 `wm_om_qm_i`：`I`=未分波次初值 / `N`=已分波次待下架 / `Y`=已确认下架；
+> 入库 `wm_in_qm_i`：`N`=未上架待上架 / `I`=上架中 / `Y`=已上架。
+> **两表同字母异义**，涉及 `ALLOCATE`/`RELEASE`/`PUTAWAY` 的用例必须分表造数（权威表：`M2-five-path-impact-list.md` §2.0）。
+
 | 操作 | 正向 | 反向（必须被拒） |
 |---|---|---|
 | `PUTAWAY` | 余额 `physical +q`、流水 1 行、`version +1`；幂等键 `PUTAWAY:wm_to_up_goods:<wm_to_up_id>` 重复投递只记一次 | 数量来源全 NULL → 拒绝且业务回滚；同 `wm_to_up_id` 重放 → 不重复记账；`ku_wei_bian_ma`（储位编码）与 `bin_id`（物理储位主键）混用 → 拒绝 |
@@ -79,7 +84,7 @@
 
 ## 7. 待评审会裁定
 
-### 7.1 承接 D2 影响面清单的 Q1~Q4（见 `M2-five-path-impact-list.md` §3）
+### 7.1 承接 D2 影响面清单的 Q1~Q5（见 `M2-five-path-impact-list.md` §3）
 
 | # | 待裁 | 核查结论（2026-11-30 21:1x 跨栈核查后） | 影响到的用例 |
 |---|---|---|---|
@@ -87,6 +92,12 @@
 | Q2 | `wm_om_notice_h.om_sta` 跃迁白名单能否给出 → 决定 `DEDUCT` 是否双路 | 白名单**草案已出**（`harness/plans/M2-om-sta-whitelist-draft.md`）：Fail-Safe 默认拒绝、配置化 `md_om_sta_whitelist`、白名单第 1 项 = `复核完成`、路 A（复核同事务）优先 + 路 B（回单补录）、禁「先扣后冲正」；「已发运/已回单」字面量**待业务给权威枚举** | §2 `DEDUCT` 行、S-D5 |
 | Q3 | `RELEASE` / `TRANSFER_REVERT` 补埋点，还是第一版显式未闭合 + 人工处置 | 载体已确认：`RELEASE` = W2/W3/W4 三条删除路径（其中 W2 只删 `bin_sta='I'`）；`TRANSFER_REVERT` = W4 硬删，**缺撤销原因、不回填 `wm_to_up_goods`** → 载体在、语义缺 | §2 `RELEASE` / `TRANSFER_REVERT` 行 |
 | Q4 | `ALLOCATE` 补写入点，还是只做期初回填/对账 | 仓内**有**写点 W1 = `waveGen`（`POST /task-confirm/wave` → `update wm_om_qm_i set wave_id=?, bin_sta="N"`）→ 可同事务埋点；**仓外插入**（无 `INSERT INTO wm_om_qm_i`）只能小时级对账汇总 | §2 `ALLOCATE` 行 |
+| Q5 | 渠道验收线分两档（初版导入 vs TBD-3 切硬预留） | 两个数字**不冲突**：**≥95%** = 初版映射表**准入线**（进影子模式；原型 v3.1 冷启动 Modal 口径），**≥98% / ≥99%** = TBD-3 **切硬预留退出线**（v2.3-rc1 §4.2，200 单 + 连续 7 天影子）；「80 单高门槛 → 允许错判 0」两档数学同源 | §2 `DEDUCT`/渠道求值用例、S-D5、P-6（渠道求值） |
+
+> **用例前置条件（2026-11-30 21:4x 写死）**：构造 `wm_om_qm_i` 数据时，`bin_sta` 必须按**出库口径**取值 ——
+> `I`=未分波次初值 / `N`=已分波次待下架 / `Y`=已确认下架；
+> **不得**照搬入库表 `wm_in_qm_i` 的 `N`=未上架 / `I`=上架中 / `Y`=已上架（见 `M2-five-path-impact-list.md` §2.0）。
+> 凡涉及 `ALLOCATE`/`RELEASE` 的用例，入库表与出库表**分表造数**，防止断言写反。
 
 > 未终签前，相关用例按「第一版显式未闭合 + 人工处置」口径准备，不写自动补账逻辑。
 

@@ -95,12 +95,12 @@
 ## 评审会需裁定的四项（预审提出，不替人决定）
 
 > **2026-11-30 评审反馈已裁定 D1/D3/D4/D5/D6**（详见各行「结论」列与 `M2-ledger-ddl-mysql-draft.sql` 头注）。
-> 剩余待终签项收敛为 Q1~Q4（`harness/plans/M2-five-path-impact-list.md` §3）。
+> 剩余待终签项收敛为 Q1~Q5（`harness/plans/M2-five-path-impact-list.md` §3；Q5 = 渠道验收线分两档）。
 
 | # | 待裁 | 现状与影响 | 当前状态 |
 |---|---|---|---|
 | 1.1 | **双键定义**：`pallet_id` 取 `bin_id` 还是 `ku_wei_bian_ma` | 附录 F 写「禁止混用 `bin_id`」，但真实库两个都存在。建议余额键 = `(warehouse, cus_code, goods_id, goods_batch, bin_id)`，`ku_wei_bian_ma` 作冗余列 | **已裁定（D1）**：8 列组合主键 `location_code ← ku_wei_bian_ma` / `pallet_id ← bin_id` + `version` 乐观锁 + `FOR UPDATE` |
-| 2.1 | `PUTAWAY`/`TRANSFER_*` 触发点范围 | `S1EventType.Action` 全仓 13 处已枚举（COMPLETED 5、ASSIGNED 2、STARTED 3、REVERTED 1 + 测试 2）；5 条 COMPLETED 路径是账本 PUTAWAY 候选触发点，需逐条圈定 | **已收敛（D2）**：五条路径归属见影响面清单；遗留 Q1~Q4 待终签 |
+| 2.1 | `PUTAWAY`/`TRANSFER_*` 触发点范围 | `S1EventType.Action` 全仓 13 处已枚举（COMPLETED 5、ASSIGNED 2、STARTED 3、REVERTED 1 + 测试 2）；5 条 COMPLETED 路径是账本 PUTAWAY 候选触发点，需逐条圈定 | **已收敛（D2）**：五条路径归属见影响面清单；遗留 Q1~Q5 待终签 |
 | 6.1/6.2 | 对账容忍度与漂移熔断阈值 | 见 `M2-reconciliation-sql-draft.sql` §四建议值；容忍度直接决定 `DRIFT_FROZEN` 触发面 | **已裁定（D3/D4）**：数量 0 容忍、不得自动抹平；RECON_2 保留设计公式为主判定 |
 | 6.3 | **`chl_shl` 业务语义**（2026-11-30 新增） | 附录 F 假定 `goods_qua × chl_shl = base_goodscount`，实测 6 行仅 2 行成立；同单位比较 6/6 成立 | **已裁定（D4）**：保留公式；语义若不符走设计文档变更流程，不在实现里换公式 |
 
@@ -113,6 +113,8 @@
 | D4 | RECON_2 保留 `goods_qua × chl_shl = base_goodscount` 主判定，同单位比较降为诊断项 | `M2-reconciliation-sql-draft.sql` RECON_2 头注、`M2-freeze-checklist.md` 1.3/6.2 |
 | D5 | 渠道双轨：上游透传 `wm_om_notice_h.channel_code`（P1，列未就位）+ 业务映射表 `s1_channel_mapping`（P2~P5）；全未命中 → `UNKNOWN` | `M2-ledger-ddl-mysql-draft.sql` §4（映射表 DDL）、`M2-interface-contract-draft.md` §1/§3.1、`M2-state-machine-draft.md` I-5 |
 | D6 | 货值口径依赖 `md_goods.unit_cost_ref`（上游补录）；`cost_missing_ratio < 5%` 硬门禁；货值与数量熔断分离 | `M2-ledger-ddl-mysql-draft.sql` 头注、`M2-interface-contract-draft.md` §1/§4、`M2-freeze-checklist.md` 6.5 |
+| **Q5（待终签）** | **渠道验收线分两档**：**≥95% = 初版映射规则表准入线（进影子模式）**；**≥98%/≥99% = TBD-3 切硬预留退出线**（200 单 + 连续 7 天影子）；「80 单高门槛 → 允许错判 0」两档数学同源、不冲突 | `M2-outbound-01-channel-mapping-rulesheet.md` §7（§7.1/§7.2）、`s1-channel-mapping-acceptance.md` §5.0、`M2-freeze-review-agenda.md` §2.1 Q5 |
+| **D2 附则（2026-11-30 21:4x）** | **`bin_sta` 枚举分表写死**：出库 `wm_om_qm_i` = `I` 未分波次初值 / `N` 已分波次待下架 / `Y` 已确认下架；入库 `wm_in_qm_i` = `N` 未上架待上架 / `I` 上架中 / `Y` 已上架。**同字母异义，F-039 开发必须按表取枚举** | `M2-five-path-impact-list.md` §2.0、`M2-appendix-F-revision-draft.md` §二.1、`harness/evidence/M2-write-point-check-2026-11-30.md` §5、`M2-interface-contract-draft.md` §2.2/§2.3、`M2-test-plan-draft.md` §2 造数前置 |
 
 ## 评审签署
 
