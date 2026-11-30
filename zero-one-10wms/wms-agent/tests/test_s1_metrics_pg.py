@@ -190,7 +190,9 @@ async def test_rollup_writes_all_twelve_keys_and_is_idempotent(
     data = response.json()["data"]
     assert data["summary"]["measured"] >= 4
     metrics_payload = data["row"]["metrics"]
-    assert len(metrics_payload) == 12
+    # 12 项设计 KPI 之外，metrics 里还带一个 observations 命名空间（F-037）。
+    assert len([key for key in metrics_payload if key != "observations"]) == 12
+    assert data["row"]["observations"]["channelMapping"]["status"] == "INSUFFICIENT"
     assert metrics_payload["p0_mtta_sec"]["value"] == 160.0
     assert metrics_payload["r3_timeout_fallback_ratio"]["value"] == pytest.approx(0.5)
     assert metrics_payload["net_heal_rate"]["status"] == "OK"

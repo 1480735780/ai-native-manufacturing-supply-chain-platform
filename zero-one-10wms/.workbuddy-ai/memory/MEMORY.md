@@ -281,6 +281,14 @@
 - 未映射一律 Fail-Safe 记 `OTHER`/`UNKNOWN_SOURCE`，绝不猜渠道；`unknownRatio` 随批次返回供影子期监控（方案阈值 ≤10%，待业务确认）；样本行 `attributes` 记 `ruleId` 与 `channelSource`。
 - 只读端点 `GET /agent/s1/audit/channel-rules` 供管理/主管查看生效规则集，服务令牌与班组 403；模板见 `harness/plans/channel-rules-template.csv`（示例行是占位，不是业务规则集）。
 
+
+### KPI 观测命名空间（2026-11-30 F-037 定稿）
+
+- 每日 rollup 的 `metrics` JSON 顶层只放设计文档 §4.3 的 **12 项 KPI**；其他运营观测放 `metrics.observations`（`OBSERVATION_KEYS` 白名单，未登记键直接 `MetricsError`）。V018 的 `chk_s1_metric_daily_kpis` 是 `?&` 包含断言，多这个键不影响迁移。
+- `observations.channel_mapping` 口径：分母 = 当日 `created_at` 的抽检样本；`unmapped` 取 `attributes.channelSource='UNKNOWN_SOURCE'`；`ruleEvaluated` 取 `'RULE'`，其余算 `configMapEvaluated`。**没有样本时返回 INSUFFICIENT 与原因，绝不返回 0%**；有样本但 `channelSource` 缺失返回 UNMEASURED。
+- 库内存 snake_case（`channel_mapping`），API 出 camelCase（`channelMapping`）；观测不进 `summarize_day` 的 measured/unmeasured 计数，避免「12 项里 measured 变 13」的误读。
+- 渠道未映射 10% 目标来自 `s1-channel-mapping-acceptance.md` §6，属业务待确认值；代码只在 reason 里提示，不做硬失败，也不触发总闸。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

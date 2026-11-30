@@ -1249,7 +1249,48 @@ class PostgresS1CardStore:
                 key: (value["int_n"], value["int_rec"], value["ctl_n"], value["ctl_rec"])
                 for key, value in cohort.items()
             }
+
+            counts.update(self._collect_audit_counts_sync(conn, warehouse=warehouse, start=start, end=end))
         return counts
+
+    @staticmethod
+    def _collect_audit_counts_sync(
+        conn: Any,
+        *,
+        warehouse: str,
+        start: datetime,
+        end: datetime,
+    ) -> dict[str, Any]:
+        """采集当日抽检样本的渠道留痕计数（F-036 写入，F-037 聚合展示）。
+
+        ``attributes`` 由 F-036 写成 ``{"ruleId": ..., "channelSource": ...}``；
+        这里只做只读统计，不触碰样本本身的判定字段。
+        """
+        row = conn.execute(
+            f"""
+            SELECT count(*) AS samples,
+                   count(DISTINCT batch_id) AS batches,
+                   count(*) FILTER (
+                       WHERE s.attributes ->> 'channelSource' = 'RULE'
+                   ) AS rule_evaluated,
+                   count(*) FILTER (
+                       WHERE s.attributes ->> 'channelSource' = 'UNKNOWN_SOURCE'
+                   ) AS unmapped,
+                   count(*) FILTER (WHERE s.is_high_gate) AS high_gate,
+                   count(*) FILTER (WHERE s.verdict <> 'PENDING') AS reviewed
+              FROM {SCHEMA}.agent_s1_audit_samples s
+             WHERE s.warehouse = %s AND s.created_at >= %s AND s.created_at < %s
+            """,
+            (warehouse, start, end),
+        ).fetchone()
+        return {
+            "audit_samples": int(row["samples"]),
+            "audit_batches": int(row["batches"]),
+            "audit_rule_evaluated_samples": int(row["rule_evaluated"]),
+            "audit_unmapped_samples": int(row["unmapped"]),
+            "audit_high_gate_samples": int(row["high_gate"]),
+            "audit_reviewed_samples": int(row["reviewed"]),
+        }
 
     async def save_metric_daily(
         self,

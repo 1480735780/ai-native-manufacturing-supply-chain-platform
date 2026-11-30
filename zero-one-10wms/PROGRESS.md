@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-11-30
-- 登记队列：**36 条全部 passing**，0 blocked / 0 in_progress；F-004 运行时基线已于 2026-11-30 闭环，F-036 渠道映射工程片已收口。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 930 passed / 12 skipped、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**37 条全部 passing**，0 blocked / 0 in_progress；F-004 运行时基线已于 2026-11-30 闭环，F-036 渠道映射工程片、F-037 未映射占比观测已收口。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 940 passed / 12 skipped、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -56,18 +56,7 @@
 
 - F-002 C++ 储位修复与真实 8103 验收小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-002.md`
 
-## 本轮 M2 冻结准备三件套（2026-11-30 16:20）
-
-- 起因：用户问「还不能开工 M2 吗」。结论：**M2 实施不能开工**（冻结评审未过、M3 未放行），但评审输入可补齐。
-- 三份草案（**均为评审会附件，不是 M2 实施代码**，未纳入迁移目录、不会被任何调度器或测试执行）：
-  ① `harness/plans/M2-appendix-F-revision-draft.md` —— 附录 F 表 1 按真实库改列名（`bin_id`/`pro_data`/`om_notice_id`/`im_notice_id`、`bin_id_from`/`bin_id_to`）、7 类操作触发点、4 项待裁；
-  ② `harness/plans/M2-ledger-ddl-draft-V023.sql` —— 账本/明细/预留/对账四表草案（`uk_ledger_biz_idem`、`uk_lot_balance_key`、`chk_lot_qty_conserve`、`chk_reservation_high_gate_channel`、期初回填模板、灰度顺序）；
-  ③ `harness/plans/M2-reconciliation-sql-draft.sql` —— RECON_1~4 口径 SQL 与漂移熔断建议（RECON_1 绝对差 ≤0 且相对差 ≤0.5%；RECON_2 裁定前只告警；解除需连续 2 次 OK，滞回与 §4.1 总闸同构）。
-- 真实库只读实测（账号 `wms_s1_ro`，`zo_wms@192.168.89.128:3306`）：RECON_1 通过（按 `(ku_wei_bian_ma, cus_code)` 聚合 `wv_stock.base_goodscount` → 6 行，无中文依赖）；
-  RECON_2 附录 F 原表达式 6 行仅 2 行成立（4 行 DRIFT 全在 `chl_shl=50` 的 RL001），同单位比较 6/6 成立 → `chl_shl` 语义须裁定；
-  RECON_3 因 `order_id` 全 NULL 在 dev 无区分度；批次左连接 6/6 全 unmatched；污染标记列是 `id`。
-- 状态文件：`harness/evidence/M2-freeze-pre-review.md` 新增「冻结准备三件套」小节；`harness/plans/M2-freeze-checklist.md` 的 C 项标注「载体草案已备，待评审会判」并新增待裁四项。
-- 未做：未创建任何 M2 表、未写任何 M2 实施代码、未改附录 F 正文、未改设计文档。
+- M2 冻结准备三件套（附录 F 修订草案 / 账本 DDL 草案 V023 / 对账口径 SQL）小节已归档，见 `harness/progress-archive/2026-11-30.md`，正文在 `harness/plans/M2-*.{md,sql}`
 
 ## 本轮 F-036 渠道映射工程片（2026-11-30）
 
@@ -77,3 +66,12 @@
 - 测试与门禁：新增 `tests/test_s1_channel_rules.py` 14 例，改写抽检 2 例并新增端点 1 例（定向 46 passed）；全量 **930 passed / 12 skipped**；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN。
 - 真实 dev 取证（网关 + Agent + PG，无 mock）：`channel-rules` 在默认配置下 `source=CONFIG_MAP`（2 条 P4 规则）、挂规则文件后 `source=RULE_FILE`（4 条覆盖四类 match_type）；两次批次 200，`unknownRatio` 分别 0.1667 与 0.8333（未映射走 Fail-Safe 不猜渠道），规则文件场景真实触发小样本兜底（`fallbackUsed=true`、`floorMet=false`、原因文本完整）。
 - 未覆盖：业务规则集未交付（模板占位）；P1 需上游 `wm_om_notice_h.channel_code`；UNKNOWN 跨池隔离属 M2；订单级 200 单帧无数据源；`unknownRatio` 未进每日 KPI 聚合；TBD-3 结论仍 `INSUFFICIENT`。
+
+## 本轮 F-037 渠道未映射占比观测（2026-11-30）
+
+- 补上 F-036 的最后一项未覆盖（`unknownRatio` 未进每日聚合）：rollup 与 KPI 面板每行新增 `observations.channelMapping`。
+- 落码：`metrics.py` 增 `OBSERVATION_KEYS` 与 `_channel_mapping()`（0 样本→INSUFFICIENT、缺留痕→UNMEASURED）；`repository.py` 在日计数里并入抽检样本的 `RULE`/`UNKNOWN_SOURCE`/高门槛/已复核统计；`router.py` 把观测提成一等字段并转 camelCase。
+- 口径：观测放在 `metrics.observations` 命名空间，**不挤进 §4.3 的 12 项 KPI**（V018 的 `?&` 断言允许多键）；10% 目标只作提示不参与硬失败。
+- 测试与门禁：新增 10 例（纯函数 7 + 真实 PG 3），既有 12 项断言改为「排除 observations 后仍是 12 项」；全量 **940 passed / 12 skipped**；`init.sh --quick` 53 PASS / 0 FAIL / 1 WARN。
+- 真实 dev：2026-11-29 无批次 → `INSUFFICIENT`（不给 0）；2026-11-30 三个 dev 批次 18 样本 → `unknownRatio=0.333333`、`ruleEvaluated=6`、`configMapEvaluated=12`、`highGateSamples=6`、`reviewed=4`，并带「高于 10% 目标」原因。
+- 未覆盖：前端展示、业务规则集、10% 目标确认、订单级 200 单数据源（TBD-3 仍 INSUFFICIENT）。

@@ -606,11 +606,17 @@ def _parse_metric_date(value: str | None) -> date:
 
 
 def _metric_row_payload(row: dict[str, Any]) -> dict[str, Any]:
+    metrics_payload = row["metrics"] or {}
+    # 观测指标放在 metrics 的 "observations" 命名空间里，单独提出来给前端更方便。
+    observations = metrics_payload.get("observations") if isinstance(metrics_payload, dict) else None
+    if observations:
+        observations = {_camel_case(key): value for key, value in observations.items()}
     return {
         "metricDate": row["metric_date"].isoformat(),
         "warehouse": row["warehouse"],
         "timezone": row["timezone"],
-        "metrics": row["metrics"],
+        "metrics": metrics_payload,
+        "observations": observations,
         "updatedAt": _json_safe(row.get("updated_at")),
     }
 
@@ -667,7 +673,6 @@ async def rollup_metrics(
             "summary": metrics.summarize_day(daily),
         },
     }
-
 
 @router.get("/metrics/daily", response_model=None)
 async def list_metrics(

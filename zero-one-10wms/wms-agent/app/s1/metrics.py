@@ -36,6 +36,12 @@ STATUS_INSUFFICIENT = "INSUFFICIENT"
 STATUS_INSUFFICIENT_CONTROL = "INSUFFICIENT_CONTROL"
 STATUS_UNMEASURED = "UNMEASURED"
 
+# 观测指标不属于设计文档 §4.3 的 12 项 KPI（V018 的 CHECK 固定了那 12 个键），
+# 单独放在 metrics JSON 的 "observations" 命名空间里，避免与设计 KPI 混淆。
+OBSERVATION_KEYS: tuple[str, ...] = ("channel_mapping",)
+
+CHANNEL_UNKNOWN_TARGET = "≤ 10%（影子期目标，待业务确认）"
+
 TARGETS: Mapping[str, str] = {
     "soft_heartbeat_fp_rate": "< 8%（月 n ≥ 30）",
     "decision_adoption_rate": "≥ 80%",
@@ -112,16 +118,24 @@ class DayCounts:
     expiry_clearance_recovery: float | None = None
     penalty_total: float | None = None
     orders_total: int | None = None
+    # 渠道映射观测（F-036/F-037）：抽检样本的渠道来源留痕情况。
+    audit_samples: int | None = None
+    audit_rule_evaluated_samples: int | None = None
+    audit_unmapped_samples: int | None = None
+    audit_high_gate_samples: int | None = None
+    audit_reviewed_samples: int | None = None
+    audit_batches: int | None = None
 
 
 @dataclass(frozen=True)
 class DailyMetrics:
-    """某仓某日的 12 项 KPI 集合。"""
+    """某仓某日的 12 项 KPI 集合（外加可选的运营观测指标）。"""
 
     metric_date: date
     warehouse: str
     timezone: str
     kpis: Mapping[str, Kpi]
+    observations: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.metric_date, date):
@@ -134,18 +148,31 @@ class DailyMetrics:
         unknown = [key for key in self.kpis if key not in KPI_KEYS]
         if unknown:
             raise MetricsError(f"未知 KPI 键：{','.join(unknown)}")
+        unknown_observations = [key for key in self.observations if key not in OBSERVATION_KEYS]
+        if unknown_observations:
+            raise MetricsError(f"未知观测指标键：{','.join(unknown_observations)}")
 
     def metrics_payload(self) -> dict[str, Any]:
-        """写入 ``agent_s1_metric_daily.metrics`` 的 JSON。"""
-        return {key: self.kpis[key].as_dict() for key in KPI_KEYS}
+        """写入 ``agent_s1_metric_daily.metrics`` 的 JSON。
+
+        12 项设计 KPI 是顶层键（V018 的 CHECK 约束要求它们都在）；观测指标放在
+        顶层 ``observations`` 命名空间里，多一个键不影响 CHECK。
+        """
+        payload: dict[str, Any] = {key: self.kpis[key].as_dict() for key in KPI_KEYS}
+        if self.observations:
+            payload["observations"] = dict(self.observations)
+        return payload
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "metricDate": self.metric_date.isoformat(),
             "warehouse": self.warehouse,
             "timezone": self.timezone,
             "metrics": self.metrics_payload(),
         }
+        if self.observations:
+            payload["observations"] = dict(self.observations)
+        return payload
 
 
 def _ratio(numerator: int | float | None, denominator: int | float | None) -> float | None:
@@ -379,6 +406,47 @@ def _penalty(counts: DayCounts) -> Kpi:
     )
 
 
+def _channel_mapping(counts: DayCounts) -> dict[str, Any] | None:
+    """抽检样本的渠道映射观测（影子期监控用，不属于设计要求集的 12 项 KPI）。
+
+    只有当天真的建过抽检批次才有意义；没采到计数（``audit_samples is None``）
+    返回 ``None``，由调用方决定不写这个观测键。
+    """
+    if counts.audit_samples is None:
+        return None
+    samples = int(counts.audit_samples)
+    unmapped = int(counts.audit_unmapped_samples or 0)
+    rule_evaluated = counts.audit_rule_evaluated_samples
+    observation: dict[str, Any] = {
+        "samples": samples,
+        "unmapped": unmapped,
+        "target": CHANNEL_UNKNOWN_TARGET,
+    }
+    if rule_evaluated is not None:
+        observation["ruleEvaluated"] = int(rule_evaluated)
+        observation["configMapEvaluated"] = max(0, samples - int(rule_evaluated))
+    if counts.audit_high_gate_samples is not None:
+        observation["highGateSamples"] = int(counts.audit_high_gate_samples)
+    if counts.audit_reviewed_samples is not None:
+        observation["reviewed"] = int(counts.audit_reviewed_samples)
+    if counts.audit_batches is not None:
+        observation["batches"] = int(counts.audit_batches)
+    if samples == 0:
+        observation["status"] = STATUS_INSUFFICIENT
+        observation["reason"] = "当日没有抽检样本，渠道未映射占比无从计算"
+        return observation
+    ratio = round(unmapped / samples, 6)
+    observation["unknownRatio"] = ratio
+    if rule_evaluated is None:
+        observation["status"] = STATUS_UNMEASURED
+        observation["reason"] = "抽检样本没有渠道来源留痕（attributes.channelSource 缺失）"
+        return observation
+    observation["status"] = STATUS_OK
+    if ratio > 0.10:
+        observation["reason"] = f"未映射占比 {ratio:.4f} 高于影子期目标 0.10，需业务补规则或确认兜底"
+    return observation
+
+
 def evaluate_day(
     metric_date: date,
     warehouse: str,
@@ -401,11 +469,16 @@ def evaluate_day(
         "expiry_health": _expiry_health(counts),
         "penalty_per_10k_orders": _penalty(counts),
     }
+    observations: dict[str, Any] = {}
+    channel_mapping = _channel_mapping(counts)
+    if channel_mapping is not None:
+        observations["channel_mapping"] = channel_mapping
     return DailyMetrics(
         metric_date=metric_date,
         warehouse=warehouse,
         timezone=timezone,
         kpis=kpis,
+        observations=observations,
     )
 
 
