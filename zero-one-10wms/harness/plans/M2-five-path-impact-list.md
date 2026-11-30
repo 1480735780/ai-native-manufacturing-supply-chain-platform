@@ -11,7 +11,7 @@
 
 | # | 路径 | 表 | 业务语义 | 是否落账本 | 建议归类 |
 |---|---|---|---|---|---|
-| ① | `WmToDownGoodsServiceImpl:422` / `:439`（事件钩子 `:503`） | `wm_to_down_goods` | 下架明细**结果更新**（数量/状态跃迁） | **是** | `TRANSFER_OUT` 侧触发点（**2026-11-30 21:1x 更正**：`:503` 是事件构造行，真实 UPDATE 在 `:422`/`:439`） |
+| ① | `WmToDownGoodsServiceImpl:422` / `:439`（跃迁钩子 `:461-519`） | `wm_to_down_goods` | 下架明细**结果更新**（数量/状态跃迁） | **是** | `TRANSFER_OUT` 侧触发点（**2026-11-30 21:1x 更正，21:5x 精确化**：`:503` 是事件构造链里的 `.action(...)` 行（`builder()` 起于 `:500`），真实 UPDATE 在 `:422`/`:439`） |
 | ② | `ReceiptServiceImpl:169` | `wm_notice_conf` | 回单**新增** | **是** | `DEDUCT` 唯一落点 |
 | ③ | `ManyReceiptsServiceImpl:215` | `wm_om_notice_h` | 回单**状态跃迁**（`om_sta`） | **否**（暂不落） | 待定「回单完成」字面量白名单后再判 |
 | ④ | `LoadCheckServiceImpl:132` | `wm_om_notice_h` | 复核完成（`OM_STA_REVIEWED`） | **否** | 内部状态推进 |
@@ -31,9 +31,9 @@
 
 ## 1. 五条 `COMPLETED` 路径逐条影响面
 
-### ① `WmToDownGoodsServiceImpl:422` / `:439`（事件钩子 `:503`）—— 下架明细结果更新
+### ① `WmToDownGoodsServiceImpl:422` / `:439`（跃迁钩子 `:461-519`）—— 下架明细结果更新
 
-- **更正（2026-11-30 21:1x）**：本节原记 `:503`，那是**事件构造行**（`S1OpStateEvent.builder()`），不是 UPDATE 语句。
+- **更正（2026-11-30 21:1x）**：本节原记 `:503`，那是**事件构造链**里的 `.action(S1EventType.Action.COMPLETED)` 行（`S1OpStateEvent.builder()` 起于 `:500`），不是 UPDATE 语句；两个 `update*` 方法体分别在 `:416`（`modifyAdPick`）/ `:432`（`modifyAdPickList`）。
   真实写点为 **`:422` `modifyAdPick`（单条 → `updateByGoodsAndOrder`）** 与 **`:439` `modifyAdPickList`（批量 → `updateBatchByGoodsAndOrder`）**，
   二者共用跃迁钩子 `appendDownPickEvents`（`:461-519`）。→ **Q1 的答案：① 是 `TRANSFER_OUT` 落点，但有两条 Java 写入口。**
 
@@ -185,7 +185,7 @@
 
 | # | 问题 | 核查结论（2026-11-30，证据 `harness/evidence/M2-write-point-check-2026-11-30.md`） | 评审会需拍板的点 |
 |---|---|---|---|
-| Q1 | ① 是否作为 `TRANSFER_OUT` 的唯一触发点？ | **是，但有两条 Java 写入口**：`:422`（单条 `modifyAdPick`）/ `:439`（批量 `modifyAdPickList`），共用跃迁钩子 `:461-519`；原记的 `:503` 是**事件构造行**不是 UPDATE。另有 T3 复核路径也写 `goods_quaok`（属 `DEDUCT` 路 A，不属移位） | 确认「① 为 `TRANSFER_OUT` 落点（双入口同钩子）」+ 确认 T3 归 `DEDUCT` 路 A |
+| Q1 | ① 是否作为 `TRANSFER_OUT` 的唯一触发点？ | **是，但有两条 Java 写入口**：`:422`（单条 `modifyAdPick`）/ `:439`（批量 `modifyAdPickList`），共用跃迁钩子 `:461-519`；原记的 `:503` 是事件构造链里的 `.action(...)` 行（`builder()` 起于 `:500`）不是 UPDATE。另有 T3 复核路径也写 `goods_quaok`（属 `DEDUCT` 路 A，不属移位） | 确认「① 为 `TRANSFER_OUT` 落点（双入口同钩子）」+ 确认 T3 归 `DEDUCT` 路 A |
 | Q2 | ③ 的「回单完成」`om_sta` 白名单能否给出？ | 白名单草案已出：`harness/plans/M2-om-sta-whitelist-draft.md`。本仓可证据化终态**只有 `复核完成`**；「已发运/已回单」在代码与 dev 库**均无证据**（dev `wm_om_notice_h` **0 行**，无法反推枚举） | 确认「默认拒绝 + 配置化白名单」；确认 `复核完成` 为白名单第 1 项（方案 A）；**上游需提供** `om_sta` 完整枚举表及「已发运/已回单」对应字段 |
 | Q3 | `RELEASE` / `TRANSFER_REVERT` 补埋点还是显式未闭合？ | `RELEASE` **有 3 条载体**（W2 `delMission` / W3 `removeNoticeH` / W4 硬删）→ 可闭合；`TRANSFER_REVERT` 载体有（W4）但**缺权威撤销原因**且**硬删不回填 `wm_to_up_goods`**（账面漂移）→ 语义未闭合 | 确认 `RELEASE` 在 W2/W3/W4 补埋点；确认 `TRANSFER_REVERT` 第一版留空 + 显式 `INSUFFICIENT` + 漂移源进对账登记 |
 | Q4 | `ALLOCATE` 读取入口补写还是只做期初回填与对账？ | **既有结论更正**：仓内**有**写点 **W1**（`POST /task-confirm/wave` → `waveGen` 置 `bin_sta='N'`）；仓外**无 insert**（行由上游插入，初值 `bin_sta='I'`） | 确认「仓内同事务埋点（W1）+ 仓外小时级对账兜底」两条并存 —— 仓内部分**无需等 S3**，与评审「不强造假入口」的方向不冲突 |

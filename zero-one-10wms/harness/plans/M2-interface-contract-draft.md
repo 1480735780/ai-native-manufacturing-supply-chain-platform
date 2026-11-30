@@ -77,7 +77,7 @@
   两者都写 `wm_to_down_goods` 结果（`WmToDownGoodsMapper.xml:27-50` `updateByGoodsAndOrder` / `:51+` `updateBatchByGoodsAndOrder`），
   并调用同一跃迁判定钩子 `appendDownPickEvents`（`:461-519`，跃迁 = `goods_quaok`/`down_sta`/`base_goodscount` 任一与 before 不同，`:491-496`），
   在**同一事务内**成对写两行流水（`bin_id_from` → `bin_id_to`）。
-- **更正**：此前记的「`:503`」是**事件构造行**（`S1OpStateEvent.builder()`），不是 UPDATE 语句；真实 UPDATE 在 `:422` / `:439`。
+- **更正**：此前记的「`:503`」是**事件构造链**里的 `.action(...)` 行（`S1OpStateEvent.builder()` 起于 `:500`），不是 UPDATE 语句；真实 UPDATE 在 `:422` / `:439`。
   Q1 据此核实：**① 是 `TRANSFER_OUT` 的落点，但有两条 Java 写入口**（单条 + 批量），二者共用同一钩子。
 - **另一条写 `goods_quaok` 的路径（T3）**：`LoadCheckMapper.xml:5-16` 一键复核
   `UPDATE wm_to_down_goods a JOIN wm_om_notice_h b ON a.order_id=b.om_notice_id SET a.goods_quaok=?, b.om_sta='复核完成'`

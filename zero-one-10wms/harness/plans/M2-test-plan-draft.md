@@ -88,7 +88,7 @@
 
 | # | 待裁 | 核查结论（2026-11-30 21:1x 跨栈核查后） | 影响到的用例 |
 |---|---|---|---|
-| Q1 | `TRANSFER_OUT` 的唯一触发点在哪 | `WmToDownGoodsServiceImpl.java:422`（单条 `modifyAdPick`）/ `:439`（批量 `modifyAdPickList`）**共用跃迁钩子** `:461-519`；原记的 `:503` 是**事件构造行**不是 UPDATE；另有 T3 复核 `LoadCheckMapper.xml:5-16` 也写 `goods_quaok`，但归 `DEDUCT` 路 A 不归移位 | §2 `TRANSFER_OUT+IN` 行 |
+| Q1 | `TRANSFER_OUT` 的唯一触发点在哪 | `WmToDownGoodsServiceImpl.java:422`（单条 `modifyAdPick`）/ `:439`（批量 `modifyAdPickList`）**共用跃迁钩子** `:461-519`；原记的 `:503` 是事件构造链里的 `.action(...)` 行（`builder()` 起于 `:500`）不是 UPDATE；另有 T3 复核 `LoadCheckMapper.xml:5-16` 也写 `goods_quaok`，但归 `DEDUCT` 路 A 不归移位 | §2 `TRANSFER_OUT+IN` 行 |
 | Q2 | `wm_om_notice_h.om_sta` 跃迁白名单能否给出 → 决定 `DEDUCT` 是否双路 | 白名单**草案已出**（`harness/plans/M2-om-sta-whitelist-draft.md`）：Fail-Safe 默认拒绝、配置化 `md_om_sta_whitelist`、白名单第 1 项 = `复核完成`、路 A（复核同事务）优先 + 路 B（回单补录）、禁「先扣后冲正」；「已发运/已回单」字面量**待业务给权威枚举** | §2 `DEDUCT` 行、S-D5 |
 | Q3 | `RELEASE` / `TRANSFER_REVERT` 补埋点，还是第一版显式未闭合 + 人工处置 | 载体已确认：`RELEASE` = W2/W3/W4 三条删除路径（其中 W2 只删 `bin_sta='I'`）；`TRANSFER_REVERT` = W4 硬删，**缺撤销原因、不回填 `wm_to_up_goods`** → 载体在、语义缺 | §2 `RELEASE` / `TRANSFER_REVERT` 行 |
 | Q4 | `ALLOCATE` 补写入点，还是只做期初回填/对账 | 仓内**有**写点 W1 = `waveGen`（`POST /task-confirm/wave` → `update wm_om_qm_i set wave_id=?, bin_sta="N"`）→ 可同事务埋点；**仓外插入**（无 `INSERT INTO wm_om_qm_i`）只能小时级对账汇总 | §2 `ALLOCATE` 行 |

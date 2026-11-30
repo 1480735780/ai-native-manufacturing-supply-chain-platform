@@ -1,0 +1,30 @@
+id	file	line	window	expect	note
+W1	wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmOmQmIMapper.xml	5	0	waveGen	ALLOCATE 仓内写点：波次生成
+W1b	wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmOmQmIMapper.xml	7	1	bin_sta="N"	waveGen 把任务行置为待下架（出库 N）
+W2	wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmOmQmIMapper.xml	13	0	delMission	RELEASE 载体 W2
+W2b	wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmOmQmIMapper.xml	19	1	bin_sta="I"	W2 只删未分波次（出库 I）的行
+W5	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/TaskConfirmServiceImpl.java	61	0	BIN_STA_CONFIRMED = "Y"	出库 Y = 已确认下架
+W5b	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/TaskConfirmServiceImpl.java	134	0	set("bin_sta"	batchConfirmTask 置 Y
+W5c	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/TaskConfirmServiceImpl.java	141	0	S1EventType.Action.COMPLETED	COMPLETED 事件（不落账本）
+P1	wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/service/impl/ToShelvesServiceImpl.java	167	0	setBinSta("N")	入库 N = 未上架
+P2	wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/service/impl/ToShelvesServiceImpl.java	259	0	batchShelf	PUTAWAY = batchShelf
+P3	wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/service/impl/ToShelvesServiceImpl.java	266	0	item.getBinSta	已 Y 跳过（幂等判定行，下一行 continue）
+P4	wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/service/impl/ToShelvesServiceImpl.java	298	0	wmToUpGoodsMapper.insert	同事务写 wm_to_up_goods
+P5	wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/service/impl/ToShelvesServiceImpl.java	302	0	set("bin_sta", "Y")	入库 Y = 已上架
+IN1	wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/service/impl/AcceptServiceImpl.java	91	1	setBinSta("N")	收货入库初始 bin_sta
+IN2	wms-java/wms-j3-daycheck/src/main/resources/mapper/NoUpMapper.xml	64	0	I=上架中	页面三态注释（入库口径权威字面量）
+IN3	wms-java/wms-j3-daycheck/src/main/resources/mapper/NoUpMapper.xml	78	1	上架中	上架中不计入未上架口径
+W4	wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmToDownGoodsMapper.xml	22	0	deleteDownGoods	RELEASE/TRANSFER_REVERT 载体 W4
+W4b	wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmToDownGoodsMapper.xml	23	0	delete from wm_om_qm_i	W4 硬删任务行
+T1	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmToDownGoodsServiceImpl.java	422	0	updateByGoodsAndOrder	TRANSFER_OUT 真实 UPDATE 执行行（方法体 modifyAdPick @416）
+T2	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmToDownGoodsServiceImpl.java	439	0	updateBatchByGoodsAndOrder	TRANSFER_OUT 批量 UPDATE 执行行（方法体 modifyAdPickList @432）
+H1	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmToDownGoodsServiceImpl.java	461	0	appendDownPickEvents	共用跃迁钩子定义
+H1b	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmToDownGoodsServiceImpl.java	423	0	appendDownPickEvents(beforeRows, targets)	单条路径的钩子调用
+H2	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmToDownGoodsServiceImpl.java	500	0	S1OpStateEvent.builder	事件构造链起点
+H2b	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmToDownGoodsServiceImpl.java	503	0	.action(S1EventType.Action.COMPLETED)	:503 是 .action(...) 行，不是 UPDATE
+T3	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/LoadCheckServiceImpl.java	56	0	OM_STA_REVIEWED = "复核完成"	DEDUCT 路 A：复核完成常量
+T3b	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/LoadCheckServiceImpl.java	103	0	.set("om_sta", OM_STA_REVIEWED)	T3 同事务写 om_sta
+W3	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmOmNoticeHServiceImpl.java	98	2	removeNoticeH	RELEASE 载体 W3 级联删
+S1	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/s1/mapper/S1OpsQueryMapper.java	36	2	bin_sta	待下架区间 IN ('N','I') 与账本同源
+A1	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmOmQmIServiceImpl.java	55	1	genWave	W1 服务层入口
+A2	wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmOmQmIServiceImpl.java	79	1	delMission	W2 服务层入口

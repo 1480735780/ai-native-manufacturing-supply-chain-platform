@@ -1,7 +1,7 @@
 # M2 跨栈写入点核查证据（2026-11-30）
 
 > 目的：回应评审 2026-11-30 的核查要求 ——「Ran check `wm_om_qm_i` write points across Java, C++, and SQL procedures」，
-> 并为 Q1~Q4 终签提供**可复核的写入点事实**。
+> 并为 Q1~Q5 终签提供**可复核的写入点事实**。
 > 范围：`wm_om_qm_i`（出库待下架任务）、`wm_to_down_goods`（下架明细）、`wm_om_notice_h`（出库通知单头）三张表的**写路径**。
 > 方法：仓库全量 grep（Java / C++ / SQL / 视图）+ dev 库 `information_schema` 只读查询。
 > 边界：**只读核查，未改任何业务代码，未写 M2 实施代码**。
@@ -118,3 +118,29 @@
 3. `removeNoticeH`（W3）级联删 `wm_om_notice_i` + `wm_om_qm_i` + 头，但**无撤销原因、无操作人留痕**（仅依赖 `t_s_base_user` 登录态与 DB 审计）。
 4. W4 硬删 `wm_to_down_goods` **不回填 `wm_to_up_goods`**（源码未写回）→ 撤销下架后账面与实物可能漂移，属 M2 对账必须显式登记的已知缺口。
 5. C++ `DownGoodsDAO` 写 `goods_quaok` 与 j7 作业写点同列，未纳入 S1 流水（j7 钩子不覆盖）——已在 §3 记为风险。
+
+## 8. 机器复核（2026-11-30 21:5x）
+
+本页所有 `file:line` 断言已不再靠手工抄写，而是固化成可执行断言表 + 复核器，逐条回源码比对：
+
+| 件 | 作用 |
+|---|---|
+| `harness/evidence/M2-write-point-claims.tsv` | 断言表：`id / file / line / window(±行) / expect(该窗口必须出现的子串) / note`，共 **29** 条（覆盖 W1~W5、PUTAWAY、入库 `N`、`:422`/`:439`、`:461`、`:500`/`:503`、T3、`bin_sta` 两类字面量、待下架区间） |
+| `harness/tools/verify_m2_claims.py` | 复核器：按 `utf-8-sig → utf-8 → gb18030` 依次试编码读源文件，窗口内匹配 `expect`；**有 FAIL 即退出码 1**，不静默通过 |
+
+复跑命令（仓库根 = `zero-one-10wms/`）：
+
+```bash
+python harness/tools/verify_m2_claims.py           # 29 PASS / 0 FAIL
+python harness/tools/verify_m2_claims.py --verbose # 附带打印命中行原文
+```
+
+**首轮 26 条断言中 5 条 FAIL，全部是材料侧口径问题（源码无误），已逐条修正：**
+
+1. `:503` 原被写成 `S1OpStateEvent.builder()` —— 实际 `builder()` 起于 **`:500`**，`:503` 是 `.action(S1EventType.Action.COMPLETED)`；已精确化 6 处（`M2-five-path-impact-list.md` ×2、`M2-interface-contract-draft.md`、`M2-appendix-F-revision-draft.md`、`M2-test-plan-draft.md`、`M2-freeze-pre-review.md`）。
+2. `:422` / `:439` 原按"方法声明行"理解会找不到 `modifyAdPick` / `modifyAdPickList` —— 它们是两条 `update*` 的**执行行**（方法体分别在 **`:416`** / **`:432`**）；已在 `M2-five-path-impact-list.md` 注明，断言改为匹配 `updateByGoodsAndOrder` / `updateBatchByGoodsAndOrder`。
+3. `ToShelvesServiceImpl:266` 是 `if ("Y".equals(item.getBinSta()))` **判定行**，`continue` 在 `:267`；"`:266` 跳过已上架行"的表述成立，断言匹配 `item.getBinSta`。
+4. `LoadCheckServiceImpl` 的 `OM_STA_REVIEWED` 在 **`:56`**（原断言行号写错，材料本身正确）。
+5. 修完复跑：**29 PASS / 0 FAIL / 29 TOTAL**（exit 0）。
+
+> 复核器只校验"源码里确实存在这条断言"，**不能**替代业务判断（如 `om_sta` 终态语义、`RELEASE` 是否真是业务释放）。它防的是行号/字面量漂移，不是语义误判。

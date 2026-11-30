@@ -113,7 +113,7 @@
 
 | # | 原表述 | 更正后 | 证据 |
 |---|---|---|---|
-| 1 | `COMPLETED` 路径含 `WmToDownGoodsServiceImpl:503` | `:503` 是**事件构造行**（`S1OpStateEvent.builder()`）；真实 UPDATE 在 **`:422`**（`modifyAdPick` 单条）/ **`:439`**（`modifyAdPickList` 批量），共用跃迁钩子 `appendDownPickEvents:461-519` | 证据 §2 T1/T2 |
+| 1 | `COMPLETED` 路径含 `WmToDownGoodsServiceImpl:503` | `:503` 是**事件构造链**里的 `.action(...)` 行（`S1OpStateEvent.builder()` 起于 **`:500`**）；真实 UPDATE 在 **`:422`**（`modifyAdPick` 单条）/ **`:439`**（`modifyAdPickList` 批量），共用跃迁钩子 `appendDownPickEvents:461-519` | 证据 §2 T1/T2 |
 | 2 | `LoadCheckServiceImpl:132` → 不落账本 | **改判为 `DEDUCT` 路 A 锚点**：`LoadCheckMapper.xml:5-16` 一条 SQL 同时写 `wm_to_down_goods.goods_quaok` 与 `wm_om_notice_h.om_sta='复核完成'` | 证据 §2 T3 |
 | 3 | （此前 D2 结论）「`ALLOCATE` 本仓无写入点」 | **不成立**：仓内写点 W1 = `waveGen`（`POST /task-confirm/wave` → `update wm_om_qm_i set wave_id=?, bin_sta="N"`）；仓外插入走小时级对账 | 证据 §1 W1 |
 | 4 | （此前 D2 结论）「`RELEASE`/`TRANSFER_REVERT` 无埋点载体」 | **不成立**：删除路径 3 条载体 W2/W3/W4（W2 只删 `bin_sta='I'`；W4 硬删不回填 `wm_to_up_goods`、缺撤销原因） | 证据 §1 W2~W4 |

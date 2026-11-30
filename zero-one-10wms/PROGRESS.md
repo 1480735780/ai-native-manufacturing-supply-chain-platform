@@ -88,3 +88,11 @@
 - **落位 6 份材料**：`harness/evidence/M2-write-point-check-2026-11-30.md` §5（重写成分表写死 + 两表对照表）、`M2-five-path-impact-list.md` 新增 **§2.0**（改 §3 为 Q1~Q5）、`M2-appendix-F-revision-draft.md` 表 1 两行 + 新增 **§二.1**、`M2-interface-contract-draft.md` §2.2/§2.3 前置条件、`M2-test-plan-draft.md` §2 造数前置 + §7.1 Q5、`M2-state-machine-draft.md` §7、`M2-freeze-checklist.md` 新增 D2 附则行、`M2-freeze-review-agenda.md` §2/§2.1/§5。
 - **渠道验收线分两档（Q5，评审会顺口定）**：**≥95% = 初版映射规则表准入线（进影子模式）**；**≥98%/≥99% = TBD-3 从影子切硬预留退出线**（v2.3-rc1 §4.2，200 单 + 连续 7 天影子）；「80 单高门槛 → 允许错判 0」两档**数学同源**，不打架。落位：`M2-outbound-01-channel-mapping-rulesheet.md` §7 拆成 **§7.1 初版导入门禁 / §7.2 TBD-3 切硬预留门禁**、`s1-channel-mapping-acceptance.md` 新增 **§5.0 两档验收线**、议程 §2.1 **Q5**。
 - 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（唯一 WARN = 既有「缺少 cmake，C++ 只做静态检查，记 runtime_unverified」）。未覆盖：仍未写 M2 实施代码；Q1~Q5 待终签；M3 live 仍禁止。
+
+## 本轮 M2 `file:line` 断言机器复核（2026-11-30 21:5x~22:2x）
+
+- 新增 **断言表** `harness/evidence/M2-write-point-claims.tsv`（29 条：`id / file / line / window / expect / note`）+ **复核器** `harness/tools/verify_m2_claims.py`（三编码兜底读取、窗口匹配、FAIL 即 exit 1）。
+- 复跑：`python harness/tools/verify_m2_claims.py` → **29 PASS / 0 FAIL**（exit 0）；`--verbose` 可打印命中行原文。
+- **首轮 5 条 FAIL 全是材料侧口径问题（源码无误）**，已修正：① `:503` 原写成 `S1OpStateEvent.builder()`，实际 `builder()` 起于 `:500`、`:503` 是 `.action(S1EventType.Action.COMPLETED)`（6 处文档精确化）；② `:422`/`:439` 是两条 `update*` 的**执行行**（方法体在 `:416`/`:432`），断言改为匹配 `updateByGoodsAndOrder`/`updateBatchByGoodsAndOrder`；③ `ToShelvesServiceImpl:266` 是 `if ("Y".equals(item.getBinSta()))` 判定行、`continue` 在 `:267`；④ `LoadCheckServiceImpl` 的 `OM_STA_REVIEWED` 在 `:56`（断言行号写错，材料本身对）。
+- 证据页 `M2-write-point-check-2026-11-30.md` 新增 **§8 机器复核**（工具/断言表/复跑命令/首轮 FAIL 明细 + 「只防行号字面量漂移、不替代语义判断」的边界声明）；议程材料索引新增第 14 项。
+- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（同前，缺 cmake）。未覆盖：复核器只校验断言存在，`om_sta` 终态语义、`RELEASE` 是否真业务释放仍待评审会/上游确认；M2 实施代码仍未写；M3 live 仍禁止。

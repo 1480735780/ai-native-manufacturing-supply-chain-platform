@@ -28,8 +28,11 @@
 | 11 | **五条路径只读影响面清单（D2 交付）** | `harness/plans/M2-five-path-impact-list.md` | **完成**（五路径归属 + 源码 file:line + 缺口 + Q1~Q5；**2026-11-30 21:1x 已补入跨栈核查结论；21:4x 已补入 `bin_sta` 分表写死（§2.0）**） |
 | 12 | **跨栈写入点核查（2026-11-30 21:1x）** | `harness/evidence/M2-write-point-check-2026-11-30.md` | **完成**（Java 写点 W1~W5 / T1~T5、C++ 栈影响、DB 侧存储过程与触发器、`bin_sta` 与 `om_sta` 语义、对既有 D2 两处结论的更正） |
 | 13 | **`om_sta` 白名单草案（Q2 交付物）** | `harness/plans/M2-om-sta-whitelist-draft.md` | 草案（默认拒绝四原则、状态分类表、`md_om_sta_whitelist` 表设计、DEDUCT 两路、3 个衔接方案、待业务回答 4 问） |
+| 14 | **写入点断言表 + 机器复核器（21:5x 新增）** | `harness/evidence/M2-write-point-claims.tsv`、`harness/tools/verify_m2_claims.py` | **完成**：29 条 `file:line` 断言；`python harness/tools/verify_m2_claims.py` = **29 PASS / 0 FAIL**（有 FAIL 即 exit 1）。首轮抓出 5 处材料口径漂移并已修正 |
 
 > 已作废：`M2-ledger-ddl-draft-V023.sql`（PG 版）已 stub，仅留 git 历史作纠偏记录。
+>
+> 新增（2026-11-30 21:5x）：证据页 `M2-write-point-check-2026-11-30.md` §8 起，**全部 `file:line` 断言可机器复核** —— 评审会可直接跑复核器，不必逐行比对源码；`:503` 的表述已精确化为"事件构造链里的 `.action(...)` 行（`builder()` 起于 `:500`）"。
 
 ## 2. 待裁定事项（每项需给出「通过/带条件/退回」）
 

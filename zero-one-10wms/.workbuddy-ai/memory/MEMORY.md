@@ -356,6 +356,13 @@
 - 「80 单高门槛 → 允许错判 0」两档**数学同源**（80 单 ≥99% 本就 = 0 错判），**两个数字不打架、两档并存**。
 - 落位：`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md` §7 拆成 §7.1 初版导入门禁 / §7.2 TBD-3 切硬预留门禁；`harness/plans/s1-channel-mapping-acceptance.md` 新增 §5.0 两档验收线；`M2-freeze-review-agenda.md` §2.1 Q5 待终签。
 
+### M2 写入点断言可机器复核（2026-11-30 21:5x 定稿）
+
+- **改 M2 写入点材料后必须复跑**：`cd zero-one-10wms && python harness/tools/verify_m2_claims.py`（默认读 `harness/evidence/M2-write-point-claims.tsv`）；**有 FAIL 即 exit 1**，不静默通过；`--verbose` 打印命中行原文。
+- 断言表列：`id / file(仓库相对路径) / line(1 基) / window(±行) / expect(该窗口必须出现的子串) / note`；复核器按 `utf-8-sig → utf-8 → gb18030` 试编码（C++ 栈 GB18030 混存也能读）。当前 **29 条 / 29 PASS**。
+- **已固化的精确坐标**（此前误记过，勿再抄错）：`WmToDownGoodsServiceImpl` 两条 UPDATE **执行行** = `:422`（`updateByGoodsAndOrder`，方法体 `modifyAdPick` @416）/ `:439`（`updateBatchByGoodsAndOrder`，方法体 `modifyAdPickList` @432），共用跃迁钩子 `appendDownPickEvents` @461-519、其 `S1OpStateEvent.builder()` 起于 **`:500`**、**:503 是 `.action(S1EventType.Action.COMPLETED)`（不是 builder，更不是 UPDATE）**；`LoadCheckServiceImpl` 的 `OM_STA_REVIEWED` 在 `:56`、写 `om_sta` 在 `:103`；`ToShelvesServiceImpl:266` 是 `if ("Y".equals(item.getBinSta()))` 判定行、`continue` 在 `:267`。
+- 边界：复核器只证明「源码里存在这条断言」，**不**替代语义判断（`om_sta` 终态、`RELEASE` 是否真业务释放仍需评审会/上游确认）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
