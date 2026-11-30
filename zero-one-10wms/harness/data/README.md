@@ -40,6 +40,29 @@ harness/data/<batch-id>/
 |---|---|---|
 | `F036-testenv-ops-20261128` | 测试环境 `zo_wms.wm_ops_state_event`，2026-11-28 单日 10 行 | **拒绝**：含 `TEST-*` / `PROBE-*` 探针行；即使忽略污染，跨度 1/14 天、峰值日 0/2、显式扫描 0.50/0.70、三桶样本 0/100 |
 
+## 生产只读采样（待授权）
+
+授权到位后用 `harness/tools/prod_sampling.py`，配置见 `harness/data/prod-ro.example.json`：
+
+```bash
+# 口令只走环境变量，配置文件里只写变量名
+export WMS_PROD_RO_DB_PASSWORD=...        # PowerShell: $env:WMS_PROD_RO_DB_PASSWORD='...'
+
+# 1) 预检：验证账号确实只读 + 计算候选窗口的峰值日/显式扫描占比
+python harness/tools/prod_sampling.py preflight --config harness/data/prod-ro.json --candidates 4
+
+# 2) 预检 GO 后导出（entity_id 自动哈希；出现探针行直接拒绝）
+python harness/tools/prod_sampling.py extract --config harness/data/prod-ro.json --batch-id TBD1-prod-20261115
+```
+
+预检判定：
+
+- **账号闸门**：`information_schema.user_privileges` 出现 `INSERT/UPDATE/DELETE/CREATE/DROP/ALTER/TRUNCATE/FILE` 任一项即 `[REFUSED]`（exit 2），不论是否真有写库意图；
+- **窗口闸门**：`GO` 需同时满足 `spanDays>=14`、`peakDays>=2`、`explicitRatio>=0.70`，否则 `NO-GO`（exit 3）并提示「若近 8 周均无 2 个峰值日，TBD-1 只能记 blocked，不得放宽门槛」；
+- **分桶 ≥100 与 MAPE** 需要导出后由 `replay_backtest.py` 判定。
+
+已用 dev 库实测两条路径：`root` 账号被 `[REFUSED] 账号具备写权限 ['ALTER','CREATE',...]` 拒绝（exit 2）；临时 `SELECT`-only 账号通过闸门并给出 `NO-GO`（`rows=10 spanDays=1 peakDays=0 explicitRatio=0.5`，exit 3）。
+
 ## 重新生成
 
 ```bash

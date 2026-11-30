@@ -36,7 +36,7 @@
 
 ## 下一步
 
-- M1a 十片（F-018、F-019~F-027）与 **M1b 八片 F-028~F-035** 已收口；F-004 运行时基线已闭环。**TBD-1/TBD-3 退出证据现受数据量阻塞**：测试环境 `wm_ops_state_event` 仅 10 行/1 天、显式扫描 0.50、仅 `NORMAL` 一桶、0 峰值日，且含 `TEST-*`/`PROBE-*` 探针行（回放闸门整批拒绝）；`wm_om_notice_h/i`、`wm_notice_conf` 均 0 行，`md_cus` 仅 3 个货主、无渠道映射 → **需生产只读采样授权**后才能推进（方案与闸门：`harness/plans/M1b-exit-evidence-plan.md`、`harness/data/README.md`、`harness/tools/replay_backtest.py`；缺口报告：`harness/evidence/EVIDENCE-GAP.md`）。M2 冻结评审清单已备（`harness/plans/M2-freeze-checklist.md`）。其余可推进项：`psycopg-pool` 待性能证据；F-002 的导入 xlsx / FastDFS / 托盘删除成功路径未覆盖。
+- M1a 十片（F-018、F-019~F-027）与 **M1b 八片 F-028~F-035** 已收口；F-004 运行时基线已闭环。**TBD-1/TBD-3 退出证据现受数据量阻塞**：测试环境 `wm_ops_state_event` 仅 10 行/1 天、显式扫描 0.50、仅 `NORMAL` 一桶、0 峰值日，且含 `TEST-*`/`PROBE-*` 探针行（回放闸门整批拒绝）；`wm_om_notice_h/i`、`wm_notice_conf` 均 0 行，`md_cus` 仅 3 个货主、无渠道映射 → **需生产只读采样授权**后才能推进（方案与闸门：`harness/plans/M1b-exit-evidence-plan.md`、`harness/data/README.md`、`harness/tools/replay_backtest.py`；生产入口 `harness/tools/prod_sampling.py`（只读账号闸门 + 窗口 GO/NO-GO 预检，口令只走环境变量）；缺口报告：`harness/evidence/EVIDENCE-GAP.md`）。M2 冻结评审清单已备（`harness/plans/M2-freeze-checklist.md`）。其余可推进项：`psycopg-pool` 待性能证据；F-002 的导入 xlsx / FastDFS / 托盘删除成功路径未覆盖。
 - **M1b 仅限 dev 影子；M2（库存账本架构）待独立冻结；M3 live 未放行——三者均不得开工。**
 
 - 11-28 harness 重构小节已归档，见 `harness/progress-archive/2026-11-28.md`
