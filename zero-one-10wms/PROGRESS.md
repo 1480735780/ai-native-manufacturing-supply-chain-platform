@@ -7,7 +7,7 @@
 
 - 日期：2026-11-30
 - 登记队列：**38 条全部 passing**，0 blocked / 0 in_progress；F-004 运行时基线已于 2026-11-30 闭环，F-036 渠道映射工程片、F-037 未映射占比观测、F-038 影子期每日观测取证已收口。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 940 passed / 12 skipped、harness 工具 23 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -74,7 +74,7 @@
 
 - D2 只读影响面清单已出：`harness/plans/M2-five-path-impact-list.md` 逐条给出五条 `COMPLETED` 路径的源码 file:line 与归属（`WmToDownGoodsServiceImpl.java:503`→TRANSFER_OUT 触发点、`ReceiptServiceImpl.java:169`→DEDUCT 唯一落点、`ManyReceiptsServiceImpl.java:215`/`LoadCheckServiceImpl.java:132`/`TaskConfirmServiceImpl.java:141`→暂不落账本），另锁定 PUTAWAY（`ToShelvesServiceImpl.java:257-299`），并如实记录 ALLOCATE 本仓无写入点、RELEASE/TRANSFER_REVERT 无埋点载体；遗留 Q1~Q4 待评审会终签。
 - D1/D3/D4/D5/D6 裁定已落进 6 份材料：账本 DDL 草案（新增 `s1_channel_mapping`）、对账 SQL（RECON_2 主判定保留公式、数量 0 容忍）、接口契约、状态机、冻结清单、评审议程。
-- 影子取证改 dev-only + 专用只读账号：新建 `s1_shadow_ro`（dev 库 `t_s_base_user`/`t_s_user`/`t_s_role_user`，绑 `s1_sup`，该角色 `t_s_role_function` 无资源授权），口令只存用户级环境变量 `WMS_SHADOW_RO_PASSWORD` 与 gitignored 文件；原 `WMS_SHADOW_ADMIN_PASSWORD` 已从机器环境删除。
+- 影子取证改 dev-only + 专用只读账号：新建 `s1_shadow_ro`（dev 库 `t_s_base_user`/`t_s_user`/`t_s_role_user`，绑 `s1_sup`，该角色 `t_s_role_function` 无资源授权），口令只存用户级环境变量 `WMS_SHADOW_RO_PASSWORD`（明文不入库、不落文件）；原 `WMS_SHADOW_ADMIN_PASSWORD` 已从机器环境删除。
 - `harness/tools/shadow_daily.py` 加硬护栏：base URL 主机必须是回环地址（否则退出码 2）、默认账号 `s1_shadow_ro`、用 admin 必须显式 `--allow-admin-account`；Redis 校验键写 `s1_shadow_ro:token`，不再覆写 `admin:token`（实测前后 `admin:token` 700 字符不变）。
 - 计划任务 `S1-Shadow-Daily-Capture` 动作已更新（显式 `--username s1_shadow_ro`），2026-11-30 手动 `/run` 实测 `LastTaskResult=0`，日志 `harness/data/shadow-observations/daily.log`。
 - F-038 影子期每日观测取证小节已归档，见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-038.md`；本轮未写任何 M2 实施代码。
