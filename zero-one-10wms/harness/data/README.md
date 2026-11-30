@@ -40,6 +40,24 @@ harness/data/<batch-id>/
 |---|---|---|
 | `F036-testenv-ops-20261128` | 测试环境 `zo_wms.wm_ops_state_event`，2026-11-28 单日 10 行 | **拒绝**：含 `TEST-*` / `PROBE-*` 探针行；即使忽略污染，跨度 1/14 天、峰值日 0/2、显式扫描 0.50/0.70、三桶样本 0/100 |
 
+## 生产只读账号（需 DBA 执行）
+
+只读账号**由 DBA / 运维在生产库创建**，采集侧不持有建号权限。授权参考脚本：
+
+```
+harness/tools/prod_readonly_grants.sql
+```
+
+- **Tier A（TBD-1 最小授权）**：`GRANT SELECT ON zo_wms.wm_ops_state_event`，其余一律不给；
+- **Tier B（可选，仅 M2 对账取数需要时）**：`wv_stock` / `wm_to_up_goods` / `wm_to_down_goods` / `md_goods` / `wm_om_qm_i` / `wm_in_qm_i` / `wm_notice_conf` 的 SELECT；
+- **不允许**：库级授权、角色、`GRANT OPTION`、任何写权限 —— 采集闸门（`SHOW GRANTS` 校验）会直接 `[REFUSED]` 退出码 2；
+- **口令不入库**：由 DBA 现场设置或密钥管理注入，采集时通过环境变量 `WMS_PROD_RO_DB_PASSWORD` 传给工具；
+- **用完即撤**：`REVOKE ALL … ; DROP USER …`（脚本末尾已写）。
+
+同一套授权已在 dev 库做过完整演练（建号 → 只读闸门 → 窗口预检 → 拒绝导出 → 数据库层面拒写 → 删号），
+证据见 `harness/evidence/prod-readonly-account-drill.md`。也就是说：**只要 DBA 按上面的 SQL 建号、
+并把口令注入环境变量，采集侧无需再改任何代码。**
+
 ## 生产只读采样（待授权）
 
 授权到位后用 `harness/tools/prod_sampling.py`，配置见 `harness/data/prod-ro.example.json`：
