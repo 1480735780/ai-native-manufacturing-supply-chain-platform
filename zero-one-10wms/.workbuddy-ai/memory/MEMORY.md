@@ -294,7 +294,8 @@
 - `harness/tools/shadow_observe.py` 只做 `GET`，不改任何开关；`capture` 四端点缺一即 `usable=false`，`verify` 用 index 里的 sha256 检出篡改与缺份。
 - 降级日（`guard.degraded=true`）整份观测判不可用：降级期 tick 只采不推，数据不代表正常态，TBD-3 必须重跑该日窗口；影子窗口 `INSUFFICIENT` 只记 reason，不判死文件。
 - 观测文件是**事实留痕**不是结论：TBD-3 看 `shadow.status`，TBD-1 看 `exitEvidence.status`；连续 7 天缺一天即不算通过。
-- 令牌同时要进网关 Redis `admin:token`（`/auth/oauth/token` 只发令牌不写校验键），令牌文件只放 gitignored `.runtime_tmp/`；终端显示中文乱码属控制台编码，JSON 为 UTF-8。
+- 令牌同时要进网关 Redis 校验键 **`<username>:token`**（`/auth/oauth/token` 只发令牌不写校验键），令牌文件只放 gitignored `.runtime_tmp/`；终端显示中文乱码属控制台编码，JSON 为 UTF-8。
+- **2026-11-30 20:52 起该键为 `s1_shadow_ro:token`**（dev 专用只读账号），**不再覆写 `admin:token`**；见下节「影子取证只读化」。
 
 
 ### M2 账本落位与操作语义（2026-11-30 纠偏）
@@ -307,10 +308,19 @@
 
 ### 影子取证与 M2 冻结材料（2026-11-30 定稿）
 
-- 影子期每日取证入口是 `harness/tools/shadow_daily.py`（stdlib + redis），Windows 计划任务 `S1-Shadow-Daily-Capture` 每天 22:00 触发；它先刷新管理员令牌并写 Redis `admin:token`（否则网关判「凭证已注销」），再调 `shadow_observe.py capture/verify`。
-- 该任务依赖用户级环境变量 `WMS_SHADOW_ADMIN_PASSWORD` 与 `WMS_SHADOW_REDIS_PASSWORD`（不写仓库）；同日重跑会覆盖当天 json 并更新 `index.json` 的 sha，**引用 sha 时必须写明采集时刻**。
+- 影子期每日取证入口是 `harness/tools/shadow_daily.py`（stdlib + redis），Windows 计划任务 `S1-Shadow-Daily-Capture` 每天 22:00 触发；它先取令牌并写 Redis 校验键 `<username>:token`（否则网关判「凭证已注销」），再调 `shadow_observe.py capture/verify`。
+- 该任务依赖用户级环境变量 `WMS_SHADOW_RO_PASSWORD`（只读账号口令）与 `WMS_SHADOW_REDIS_PASSWORD`（不写仓库）；同日重跑会覆盖当天 json 并更新 `index.json` 的 sha，**引用 sha 时必须写明采集时刻**。
 - M2 冻结前材料共 6 份：清单 + 预审报告 + 附录 F 修订 + MySQL DDL + 对账 SQL + 接口契约/状态机/测试计划/评审议程；**全部是草案，未入迁移目录、未接调度**。
 - 冻结评审是两段结论：「架构可冻结」看材料与口径；「运行态可放行」看 TBD-1/3/4 是否 GO。TBD 未 GO 时只能冻结架构，不得放行运行态（§5 放行表 L351）。
+
+### 影子取证只读化与 M2 评审裁定（2026-11-30 20:20~20:52 定稿）
+
+- **服务令牌不能用于人类影子取证**：`app/s1/router.py:99-114` 对 `is_service_account(principal)` 直接 403（`app/main.py:10` 同注）；`/agent/s1/audit/shadow-window`(:481)、`/agent/s1/runtime/guard`(:519)、`/agent/s1/metrics/daily`(:677)、`/agent/s1/backtest/exit-evidence`(:716) 同。影子取证所需最小角色集合 = `AUDIT_ROLES = MANAGEMENT_ROLES | SUPERVISOR_ROLES = {gly, role_admin, admin, ckjl, s1_sup}`（`app/s1/router.py:26-31,205-206`）。
+- **dev 专用只读账号 `s1_shadow_ro`**：`t_s_base_user` id `a7023cd89f9e488e917e34621aee1eb4`（`status=1`/`delete_flag=0`/`departid=2c9221a470adc6fc0170ecef9dd4029e`），绑角色 `s1_sup` id `a7b84cfdc92a44da9128b24e4313c083`，`t_s_role_function` 0 行 = 网关无资源授权。口令 24 位随机串，BCrypt `$2a$10$` 由 `spring-security-crypto-5.3.9.RELEASE.jar` 生成；**只存用户级环境变量 `WMS_SHADOW_RO_PASSWORD`，明文不入库**（原 `WMS_SHADOW_ADMIN_PASSWORD` 已删除）。
+- **`shadow_daily.py` 三道护栏**：非回环 base URL → 退出码 2；默认账号 `s1_shadow_ro`，用 admin 必须显式 `--allow-admin-account`；Redis 校验键按账号名 `<username>:token` 写入（不再覆写 `admin:token`）。配套测试 `harness/tools/tests/test_shadow_daily.py`（7 例）。
+- **M2 评审裁定 D1~D6（2026-11-30）**：D1 主键/乐观锁 `version` + `FOR UPDATE` + 全局锁序；D3 基本单位数量 **0 容忍**（漂移冻结，不得自动抹平）；D4 RECON_2 **保留** `goods_qua × chl_shl = base_goodscount` 主判定，同单位比较降为诊断项；D5 渠道双轨（上游 `wm_om_notice_h.channel_code` 透传 + 业务映射表 `s1_channel_mapping`）；D6 货值依赖 `md_goods.unit_cost_ref`、硬门禁 `cost_missing_ratio < 5%`、**货值与数量熔断分离**。裁定已落进 `harness/plans/` 六份材料 + D2 影响面清单 `M2-five-path-impact-list.md`。
+- **D2 只读核查结论**：DEDUCT 唯一落点 = `ReceiptServiceImpl.java:169`（`wm_notice_conf`，仅 `addReceipt`/`importExcel` 写）；`WmToDownGoodsServiceImpl.java:503` 是 TRANSFER_OUT 侧触发点（**不是 DEDUCT**）；`ManyReceiptsServiceImpl.java:215`(`om_sta` 跃迁)、`LoadCheckServiceImpl.java:132`、`TaskConfirmServiceImpl.java:141` **不落账本**；PUTAWAY 锁定 `ToShelvesServiceImpl.java:257-299`（幂等键 `PUTAWAY:wm_to_up_goods:<wm_to_up_id>`）；**ALLOCATE 本仓无写入点**（`insert into wm_om_qm_i` 全仓 0 命中）；**RELEASE / TRANSFER_REVERT 无埋点载体**（`WmToDownGoodsServiceImpl.java:188-211` 刻意不写事件）；待终签 Q1~Q4。
+- **M2 实施代码仍未开工**：本轮只写冻结材料与只读取证工具，不写账本实现。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

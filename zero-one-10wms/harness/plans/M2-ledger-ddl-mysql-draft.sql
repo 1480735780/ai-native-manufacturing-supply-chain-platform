@@ -19,6 +19,18 @@
 --     V023__s1_stock_reservation_ledger.down.sql （down：先 *_v023_backup 备份再 DROP）
 --   注意：j6 当前没有 Flyway 迁移目录；落位方式需在评审时确认（Flyway / 手工 SQL / 启动时 DDL），
 --   但**无论哪种方式都必须与 j6 主业务同库同事务**，这是不可协商的约束。
+--
+-- 2026-11-30 评审裁定落位（本轮已按裁定收敛，评审会只需终签）：
+--   D1 主键与并发：8 列组合主键 + `version` 乐观锁 + `SELECT ... FOR UPDATE`，
+--      与本文件现状**一致**（主键见 §1，version 见 §1，FOR UPDATE 约定见 §2 注释与接口契约 §1）；
+--      `wm_to_up_goods` 中 `ku_wei_bian_ma` = 库位、`bin_id` = 托盘，已由源码核实
+--      （j6 `ToShelvesServiceImpl.batchShelf`：`up.setKuWeiBianMa(item.getBinId())`、
+--       `up.setBinId(item.getTinId())`），见 harness/plans/M2-five-path-impact-list.md §2.1。
+--   D5 渠道：上游透传 + 业务映射表双轨 → 见本文件 §4 `s1_channel_mapping` 草案；
+--      `wm_om_notice_h.channel_code` 是**上游需新增的列**，不在本 DDL 内实施，
+--      但映射表的 P1 规则依赖它（未就位前 P1 永不命中，须在评审记录里写明）。
+--   D6 货值单价：`md_goods.unit_cost_ref` 由商品主数据/财务补录（硬门禁
+--      `cost_missing_ratio < 5%`），属**上游前置**，本 DDL 不擅自 ALTER `md_goods`。
 -- =============================================================================
 
 USE `zo_wms`;
@@ -107,3 +119,34 @@ CREATE TABLE IF NOT EXISTS `s1_stock_reservation_ledger` (
 --
 -- down（草案约定）：先 `CREATE TABLE s1_stock_lot_balance_v023_backup AS SELECT * FROM s1_stock_lot_balance;`
 --                  与同样方式备份流水表，再 `DROP TABLE`；审计数据不删，只离线归档。
+
+-- ---------------------------------------------------------------------------
+-- 4) D5 裁定落地：业务映射表 `s1_channel_mapping`（MySQL `zo_wms`）
+--    裁定：上游透传 + 业务映射表**双轨**。
+--      * 上游透传轨：`wm_om_notice_h.channel_code`（P1）——该列**当前不存在**，
+--        需上游 OMS/ERP 新增/透传；未就位前 P1 永不命中（已在评审记录里写明）。
+--      * 业务映射轨：本表承载 P2~P5（客户/货主/仓库/订单类型规则），由业务方维护。
+--    优先级顺序固定为 P1 > P2 > P3 > P4 > P5；全部未命中 → `UNKNOWN`，
+--    `UNKNOWN` 不得落入高门槛预留（见状态机不变量 I-5）。
+--    规则集来源：harness/plans/channel-rules-template.csv（评审前用 CSV 落地）。
+--    字段口径沿用 harness/plans/s1-channel-mapping-acceptance.md 的验收约定。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `s1_channel_mapping` (
+    `mapping_id`     BIGINT        NOT NULL AUTO_INCREMENT,
+    `warehouse_code` VARCHAR(32)   NOT NULL DEFAULT '' COMMENT '空串=全局规则; 非空=仓库专属规则(优先于全局)',
+    `priority`       VARCHAR(8)    NOT NULL COMMENT 'P1(单据自带channel_code) | P2(客户) | P3(货主) | P4(仓库) | P5(订单类型)',
+    `match_key`      VARCHAR(128)  NOT NULL COMMENT '匹配键: P1=单据号 | P2=客户编码 | P3=货主编码 | P4=仓库编码 | P5=订单类型',
+    `channel_code`   VARCHAR(32)   NOT NULL COMMENT '命中渠道(如 JD / TMALL / OTHER)',
+    `is_high_gate`   TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1=高门槛渠道(京东/猫超等), 高门槛预留不得来自 UNKNOWN',
+    `effective_from` DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `effective_to`   DATETIME(3)   NULL COMMENT 'NULL=长期有效; 非空=到期后不再命中',
+    `remark`         VARCHAR(255)  NULL,
+    `created_at`     DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`mapping_id`),
+    UNIQUE KEY `uk_channel_mapping` (`priority`, `warehouse_code`, `match_key`),
+    KEY `idx_channel_lookup` (`warehouse_code`, `priority`, `match_key`, `effective_to`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='S1 M2 渠道业务映射表(D5 裁定: 上游透传之外的业务规则轨)';
+
+-- D5 配套的账本侧约束（写流水时校验，落 DDL 层兜底）：
+--   高门槛预留流水若 `channel_code IS NULL OR channel_code = 'UNKNOWN'` → 拒绝写入。
+--   （状态机不变量 I-5；实现可在应用层 + 触发器双保险，触发器属上线后事项，不在本草案实施范围。）

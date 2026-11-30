@@ -1,4 +1,4 @@
-﻿import json, collections
+import json, collections
 p = r"D:\Learning\code\AIWMSproject\zero-one-10wms\feature_list.json"
 d = json.load(open(p, encoding="utf-8"))
 feats = d["features"]
@@ -11,7 +11,7 @@ for f in feats:
     if f["status"] == "passing": assert f["evidence"], f["id"]
     if f["status"] == "in_progress": assert f["verification_level"] == "not_started", f["id"]
 ip = [f["id"] for f in feats if f["status"] == "in_progress"]
-assert len(ip) == 1, ip
+assert len(ip) <= 1, ip  # 同一时间只允许一个功能处于 in_progress；全部收口时允许为 0
 prio = [f["priority"] for f in feats]
 assert len(prio) == len(set(prio)), "priority not unique"
 assert sorted(prio) == list(range(1, len(feats)+1)), sorted(prio)

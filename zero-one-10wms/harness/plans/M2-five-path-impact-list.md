@@ -1,0 +1,133 @@
+# M2 触发点只读影响面清单（D2 交付物，2026-11-30）
+
+> 状态：**冻结前材料，未实施**。本清单是 D2「先出 j6/j7 五条路径只读影响面清单，核对后终签」的直接交付物。
+> 方法：只读源码 + 只读数据库探针，**未改任何业务代码**，未落任何迁移。
+> 依据：设计文档 §6.6 附录 F（7 类操作与触发点）、§3.1(2)（账本 DDL）、§6.1（全局锁序）。
+> 关联：`harness/plans/M2-interface-contract-draft.md`（触发点契约）、`harness/plans/M2-ledger-ddl-mysql-draft.sql`、
+> `harness/plans/M2-state-machine-draft.md`、`harness/plans/M2-reconciliation-sql-draft.sql`、`harness/evidence/M2-freeze-pre-review.md`。
+> 行号以 2026-11-30 的 `main` 为准，实施时须复核。
+
+## 0. 结论速览（评审会可直接照此终签）
+
+| # | 路径 | 表 | 业务语义 | 是否落账本 | 建议归类 |
+|---|---|---|---|---|---|
+| ① | `WmToDownGoodsServiceImpl:503` | `wm_to_down_goods` | 下架明细**结果更新**（数量/状态跃迁） | **是** | `TRANSFER_OUT` 侧触发点 |
+| ② | `ReceiptServiceImpl:169` | `wm_notice_conf` | 回单**新增** | **是** | `DEDUCT` 唯一落点 |
+| ③ | `ManyReceiptsServiceImpl:215` | `wm_om_notice_h` | 回单**状态跃迁**（`om_sta`） | **否**（暂不落） | 待定「回单完成」字面量白名单后再判 |
+| ④ | `LoadCheckServiceImpl:132` | `wm_om_notice_h` | 复核完成（`OM_STA_REVIEWED`） | **否** | 内部状态推进 |
+| ⑤ | `TaskConfirmServiceImpl:141` | `wm_om_qm_i` | 出库任务确认（`bin_sta='Y'`） | **否** | 出库任务确认（§6.6 明写不得重复 `ALLOCATE`） |
+
+**额外结论（不在 5 条之列，但影响 D2 终签）**
+
+- `PUTAWAY` 唯一落点已锁定：j6 `ToShelvesServiceImpl.batchShelf`（写 `wm_to_up_goods`）。
+- `ALLOCATE` 在本仓**没有写入点**：`wm_om_qm_i` 行由上游 ERP/外部写入 → M2 只能读该行生成的入口或走 DB 侧触发。
+- `TRANSFER_REVERT` / 取消冲销**当前无埋点载体**：下架硬删路径刻意不写事件 → M2 必须补一处。
+- 全仓 `Action.REVERTED` **只出现在计数 SQL 里**，没有任何业务代码写它 → 撤销链路无流水。
+
+## 1. 五条 `COMPLETED` 路径逐条影响面
+
+### ① `WmToDownGoodsServiceImpl:503` —— 下架明细结果更新
+
+- 文件：`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/WmToDownGoodsServiceImpl.java`
+- 事件字段：`stage=DOWN_PICK`、`entity=WM_TO_DOWN`、`entityType` 来自实体注解。
+- 实体表：`wm_to_down_goods`（`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/entity/WmToDownGoods.java:23` `@TableName("wm_to_down_goods")`）。
+- 写事件条件：**`goods_quaok` / `down_sta` / `base_goodscount` 三者任一真实跃迁**；三者全等则跳过（`WmToDownGoodsServiceImpl.java:491-496`）。
+- 事件内容：`entityId=row.getId()`、`orderId=row.getOrderId()`、`cusCode=row.getCusCode()`、`bizSeq="ds=…|qk=…"`、`totalQty=parseDecimal(afterBaseGoodscount)`。
+- 影响面判断：这是「下架动作完成后，明细行被回填实数与状态」，**属于移位出库的来源侧结果**，对应附录 F 的 `TRANSFER_OUT`；**不是 `DEDUCT`**（`DEDUCT` 的语义是货真正离仓，由回单承担）。
+- 同文件的两处**刻意不埋点**（必须写进评审结论，否则 M2 会漏冲销）：
+  - `WmToDownGoodsServiceImpl.java:188-194` `batchUpdateDownGoods`（批量更新）不写事件；
+  - `WmToDownGoodsServiceImpl.java:196-211` `downGoods` / `removeDownGoods`（**硬删** `wm_to_down_goods`，同时 `wm_om_qm_i` 删除见 `zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmToDownGoodsMapper.xml:23`）不写事件。
+- 注释给出的理由：删除行无法配对、缺少权威撤销原因。
+- **M2 必须补的缺口**：硬删/撤销路径当前没有任何载体可挂 `TRANSFER_REVERT` 与 `RELEASE`。候选方案（评审会裁定）：
+  1. 在 `WmToDownGoodsServiceImpl.removeDownGoods` 内补写 `wm_ops_state_event`（`Action.REVERTED` 或新增动作码）；
+  2. 或在 DB 侧用 `binlog`/触发器补；
+  3. 或先以「撤销只能人工对账处置」落地，`TRANSFER_REVERT` 流水在 M2 第一版留空并显式记 `INSUFFICIENT`。
+  **在裁定前，不得声称「7 类操作已闭合」。**
+
+### ② `ReceiptServiceImpl:169` —— 回单新增（`DEDUCT` 唯一落点）
+
+- 文件：`zero-one-10wms/wms-java/wms-j8-exportmana/src/main/java/com/zeroone/star/exportmana/service/impl/ReceiptServiceImpl.java`
+- 事件字段：`stage=RETURN_RECEIPT`、`entity=WM_NOTICE_CONF`。
+- 实体表：`wm_notice_conf`（`zero-one-10wms/wms-java/wms-j8-exportmana/src/main/java/com/zeroone/star/exportmana/entity/Receipt.java:15` `@TableName("wm_notice_conf")`）。
+- 埋点范围：**只在新增时写** —— `ReceiptServiceImpl.java:87-94` `addReceipt` 与 `ReceiptServiceImpl.java:112-130` `importExcel`（逐行 insert 后各写一次）。
+- 明确不埋点：`ReceiptServiceImpl.java:98-101` `updateReceipt`、`ReceiptServiceImpl.java:105-107` `deleteReceipt`。
+- 影响面判断：与附录 F「回单新增是库存真正离仓的唯一终态时点 `DEDUCT`；更新/删除不埋点」**完全一致** → 评审可直接确认 ② 为 `DEDUCT` 落点，幂等键 `DEDUCT:wm_notice_conf:<wm_notice_id>`。
+
+### ③ `ManyReceiptsServiceImpl:215` —— 回单状态跃迁（`wm_om_notice_h`）
+
+- 文件：`zero-one-10wms/wms-java/wms-j8-exportmana/src/main/java/com/zeroone/star/exportmana/service/impl/ManyReceiptsServiceImpl.java`
+- 事件字段：`stage=RETURN_RECEIPT`、`entity=WM_OM_NOTICE`。
+- 实体表：`wm_om_notice_h`（`zero-one-10wms/wms-java/wms-j8-exportmana/src/main/java/com/zeroone/star/exportmana/entity/ManyReceipts.java` `@TableName(value="wm_om_notice_h")`）。
+- 埋点范围：**更新 `om_sta` 的跃迁**（`ManyReceiptsServiceImpl.java:151-181` `updateListManyReceipts`，按 `id` 升序固定加锁、只对 `om_sta` 变化的行写事件）。
+- 类注释（`ManyReceiptsServiceImpl.java:136-144`）明确：「代码库无回单完成字面量，只断言状态跃迁，不断言已回单完成」。
+- 影响面判断：**不能直接当 `DEDUCT` 触发点** —— 状态跃迁既可能是「已完成」也可能是「取消/退回」，且缺少字面量白名单。
+- 评审会需裁的一个子项（本清单新提）：**「回单完成」的 `om_sta` 字面量白名单**。
+  - 若能确定白名单 → ③ 在白名单命中时才写 `DEDUCT:wm_om_notice_h:<id>`，与 ② 双路并存；
+  - 若不能确定 → ③ 只作为状态推进事件，**不落账本**，`DEDUCT` 只认 ②。
+  - 无论哪种，`wm_om_notice_h` 与 `wm_notice_conf` **不可混记**（两表语义不同，见 ② 的 `wm_notice_conf`）。
+
+### ④ `LoadCheckServiceImpl:132` —— 复核完成
+
+- 文件：`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/LoadCheckServiceImpl.java`
+- 事件字段：`stage=LOAD_RECHECK`、`entity=WM_OM_NOTICE`；表 `wm_om_notice_h`。
+- 行为：把 `om_sta` 置 `OM_STA_REVIEWED`（复核完成）。
+- 影响面判断：**复核状态推进，不是库存移动、也不是回单** → **不落账本**。
+- 可复用的价值：可作为 TBD-3 抽检样本的「已复核」信号（抽检框里优先取已复核单），但与账本无关。
+
+### ⑤ `TaskConfirmServiceImpl:141` —— 出库任务确认
+
+- 文件：`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/service/impl/TaskConfirmServiceImpl.java`
+- 事件字段：`stage=TASK_CONFIRM`、`entity=WM_OM_QM_I`；表 `wm_om_qm_i`。
+- 行为：`batchConfirmTask`（`TaskConfirmServiceImpl.java:127-147`，`@Transactional`）只做 `wrapper.in("id", ids).set("bin_sta", BIN_STA_CONFIRMED)`（`'Y'`），**已 `'Y'` 的行跳过**。
+- 影响面判断：**出库任务确认，不是分配时点** → **不落账本**。
+- 约束：§6.6 明写「此处不得重复触发 `ALLOCATE`」；同文件 `TaskConfirmServiceImpl.java:86` / `:112` 的 `ASSIGNED`（派工）同样不落账本。
+
+## 2. 五条路径之外的必要落点（终签必须一起看）
+
+### 2.1 `PUTAWAY` 唯一落点（已锁定）
+
+- 文件：`zero-one-10wms/wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/service/impl/ToShelvesServiceImpl.java:257-299` `batchShelf(List<String> ids)`（`@Transactional`）。
+- 幂等：先 `wmToUpGoodsMapper.selectCount(new QueryWrapper<WmToUpGoods>().eq("wm_to_up_id", item.getId()))` 查重 → **天然幂等键 `wm_to_up_id`**（账本幂等键 `PUTAWAY:wm_to_up_goods:<id>` 与之同源）。
+- 字段映射（D1 的直接证据）：
+  - `up.setKuWeiBianMa(item.getBinId())` → **`ku_wei_bian_ma` = 库位**（源 `wm_in_qm_i.bin_id`）；
+  - `up.setBinId(item.getTinId())` → **`bin_id` = 托盘**（源 `wm_in_qm_i.tin_id`）；
+  - `up.setGoodsBatch(item.getGoodsBatch())`、`up.setGoodsProData(item.getProData())`；
+  - `up.setBaseGoodscount(baseInGoodscount 或 qmOkQuat)`、`up.setGoodsQua(qmOkQuat 或 imQuat)`。
+- 事务后续：把 `wm_in_qm_i.bin_sta` 置 `'Y'`。
+- 注意：实体 `ToShelves` 的 `@TableName` 是 **`wm_in_qm_i`**（收货质检行），不是独立上架表。
+
+### 2.2 `ALLOCATE` 在本仓无写入点（重要边界）
+
+- `grep "insert into wm_om_qm_i"` **全仓 0 命中**；`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/resources/mapper/WmOmQmIMapper.xml` 只有 update/delete/select。
+- `wm_om_qm_i` 行由**上游 ERP / 外部系统写入**（`iom_notice_item` 关联 `wm_om_notice_i.id`）。
+- 影响面判断：**M2 不能在 Java 侧补 `ALLOCATE` 的 insert**；只能：
+  1. 在「读取到该任务行并生成下架任务」的入口补写 `ALLOCATE`（需要评审指认该入口；`S1OutboundOpsService.startOps` 读取 `wm_om_qm_i` 但它是「作业开始」上报，属 `STARTED` 语义，**不等于分配**，不得直接当 `ALLOCATE`）；
+  2. 或走 DB 侧触发/对账补偿（以 `wm_om_qm_i(bin_sta IN ('N','I'))` 聚合作为期初回填与对账口径，`ALLOCATE` 流水在第一版可留空并显式记 `INSUFFICIENT`）。
+- 另需澄清：`zero-one-10wms/wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/service/impl/AcceptServiceImpl.java:91` 的 `acceptDTO.setBinSta("N")` 写的是 `wm_in_qm_i`（收货质检），**不是 `ALLOCATE`**。
+
+### 2.3 `RELEASE` / `TRANSFER_REVERT` 无埋点载体
+
+- 见 ① 的两条刻意不埋点路径；`Action.REVERTED` 在全仓只出现在 `zero-one-10wms/wms-java/wms-common/src/main/java/com/zeroone/star/project/s1/event/S1OpsStateEventWriter.java:185` 的**计数 SQL** 里（用于推导 `attempt_seq`），没有任何业务代码写它。
+- 结论：`TRANSFER_REVERT` 与 `RELEASE` 在 M2 第一版**必须显式记为未闭合**，不能靠「事件表有 REVERTED 计数」反推存在业务写入。
+
+### 2.4 其它只读确认（用于排除误挂）
+
+- `STARTED` 只有 `zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/s1/service/S1OutboundOpsService.java:111-` `startOps` 写；守卫：`bin_sta='Y'` 拒绝再上报开始（`:165-167`）、`entityType × stage` 交叉校验（`:145-152`）→ **不是 `ALLOCATE`，不落账本**。
+- `S1GrayHoldService` 明确不写业务主表也不写 `wm_ops_state_event`（`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/s1/service/S1GrayHoldService.java:34`）→ M1a 受理端点与账本无关。
+- 在途口径实现：`zero-one-10wms/wms-java/wms-j7-outgoodsmanage/src/main/java/com/zeroone/star/outgoodsmanage/s1/mapper/S1OpsQueryMapper.java:49-62` 用 `NOT EXISTS (SELECT 1 FROM wm_notice_conf c WHERE c.wm_notice_id = d.order_id)` 判未回单 → 与 RECON_3 一致。
+- 库存视图 `wv_stock`（`zero-one-10wms/wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/entity/WvStock.java`）**没有 `goods_batch`**（只有 `goods_pro_data`）→ 批次级余额不能只靠库存视图，须以 `wm_to_up_goods.goods_batch` 为准。
+
+## 3. 终签时需要评审会回答的问题（本清单收敛为 4 条）
+
+| # | 问题 | 影响 |
+|---|---|---|
+| Q1 | ① 是否作为 `TRANSFER_OUT` 的唯一触发点？ | 决定账本 `TRANSFER_OUT/IN` 双边流水的起点 |
+| Q2 | ③ 的「回单完成」`om_sta` 字面量白名单能否给出？给出则 `DEDUCT` 双路，否则只认 ② | 决定 `DEDUCT` 是否需要第二条幂等键族 |
+| Q3 | `RELEASE` / `TRANSFER_REVERT` 采用「补埋点」还是「第一版显式未闭合 + 人工对账处置」？ | 决定 M2 第一版能否声称「7 类操作闭合」 |
+| Q4 | `ALLOCATE` 采用「读取入口补写」还是「第一版只做期初回填与对账」？若选前者，指认具体入口 | 决定 `allocated_outbound_qty` 是否有流水来源 |
+
+## 4. 未做与边界
+
+- 本清单**未改任何业务代码**，未落任何迁移，未建任何账本表。
+- 行号基于 2026-11-30 `main`；实施前须按实际分支复核。
+- 只读探针结果见 `harness/evidence/M2-freeze-pre-review.md` 与 `harness/plans/M2-reconciliation-sql-draft.sql` 实测记录。
