@@ -1,0 +1,34 @@
+{
+  "batchId": "F036-testenv-ops-20261128",
+  "sourceDb": "zo_wms@192.168.89.128:3306",
+  "windowStart": "2026-11-28",
+  "windowEnd": "2026-11-29",
+  "extractedAt": "2026-11-30T12:01:38+08:00",
+  "extractedBy": "harness/tools/extract_ops_batch.py (root)",
+  "approvalRef": "TBD-1 测试环境回放（用户 m09721 授权口径）",
+  "sqlSha256": "9c35a58e6a894df000df38dca28d891f8286430169d730644c3475f771c8fccd",
+  "columns": [
+    "warehouse",
+    "entity_type",
+    "entity_id",
+    "stage",
+    "attempt_seq",
+    "complexity_bucket",
+    "is_peak_day",
+    "start_source",
+    "occurred_at",
+    "shift_code",
+    "team_code",
+    "predicted_duration_sec",
+    "actual_duration_sec",
+    "model_version",
+    "policy_hash"
+  ],
+  "rowCount": 10,
+  "csvSha256": "209cd0fda3150b035904fd2aa556f5551a211d453ddcea9d6f1872430c08c9c7",
+  "desensitizeScriptSha256": "3d56e0a82ee195b8d540c8db8b27d67f45c00f103ae04578d5770d1d586c8e62",
+  "redactions": [
+    "未采客户名/联系人/价格",
+    "entity_id 原样保留，PROBE-/TEST- 行由回放闸门整批拒绝"
+  ]
+}

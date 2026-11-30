@@ -1,0 +1,101 @@
+# M2 冻结评审清单（输入基线：设计文档 §6.6 附录 F）
+
+> 状态：**待评审**（评审会未召开）。本清单是 M2 独立架构冻结的**唯一输入**，评审通过前不写任何 M2 代码。
+> 依据：`wms-agent/docs/implement/S1_每日巡检与异常自愈Agent_代码实施设计文档_v2.3-rc1.md:485-520`（附录 F）、`V018__s1_runtime_and_metrics.up.sql`、`V022__s1_audit_samples.up.sql`、C++ `AdjustlistDAO.cpp:148` 旁路改数事实。
+> 判定口径：每项都必须给出「通过 / 带条件通过（列整改项）/ 退回」三选一，并附证据位置；全部为「通过」或「带条件通过且整改项有验收口径」才能签署冻结。
+
+## 1. 键与字段映射（严禁混用 `bin_id`）
+
+| 检查 | 判定标准 | 证据要求 | 结论 |
+|---|---|---|---|
+| 1.1 双键定义 | `ON_HAND` 桶以 `(location_code, pallet_id)` 为键；`bin_id` 仅在源表有该字段时映射为 `pallet_id` | 附录 F 表 1 的 5 张源表逐行核对（`wm_to_up_goods`/`wm_to_down_goods`/`wm_om_qm_i`/`wm_in_qm_i`/`wv_stock`） | 待评 |
+| 1.2 桶枚举 | 仅 `ON_HAND` / `IN_TRANSIT` 两个 `storage_bucket`；`IN_TRANSIT` 的 `location_code='IN_TRANSIT'`、`pallet_id` 取 `bin_id_to` 或 `order_id` | 迁移脚本与账本 DDL 对齐，枚举落 CHECK 约束 | 待评 |
+| 1.3 单位口径 | 全部按 `base_unit` 核算；`base_goodscount` 为数量事实源，`goods_qua` 仅作旁路嫌疑列 | 对账 2 的换算式中 `md_goods.chl_shl` 用法明确 | 待评 |
+
+## 2. 状态机完备性（7 类账本操作 + S1 四动作）
+
+| 检查 | 判定标准 | 证据要求 | 结论 |
+|---|---|---|---|
+| 2.1 触发点唯一 | `PUTAWAY`/`ALLOCATE`/`RELEASE`/`TRANSFER_OUT+IN`/`TRANSFER_REVERT`/`DEDUCT` 各自只有一个业务触发点，且与 Java 源码位置一一对应 | 附录 F 表 2 每行注明 `wms-j6`/`wms-j8` 类名与方法 | 待评 |
+| 2.2 禁止重复 ALLOCATE | `TaskConfirmServiceImpl.batchConfirmTask` 仅置 `bin_sta='Y'`，不得再次触发 `ALLOCATE` | 代码引用 + 单测断言（账本无第二条 ALLOCATE 事件） | 待评 |
+| 2.3 终态扣减唯一 | 只有写 `wm_notice_conf` 或 `wm_om_notice_h` 终态回单时才 `DEDUCT` | 与 M1a 只读口径（`wm_om_notice_h` 未达复核）不冲突 | 待评 |
+| 2.4 S1 四动作边界 | `RESERVE`/`TTL_RELEASE`/`LOCK`/`UNLOCK` 只改 `reserved_high_qty`/`reserved_mid_qty`/`locked_temp_qty`，不动 `physical_qty` | 与 §6.5 正逆向公式、`chk_lot_qty_conserve` 对齐 | 待评 |
+| 2.5 状态机图 | 无悬空边（每个 `op_type` 有前驱与后继）、无自环、终态可判定 | 生成边表并人工走查 3 条典型路径（正常出库 / 下架撤销 / 取消波次） | 待评 |
+
+## 3. 幂等、并发与冲销
+
+| 检查 | 判定标准 | 证据要求 | 结论 |
+|---|---|---|---|
+| 3.1 幂等键 | `uk_ledger_biz_idem` 由 `(op_type, biz_table, biz_id, attempt_seq)` 组成，重复写入返回已有行 | 并发 20 线程同键插入只成功 1 次 | 待评 |
+| 3.2 双边原子性 | `TRANSFER_OUT+IN` 在同一事务内完成；任一失败整体回滚，不留单边 | 真实 PG 事务用例（模拟中途失败） | 待评 |
+| 3.3 冲销幂等 | `RELEASE`/`TRANSFER_REVERT` 重复执行不产生负数或双倍恢复 | 幂等用例 + 余额断言 | 待评 |
+
+## 4. 守恒与不可变约束
+
+| 检查 | 判定标准 | 证据要求 | 结论 |
+|---|---|---|---|
+| 4.1 余额非负 | `physical_qty ≥ 0`、`reserved_* + locked_temp_qty ≤ physical_qty`、`reserved_* ≥ 0` | DDL CHECK 约束 + 违约插入被拒用例 | 待评 |
+| 4.2 明细守恒 | `sum(ledger.qty) = balance` 按桶恒等（`chk_lot_qty_conserve`） | 每日对账任务闭环 | 待评 |
+
+## 5. 期初回填（停窗）
+
+| 检查 | 判定标准 | 证据要求 | 结论 |
+|---|---|---|---|
+| 5.1 ON_HAND 回填 | 按 `(ku_wei_bian_ma, bin_id, cus_code, goods_id, goods_batch, goods_pro_data)` 聚合净量 | 回填 SQL + 行数核对 + 与 `wv_stock` 差异清单 | 待评 |
+| 5.2 已分配回填 | `wm_om_qm_i (bin_sta IN ('N','I'))` 聚合进 `allocated_outbound_qty` | 与 `wv_today_stock_move` 待下架口径比对 | 待评 |
+| 5.3 在途回填 | `wm_to_down_goods WHERE order_id NOT IN (wm_notice_conf)` | 行数与金额级抽样核对 | 待评 |
+| 5.4 停窗与回滚 | 停窗步骤、校验点、失败回滚脚本齐备 | 演练记录（测试库执行一次并回滚） | 待评 |
+
+## 6. 三方对账与漂移熔断
+
+| 检查 | 判定标准 | 证据要求 | 结论 |
+|---|---|---|---|
+| 6.1 对账 1 | `s1_stock_lot_balance(ON_HAND).physical_qty` vs `wv_stock(kuctype='库存').base_goodscount` | 差异行清单与容忍度定义 | 待评 |
+| 6.2 对账 2（旁路） | 近 2 小时 `wm_to_up_goods.update_date` 变更行满足 `CAST(goods_qua AS DECIMAL(14,3)) * COALESCE(md_goods.chl_shl,1) == CAST(base_goodscount AS DECIMAL(14,3))` | 用真实 dev 行验证表达式（当前 `wm_to_up_goods` 13 行可测） | 待评 |
+| 6.3 对账 3 | `IN_TRANSIT` 余额 vs 未回单 `wm_to_down_goods` 汇总 | 差异清单 | 待评 |
+| 6.4 漂移熔断 | 任一偏移 `!= 0` → 该批次 `reconcile_status='DRIFT_FROZEN'`，并冻结关联储位/托盘/批次的 S1 预留与释放写操作 | 熔断用例 + 冻结范围查询 | 待评 |
+
+## 7. 底座 B 契约（可售库存 / 预留池）
+
+| 检查 | 判定标准 | 证据要求 | 结论 |
+|---|---|---|---|
+| 7.1 可售库存定义 | `available = physical_qty − reserved_high_qty − reserved_mid_qty − locked_temp_qty`，且仅 `ON_HAND` 参与 | 公式与 §6.5 一致 | 待评 |
+| 7.2 影子与真实隔离 | M1b dev 影子卡片不得影响余额（`productionEvidence=false` 的卡片禁止触发账本） | 网关闭环：影子卡调账本接口必须 403 | 待评 |
+
+## 8. PolicyProvider 切换契约
+
+| 检查 | 判定标准 | 证据要求 | 结论 |
+|---|---|---|---|
+| 8.1 三态定义 | `disabled` / `dry_run` / `live` 的读写行为逐态定义；`live` 必须要求 `maturity_stage='ready'` | 与 `chk_s1_live_requires_ready` 对齐 | 待评 |
+| 8.2 回滚开关 | 任一 `policy_*` 可一键回 `disabled`，下一拍生效且保留历史记录 | 演练：切 `disabled` 后不再写账本 | 待评 |
+| 8.3 fail-closed | 策略缺失/版本不一致/开关行缺失 → 拒绝写账本并告警，不默认放行 | 三个负向用例 | 待评 |
+| 8.4 审计字段 | 每次策略决策写 `policy_version`、`policy_hash`、`decision_mode`、操作人、trace_id | 字段清单与落库位置 | 待评 |
+
+## 9. 权限与审计
+
+| 检查 | 判定标准 | 证据要求 | 结论 |
+|---|---|---|---|
+| 9.1 写权限 | 只有 `s1_sup` / 服务令牌（`agent_service`）可写账本；人工作废走审批流 | `@ResourcePermission` + `@S1HardAuthorize` 声明 | 待评 |
+| 9.2 审计不可删 | 账本与决策审计只允许追加，删除走归档表 | DDL 无 DELETE 授权 + 归档策略 | 待评 |
+
+## 10. 迁移与灰度
+
+| 检查 | 判定标准 | 证据要求 | 结论 |
+|---|---|---|---|
+| 10.1 迁移约定 | `V023+` 每份 up/down 成对，down 先 `*_backup` 再删；版本号连续 | `tests/test_s1_migrations.py` 断言范围同步 | 待评 |
+| 10.2 灰度顺序 | 期初回填 → 对账 1/3 全绿 24h → 开 `ALLOCATE/RELEASE` dry_run → 比对 → 开 live 单仓 | 灰度检查表与每步回滚点 | 待评 |
+
+## 评审签署
+
+| 项 | 内容 |
+|---|---|
+| 评审日期 | 待定 |
+| 结论 | 通过 / 带条件通过 / 退回（待填） |
+| 整改项 | 待填（编号 + 验收口径 + 责任人） |
+| 签署 | 待填 |
+
+## 冻结通过后的动作
+
+1. 按附录 F 拆 M2 实施功能（F-036 起）：账本 DDL → 7 类操作服务 → 冲销与对账 → PolicyProvider 接入 → 影子回归。
+2. 每项沿用「落码 + 真实 PG 取证 + 门禁 + 证据外置 + 提交」。
+3. M3 live 继续禁止，直到 M2 冻结 + 期初回填 + 三方对账全绿。

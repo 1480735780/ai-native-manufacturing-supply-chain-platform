@@ -236,6 +236,15 @@
 - 仓位图 DTO 字段名是 `bin_id`（不是 `binid`），`colour` 由 `tincount` 推导（`0` → green）。
 - dev 储位验收数据：`BIN-F002-E01/E02` 为新增空储位，5 个 `BIN-KW-*` 被补坐标并置 `ting_yong='Y'`；回滚 SQL 见 `harness/evidence/F-002.md`。
 
+### 退出证据与客户主数据（2026-11-30 定稿）
+
+- **客户主数据是 `md_cus`**（`ke_hu_bian_ma` 为客户编码），`ba_customer` 与 `md_customer` 在 `zo_wms` 都不存在；`wv_stock.cus_code` 就是货主客户编码（`1250` 大成陶瓷 / `710500` 可口可乐 / `X00001` XXXX-KH），**不存在「已卖仓下游」语义**。
+- `wv_stock.kuctype` 存的是 GBK 字节被按 latin1 读出（显示 `åº“å­˜` = 库存），任何按中文字面比较的查询都会落空；判库存用 `base_goodscount` 与 `ku_wei_bian_ma`，不要用 `kuctype` 中文。
+- `md_bin.suo_shu_ke_hu` 对 5 个在用储位全是 NULL（货主由库存行带出）；只有 F-002 补种的两个空储位是 `C001`。
+- 测试环境 `wm_ops_state_event` 10 行全是 `TEST-OM-*`/`PROBE-*` 探针（仅 2026-11-28 一天、显式扫描 0.50、全 `NORMAL`、峰值日 0）；`wm_om_notice_h`/`wm_om_notice_i`/`wm_notice_conf` 均 0 行 —— TBD-1/TBD-3 只能走生产只读采样。
+- 回放闸门 `harness/tools/replay_backtest.py`：manifest 哈希/行数不符即拒；`entity_id` 等含 `PROBE`/`TEST-`/`F030-SEED`/`F002-FIX`/`DEV_` 前缀整批拒绝（exit 2）；缺 `predicted_duration_sec` 只进缺口报告、**不补造**；仅当跨度 ≥14 天、峰值日 ≥2、显式扫描 ≥0.70、三桶各 ≥100 且 MAPE ≤0.20 时，`--write --dsn` 才写 `agent_s1_backtest_samples`。
+- 批次目录固定 `harness/data/<batch-id>/{manifest.json, raw.csv, raw.csv.sha256}`；`harness/tools/extract_ops_batch.py` 可确定性重放（同窗口两次导出 sha256 相同）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
