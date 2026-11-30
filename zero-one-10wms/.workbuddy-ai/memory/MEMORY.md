@@ -289,6 +289,13 @@
 - 库内存 snake_case（`channel_mapping`），API 出 camelCase（`channelMapping`）；观测不进 `summarize_day` 的 measured/unmeasured 计数，避免「12 项里 measured 变 13」的误读。
 - 渠道未映射 10% 目标来自 `s1-channel-mapping-acceptance.md` §6，属业务待确认值；代码只在 reason 里提示，不做硬失败，也不触发总闸。
 
+### 影子期取证工具（2026-11-30 F-038 定稿）
+
+- `harness/tools/shadow_observe.py` 只做 `GET`，不改任何开关；`capture` 四端点缺一即 `usable=false`，`verify` 用 index 里的 sha256 检出篡改与缺份。
+- 降级日（`guard.degraded=true`）整份观测判不可用：降级期 tick 只采不推，数据不代表正常态，TBD-3 必须重跑该日窗口；影子窗口 `INSUFFICIENT` 只记 reason，不判死文件。
+- 观测文件是**事实留痕**不是结论：TBD-3 看 `shadow.status`，TBD-1 看 `exitEvidence.status`；连续 7 天缺一天即不算通过。
+- 令牌同时要进网关 Redis `admin:token`（`/auth/oauth/token` 只发令牌不写校验键），令牌文件只放 gitignored `.runtime_tmp/`；终端显示中文乱码属控制台编码，JSON 为 UTF-8。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

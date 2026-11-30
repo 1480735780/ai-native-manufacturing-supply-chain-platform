@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-11-30
-- 登记队列：**37 条全部 passing**，0 blocked / 0 in_progress；F-004 运行时基线已于 2026-11-30 闭环，F-036 渠道映射工程片、F-037 未映射占比观测已收口。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 940 passed / 12 skipped、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**38 条全部 passing**，0 blocked / 0 in_progress；F-004 运行时基线已于 2026-11-30 闭环，F-036 渠道映射工程片、F-037 未映射占比观测、F-038 影子期每日观测取证已收口。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 940 passed / 12 skipped、harness 工具 23 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -22,6 +22,7 @@
 - S1 M1b 第六片：F-033（**e2e_pass**，每日 12 项 KPI 聚合落 `agent_s1_metric_daily`：6 项可从卡表/事件算真实数值、5 项依赖 M2 或缺失标记如实 `UNMEASURED`、对照组不足记 `INSUFFICIENT_CONTROL`；`POST /agent/s1/metrics/daily/rollup` 与 `GET /agent/s1/metrics/daily` 仅管理/主管可用，服务令牌与班组/货主 403；真实 dev 两次聚合 12 键齐全、fixture 正向量 mtta 75s / mttr 900s / 采纳率 0.667，清 fixture 后回落不足）。
 - S1 M1b 第五片：F-032（**e2e_pass**，降级总闸自动滞回：连续 2 分钟告警速率/待处理队列越限自动拉闸、只落快照不建卡；降级起点之后连续 10 分钟双指标回落自动解除并写 `recovered_at`；阈值矛盾不崩拍；`GET /agent/s1/runtime/guard` 只读可见；真实 dev 拉闸→只采不推→10 分钟解除全程取证，库存四表行级摘要一致）。
 - S1 M1b 第八片：F-035（**unit_pass**，TBD-1 轴一退出证据评估器：按 14 天跨度 / 2 峰值日 / 三档各 100 单 / MAPE<0.20 / 显式扫描≥0.70 逐项判定，样本不足如实 INSUFFICIENT；`GET /agent/s1/backtest/exit-evidence` 只读，服务令牌与班组 403）。
+- S1 M1b 第十一片：F-038（**e2e_pass**，影子期每日观测登记与校验：capture 四端点快照 + index sha256、verify 检出篡改与缺快照、降级日整份 `usable=false`；真实 dev 首日文件 `2026-11-30.json` sha256 `db179160…`，当日 `degraded=false`、7 张卡全 `FALLBACK_TRIGGERED`、`channelMapping.unknownRatio=0.333`、影子 1/7 天、TBD-1 样本 0）。
   - 传统队列：F-002 储位管理四页（**e2e_pass**，C++ 六处缺陷已修并真实编译进 8103；四页真实浏览器 + 真实 MySQL 数据，25 例 vitest 仍绿）、F-003 商品明细只读页（**e2e_pass**，真实浏览器 + j5 真实返回）。
 - 运行时底座：本机 `192.168.101.91`；虚拟机 `192.168.89.128` 提供 Nacos 8848 / Redis 6379 / MySQL 3306（**PG 5432 未起**）；本机原生 PostgreSQL 16.15 @5432（库 `ragent`）。
 - 工具链实测：Python 3.14.7 = `D:\DownloadPackage\environment\python.exe`；uv 0.13.1 = `C:\Users\a\.local\bin\uv.exe`（不在 PATH）；JDK17 = `D:\DownloadPackage\environment\jdk-17.0.20.1+1`（PATH 上的 java 是 JDK8，不能用于 Spring Boot 3）；mvn = `D:\DownloadPackage\Maven\apache-maven-3.6.3-bin\apache-maven-3.6.3\bin\mvn.cmd`；Git Bash = `D:\DownloadPackage\environment\Git\Git\bin\bash.exe`（不在 PATH）。
@@ -36,7 +37,7 @@
 
 ## 下一步
 
-- M1a 十片（F-018、F-019~F-027）与 **M1b 八片 F-028~F-035** 已收口；F-004 运行时基线已闭环。**TBD-1/TBD-3 退出证据现受数据量阻塞**：测试环境 `wm_ops_state_event` 仅 10 行/1 天、显式扫描 0.50、仅 `NORMAL` 一桶、0 峰值日，且含 `TEST-*`/`PROBE-*` 探针行（回放闸门整批拒绝）；`wm_om_notice_h/i`、`wm_notice_conf` 均 0 行，`md_cus` 仅 3 个货主。**2026-11-30 已由工程侧创建生产只读账号 `wms_s1_ro`（8 张表仅 SELECT，口令只存用户级环境变量与 gitignored 文件，不入库）并按用户指定把窗口定为 2026-11-30→2026-12-14**；预检 `NO-GO`（未来窗口无数据，回溯窗口仍只有 1 天/10 行/0.50），即**本环境无 14 天历史**，到期后需重跑预检或换有历史的生产库，不得为凑门槛造数。**渠道映射承接方案已出**（`harness/plans/s1-channel-mapping-acceptance.md`）：四级优先级规则表（`ORDER_CHANNEL`→`OWNER_THIRD`→`OWNER_CLASS_ORDER`→`OWNER_ONLY`→未命中 `UNKNOWN` Fail-Safe）+ TBD-3「京东/猫超 ≥40%」= 分层过采样配比（高门槛 ≥80 单）+ 小样本兜底条款（<80 单则高门槛 100% 全量复核、其余补足或拉长窗口）；**规则内容属业务前置门禁**（规则集 ≥80% 覆盖、≥20 张标定单据、渠道口径确认书、归口责任人），工程侧只承接求值器与留痕，5 条待实施项列在方案 §7，本轮未实施。缺口报告 `harness/evidence/EVIDENCE-GAP.md`、采集协议 `harness/plans/M1b-exit-evidence-plan.md`、生产入口 `harness/tools/prod_sampling.py`、闸门 `harness/tools/replay_backtest.py`。M2 冻结评审清单已备并于 2026-11-30 完成 31 项预审（`A/A-` 4 项、`B` 9 项、`C` 18 项，报告 `harness/evidence/M2-freeze-pre-review.md`）；预审四项前置：按真实库修订附录 F 列名、补「账本 DDL 草案（V023+）」作为评审附件、对账 1 口径去掉 `kuctype` 中文依赖、`TEST-*`/`PROBE-*` 数据一律不得作为数量比对证据。**2026-11-30 16:20 已产出评审输入三件套草案**：`harness/plans/M2-appendix-F-revision-draft.md`（附录 F 修订）、`harness/plans/M2-ledger-ddl-draft-V023.sql`（账本 DDL 草案，**未纳入迁移目录**）、`harness/plans/M2-reconciliation-sql-draft.sql`（对账 1~4 口径）；18 项 C 的「载体缺失」已解除，但**载体齐备 ≠ 冻结通过**，仍需评审会逐项判定。评审会待裁四项：1.1 双键定义、2.1 `PUTAWAY`/`TRANSFER_*` 触发点范围、6.1/6.2 容忍度、6.3 **`chl_shl` 语义**（实测附录 F 的 `goods_qua × chl_shl = base_goodscount` 6 行仅 2 行成立，同单位比较 6/6 成立 → 裁定前 RECON_2 只告警不熔断）。另实测修正：批次事实源是收货 `wm_in_qm_i.goods_batch`（四张作业表都有 `goods_batch`，`wv_stock` 没有）；污染标记列是 `id`（`TEST-UP-0-*`/`TEST-DOWN-0-*`），`wm_to_down_goods.order_id` 46/46 为 NULL；批次维度 dev 6/6 全 unmatched，须等生产只读数据。其余可推进项：`psycopg-pool` 待性能证据；F-002 的导入 xlsx / FastDFS / 托盘删除成功路径未覆盖。
+- M1a 十片（F-018、F-019~F-027）与 **M1b 十一项 F-028~F-038** 已收口；F-004 运行时基线已闭环。**影子取证已工具化**（F-038）：每天跑一次 `python harness/tools/shadow_observe.py capture --token-file <令牌文件> --out-dir harness/data/shadow-observations` 并在收口时 `verify`，连续 7 天的 `shadow.status` 才是 TBD-3 的证据，缺日或降级日要重跑窗口。**TBD-1/TBD-3 退出证据现受数据量阻塞**：测试环境 `wm_ops_state_event` 仅 10 行/1 天、显式扫描 0.50、仅 `NORMAL` 一桶、0 峰值日，且含 `TEST-*`/`PROBE-*` 探针行（回放闸门整批拒绝）；`wm_om_notice_h/i`、`wm_notice_conf` 均 0 行，`md_cus` 仅 3 个货主。**2026-11-30 已由工程侧创建生产只读账号 `wms_s1_ro`（8 张表仅 SELECT，口令只存用户级环境变量与 gitignored 文件，不入库）并按用户指定把窗口定为 2026-11-30→2026-12-14**；预检 `NO-GO`（未来窗口无数据，回溯窗口仍只有 1 天/10 行/0.50），即**本环境无 14 天历史**，到期后需重跑预检或换有历史的生产库，不得为凑门槛造数。**渠道映射承接方案已出**（`harness/plans/s1-channel-mapping-acceptance.md`）：四级优先级规则表（`ORDER_CHANNEL`→`OWNER_THIRD`→`OWNER_CLASS_ORDER`→`OWNER_ONLY`→未命中 `UNKNOWN` Fail-Safe）+ TBD-3「京东/猫超 ≥40%」= 分层过采样配比（高门槛 ≥80 单）+ 小样本兜底条款（<80 单则高门槛 100% 全量复核、其余补足或拉长窗口）；**规则内容属业务前置门禁**（规则集 ≥80% 覆盖、≥20 张标定单据、渠道口径确认书、归口责任人），工程侧只承接求值器与留痕，5 条待实施项列在方案 §7，本轮未实施。缺口报告 `harness/evidence/EVIDENCE-GAP.md`、采集协议 `harness/plans/M1b-exit-evidence-plan.md`、生产入口 `harness/tools/prod_sampling.py`、闸门 `harness/tools/replay_backtest.py`。M2 冻结评审清单已备并于 2026-11-30 完成 31 项预审（`A/A-` 4 项、`B` 9 项、`C` 18 项，报告 `harness/evidence/M2-freeze-pre-review.md`）；预审四项前置：按真实库修订附录 F 列名、补「账本 DDL 草案（V023+）」作为评审附件、对账 1 口径去掉 `kuctype` 中文依赖、`TEST-*`/`PROBE-*` 数据一律不得作为数量比对证据。**2026-11-30 16:20 已产出评审输入三件套草案**：`harness/plans/M2-appendix-F-revision-draft.md`（附录 F 修订）、`harness/plans/M2-ledger-ddl-draft-V023.sql`（账本 DDL 草案，**未纳入迁移目录**）、`harness/plans/M2-reconciliation-sql-draft.sql`（对账 1~4 口径）；18 项 C 的「载体缺失」已解除，但**载体齐备 ≠ 冻结通过**，仍需评审会逐项判定。评审会待裁四项：1.1 双键定义、2.1 `PUTAWAY`/`TRANSFER_*` 触发点范围、6.1/6.2 容忍度、6.3 **`chl_shl` 语义**（实测附录 F 的 `goods_qua × chl_shl = base_goodscount` 6 行仅 2 行成立，同单位比较 6/6 成立 → 裁定前 RECON_2 只告警不熔断）。另实测修正：批次事实源是收货 `wm_in_qm_i.goods_batch`（四张作业表都有 `goods_batch`，`wv_stock` 没有）；污染标记列是 `id`（`TEST-UP-0-*`/`TEST-DOWN-0-*`），`wm_to_down_goods.order_id` 46/46 为 NULL；批次维度 dev 6/6 全 unmatched，须等生产只读数据。其余可推进项：`psycopg-pool` 待性能证据；F-002 的导入 xlsx / FastDFS / 托盘删除成功路径未覆盖。
 - **M1b 仅限 dev 影子；M2（库存账本架构）待独立冻结；M3 live 未放行——三者均不得开工。**
 
 - 11-28 harness 重构小节已归档，见 `harness/progress-archive/2026-11-28.md`
@@ -58,14 +59,7 @@
 
 - M2 冻结准备三件套（附录 F 修订草案 / 账本 DDL 草案 V023 / 对账口径 SQL）小节已归档，见 `harness/progress-archive/2026-11-30.md`，正文在 `harness/plans/M2-*.{md,sql}`
 
-## 本轮 F-036 渠道映射工程片（2026-11-30）
-
-- 依据 `harness/plans/s1-channel-mapping-acceptance.md` §7 的第 1/3/4 项：工程侧只做**求值与留痕**，规则内容仍是业务资产。
-- 落码：新增 `app/s1/channel_rules.py`（五级优先级求值 + CSV/JSON 规则加载 + 旧映射降级 P4 + `unknown_ratio`）；`audit.py` 增 `rule_id` 留痕、`SampleStats.fallback_used/fallback_reason`、高门槛不足改为小样本兜底、`build_order_candidates`；`config.py` 增 `WMS_AGENT_S1_AUDIT_CHANNEL_RULES_PATH`；`repository.py` 样本行写 `attributes(ruleId, channelSource)`；`router.py` 增 `_load_channel_rules`/`_channel_stats`、批次响应 `channelStats`、只读端点 `GET /agent/s1/audit/channel-rules`；新增 `harness/plans/channel-rules-template.csv`（业务规则集模板）。
-- 口径：京东+猫超 ≥40% 是**分层过采样配比**而非自然业务占比；高门槛真实单 <80 时改为「高门槛全量复核 + 其余由中低门槛与未映射补足」，并记 `floorMet=false`（配比未达不掩盖）；候选池不足 200 单仍直接拒绝。
-- 测试与门禁：新增 `tests/test_s1_channel_rules.py` 14 例，改写抽检 2 例并新增端点 1 例（定向 46 passed）；全量 **930 passed / 12 skipped**；`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN。
-- 真实 dev 取证（网关 + Agent + PG，无 mock）：`channel-rules` 在默认配置下 `source=CONFIG_MAP`（2 条 P4 规则）、挂规则文件后 `source=RULE_FILE`（4 条覆盖四类 match_type）；两次批次 200，`unknownRatio` 分别 0.1667 与 0.8333（未映射走 Fail-Safe 不猜渠道），规则文件场景真实触发小样本兜底（`fallbackUsed=true`、`floorMet=false`、原因文本完整）。
-- 未覆盖：业务规则集未交付（模板占位）；P1 需上游 `wm_om_notice_h.channel_code`；UNKNOWN 跨池隔离属 M2；订单级 200 单帧无数据源；`unknownRatio` 未进每日 KPI 聚合；TBD-3 结论仍 `INSUFFICIENT`。
+- F-036 渠道映射工程片小节已归档，见 `harness/progress-archive/2026-11-30.md`。
 
 ## 本轮 F-037 渠道未映射占比观测（2026-11-30）
 
@@ -75,3 +69,11 @@
 - 测试与门禁：新增 10 例（纯函数 7 + 真实 PG 3），既有 12 项断言改为「排除 observations 后仍是 12 项」；全量 **940 passed / 12 skipped**；`init.sh --quick` 53 PASS / 0 FAIL / 1 WARN。
 - 真实 dev：2026-11-29 无批次 → `INSUFFICIENT`（不给 0）；2026-11-30 三个 dev 批次 18 样本 → `unknownRatio=0.333333`、`ruleEvaluated=6`、`configMapEvaluated=12`、`highGateSamples=6`、`reviewed=4`，并带「高于 10% 目标」原因。
 - 未覆盖：前端展示、业务规则集、10% 目标确认、订单级 200 单数据源（TBD-3 仍 INSUFFICIENT）。
+
+## 本轮 F-038 影子期每日观测取证（2026-11-30）
+
+- 新增 `harness/tools/shadow_observe.py`：`capture` 只读四端点（`/runtime/guard`、`/drawer/feed`、`/metrics/daily`、`/audit/shadow-window`，另可附 `/backtest/exit-evidence`）写 `<UTC 日期>.json` 并登记 sha256；`verify` 校验文件未被改动、四份快照齐全。
+- 语义：`usable` 仅在四份快照齐全且当日未降级时为真；降级日整份判不可用并在 `reasons` 提示「需重跑该日窗口」；影子 INSUFFICIENT 只记原因，不判死文件。
+- 真实首日取证（19:35 +08:00）：`degraded=false`、backlog 11、7 张卡全 `FALLBACK_TRIGGERED`、`channelMapping` samples 18 / unmapped 6 / 0.333333、影子 1/7 天、TBD-1 samples 0；文件 sha256 `db1791607fc6…`，`verify` 通过。
+- 测试与门禁：`harness/tools/tests` 23 passed（新增 13 例）；agent 全量 940 passed / 12 skipped（无回归）；`--quick` 53 PASS；`check-feature-json` features=38、in_progress=0。
+- 每日采集需人工或计划任务触发（未接 cron）；令牌必须同时存在于网关 Redis `admin:token`，且只放 gitignored 的 `.runtime_tmp/`。
