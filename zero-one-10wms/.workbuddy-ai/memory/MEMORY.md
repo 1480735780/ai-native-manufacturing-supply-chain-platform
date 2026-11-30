@@ -253,6 +253,16 @@
 - dev 的 `wm_to_up_goods`（13 行）与 `wm_to_down_goods`（42/46 行）**全是 `TEST-*` 合成行**且 `base_goodscount`/`goods_id`/`order_id` 为 NULL；对账 2/3 在 dev 不可取证，任何数量结论必须引用生产只读采样批次。
 - M2 账本 DDL 尚不存在：PG `wms_agent` 无 `s1_stock_*`，`schema_migrations` 停在 V022；冻结评审需额外附「账本 DDL 草案（V023+）」，否则第 2/3/4/5/6 组共 16 项无法判。
 - 已证实的正面事实：`TaskConfirmServiceImpl.batchConfirmTask` 只 `set("bin_sta","Y")` + 追加 `COMPLETED` 事件、**不写账本**；`ReceiptServiceImpl.addReceipt`（`wm_notice_conf`）是唯一 DEDUCT 终态点，`ManyReceiptsServiceImpl`（`wm_om_notice_h`）不混记。
+### 生产只读采样与渠道映射（2026-11-30 定稿）
+
+- 只读账号 `wms_s1_ro`@`%`（`zo_wms@192.168.89.128:3306`）：Tier A `wm_ops_state_event` + Tier B `wv_stock`/`wm_to_up_goods`/`wm_to_down_goods`/`md_goods`/`wm_om_qm_i`/`wm_in_qm_i`/`wm_notice_conf`；`SHOW GRANTS` = `USAGE` + 8 条表级 `SELECT`，**无写权限**。口令只存**用户级环境变量** `WMS_PROD_RO_DB_PASSWORD` 与 gitignored 的 `.runtime_tmp/prod-ro-credentials.txt`；仓库内只留 `harness/tools/prod_readonly_grants.sql` 语句模板，**凭据不入库**。
+- 采样窗口按用户指定取 **2026-11-30 → 2026-12-14**（今天起 14 天，未来窗口）。`prod_sampling.py preflight` 结论：指定窗口 `rows=0`；回溯窗口 `2026-11-16→11-30` `rows=10 spanDays=1 peakDays=0 explicitRatio=0.5`；其余候选窗口 0 行 → **`NO-GO`**。**本环境 `wm_ops_state_event` 只有 10 行且全落在 2026-11-28，无 14 天历史**，不是窗口选错。
+- **渠道不能挂在货主上**：同一货主常同时供京东自营/猫超/抖音/C 店，映射必须是订单级规则表 —— 优先级 `ORDER_CHANNEL`（单据自带 `channel_code`）→ `OWNER_THIRD`（`cus_code`+`ocus_code`）→ `OWNER_CLASS_ORDER`（`cus_code`+`pi_class`+`order_type_code`）→ `OWNER_ONLY`（仅 `cus_code`，限单渠道专仓）→ 未命中 **`UNKNOWN` Fail-Safe**（禁止静默归入低门槛；影子期统计 `unknown_ratio`；硬预留期禁止 UNKNOWN 跨池消耗高门槛预留库存）。
+- 渠道键的实测可行性：`wm_om_notice_h` **没有 `channel_code` 列**（P1 需上游新增/透传，应独立立项）；`md_cus_other`（3 行）有 `suo_shu_ke_hu`+`ke_hu_bian_ma` 但**无渠道字段** → P2 键链路成立但**映射内容必须业务提供**；`pi_class`/`order_type_code` 在 `wm_om_notice_h` 中存在 → P3 键齐备。
+- **TBD-3「京东/猫超 ≥40%」是分层过采样配比**，不是仓库自然业务占比：高门槛样本 ≥⌈200×40%⌉=**80 单**。允许错判数：80 单→**0**、100→1、150→1、200→2（识别率 ≥99% 的后果）。**小样本兜底**：高门槛真实订单 <80 单时改为高门槛 100% 全量复核、其余名额由中/低门槛及 UNKNOWN 补足到 200，或拉长窗口；兜底只放宽抽样、不放宽识别率。
+- 当前实现差距（方案 `harness/plans/s1-channel-mapping-acceptance.md` §7，**本轮未实施**）：`app/s1/audit.py` 的 `channel_of(cus_code, mapping)` 仍是一对一 dict 查表（`WMS_AGENT_S1_AUDIT_CHANNEL_MAP`）；`stratified_sample` 在高门槛池 <⌈target×0.40⌉ 时直接 `AuditError` 拒绝（缺小样本兜底）；候选未留 `channel_source`/`rule_id`/`matched_at`；无 `unknown_ratio` 报表。
+- **业务前置门禁**（不能纯研发闭门造出）：初始映射规则集 CSV（覆盖 ≥80%、人工核对一致率 ≥95%、UNKNOWN ≤10%）、≥20 张标定单据、渠道口径确认书、归口责任人与变更流程。规则「内容」是业务资产，「结构与求值」是工程资产；落库归 M2（M1b 阶段先用同结构 CSV，求值逻辑不变）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
