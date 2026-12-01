@@ -493,6 +493,17 @@
 - **R4 与 `unit_cost_ref` 属共享表，本仓不 ALTER**：`wm_om_notice_h.channel_code`、`md_goods.unit_cost_ref` 的改动会外溢 C++ `AdjustlistDAO`、报表与上游导入；处理方式是台账（`harness/plans/M2-data-source-remediation-tracking.md`）+ 本仓退化行为（渠道恒 `UNKNOWN`、货值缺口径），不是自行加列。
 - **`s1_channel_mapping` 仍是空表且代码零引用**：表结构与五级优先级已在 `migrate_s1_channel_mapping.sql` 里，装载与验收 SQL 在台账 §4，未执行。
 
+### M2 渠道映射门禁（F-048，2026-12-01 17:2x~17:4x）
+
+- **工具**：`zero-one-10wms/harness/tools/channel_mapping_gate.py`（只读，pymysql）。8 个检查，退出码 `0=PASS / 1=FAIL / 2=BLOCKED`。**BLOCKED 与 FAIL 必须分开**：前者是"没法给结论"（缺表/未装载/缺上游列/连不上/分母为 0），后者是"数据不达标"。
+- **短路**：表不存在、缺列、0 行 → 直接返回，不继续算比例；`upstream.r4.channel_code` 缺失单独 BLOCKED（P1 轨永久不可用，不得切硬预留）。
+- **判据**：P2 客户轨与 P4 仓库轨 `UNMAPPED ≤ 10%`；换版重复规则 → FAIL；高门槛规则为 0 默认 WARN，`--require-high-gate` 时 FAIL。人工抽样 ≥95% 与 TBD-3 的 ≥98%/≥99% **不在工具范围内**。
+- **结构**：`evaluate(runner, schema, warehouse, unmapped_max_pct, require_high_gate)` 是纯函数，`Runner.query(sql, args)` 是最小执行面；单测用 `FakeRunner` 按 SQL 语义顶替，**不 mock pymysql、不连库**。SQL 是模块常量，与台账 §3 逐字同源。
+- **2026-12-01 真库实测（重要，纠正既有正文）**：`zo_wms` 里 `s1%` 表**只有 `s1_exec_grant_used`**；`s1_channel_mapping` **不存在**（迁移从未执行）、`md_om_sta_whitelist` **不存在**、`wm_om_notice_h.channel_code` 不存在、`md_goods.unit_cost_ref` 不存在。此前"表已建但 0 行"的说法是错的。
+- **本仓没有自动执行迁移的入口**：`documents/02、项目需求/数据库/*.sql` 全部要人/DBA 手工跑；因此任何"表已就绪"的结论都必须先用 information_schema 复核。
+- **harness 工具单测总数 51**（F-048 前 30）：`cd zero-one-10wms && python -m pytest harness/tools/tests -q`。PowerShell 里 `python -m pytest` 的 stderr 会被当 NativeCommandError，**"X passed" 才是结论**，退出码可能是 PowerShell 伪报。
+- **装载脚本刻意不写**：规则集格式未定、样本未到，现在写只会写出一个猜的解析器；等业务回收 `M2-outbound-01-channel-mapping-rulesheet.md` 再写。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

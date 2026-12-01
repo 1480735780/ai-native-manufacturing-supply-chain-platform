@@ -17,9 +17,9 @@
 | 编号 | 缺什么 | 证据（实测） | 责任方 | 本仓当前退化行为 | 完成判据 | 状态 |
 |---|---|---|---|---|---|---|
 | **R4** | `wm_om_notice_h.channel_code` 列不存在 | 真库 35 列实测无该列；`migrate_s1_channel_mapping.sql:9-11` 已写明「本迁移不 ALTER 上游表」 | 上游 OMS/ERP + DBA | 渠道映射轨 P1 永不命中，一律落到 P2~P5 业务映射轨；全未命中 → `UNKNOWN`；`UNKNOWN` 不得进高门槛预留（I-5） | 列存在且 OMS 透传；抽样单 `channel_code` 非空率 ≥95% | **未闭环** |
-| **R6** | `md_om_sta_whitelist` 只有草案、未建表；`S1DeductLedgerHook` 用常量桶兜底 | F-047 前：表不存在、常量桶 1 条 ALLOW + 6 条 DENY | 本仓（已闭环）+ 业务方（维护枚举） | 已改为「查表 → 表空/不可读回退常量桶」。种子 7 行与常量桶逐字一致，**行为不变** | 表存在、种子 7 行、`S1OmStaWhitelistMySqlIT` 9 个用例全绿 | **已闭环（表侧）；枚举扩充待业务** |
+| **R6** | `md_om_sta_whitelist` 只有草案、未建表；`S1DeductLedgerHook` 用常量桶兜底 | F-047 前：表不存在、常量桶 1 条 ALLOW + 6 条 DENY；**2026-12-01 复核：dev `zo_wms` 里该表仍不存在**（本仓只交迁移脚本，无自动执行入口），故线上实际走的仍是常量兜底 | 本仓（已闭环）+ 业务方（维护枚举） | 已改为「查表 → 表空/不可读回退常量桶」。种子 7 行与常量桶逐字一致，**行为不变** | 表存在 + 种子 7 行 + `S1OmStaWhitelistMySqlIT` 9 个用例全绿（临时 schema 内已验） | **已闭环（表侧）；枚举扩充与建表执行待业务** |
 | **货值口径** | `md_goods.unit_cost_ref` 列不存在 | 真库 54 列实测无该列 | 主数据 + 业务方 | 货值类计算只能吃 0/空，不得参与冻结判定与门槛判定（否则账本会被无知价误冻） | 列存在、有初始值、来源口径书面确认 | **未闭环** |
-| **渠道映射装载** | `s1_channel_mapping` 表已建但 0 行、Python/Java 均无引用 | 表空；`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md` 是外发清单，未回收 | 业务方（规则集）+ 本仓（装载与门禁） | 所有单据渠道 = `UNKNOWN`；初版导入门禁（一致率 ≥95%、`UNMAPPED` ≤10%）**无法执行** | 规则集回收并装载；§3 的 4 条覆盖率 SQL 全部达标 | **未闭环（阻塞 M3 硬预留）** |
+| **渠道映射装载** | `s1_channel_mapping` **在真库根本不存在**（迁移件从未执行）；即使在，也是 0 行且 Python/Java 均无引用 | 2026-12-01 门禁工具实测：`zo_wms` 里 `s1%` 表只有 `s1_exec_grant_used`，`s1_channel_mapping` / `md_om_sta_whitelist` 均不存在；`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md` 是外发清单，未回收 | 业务方（规则集）+ DBA（执行迁移）+ 本仓（门禁） | 所有单据渠道 = `UNKNOWN`；初版导入门禁（一致率 ≥95%、`UNMAPPED` ≤10%）已可执行但**当前结论是 `BLOCKED`**（见 §7） | 迁移执行 + 规则集回收并装载；§3 的 4 条覆盖率 SQL 全部达标 | **未闭环（阻塞 M3 硬预留）** |
 
 ## 2. R6 的闭环记录（本仓唯一可复核项）
 
@@ -121,6 +121,14 @@ WHERE is_high_gate = 1 AND (effective_to IS NULL OR effective_to > NOW(3));
 ## 6. 复跑与核对
 
 ```bash
+# 渠道映射门禁（只读；exit 0=PASS / 1=FAIL / 2=BLOCKED）
+cd zero-one-10wms && python harness/tools/channel_mapping_gate.py
+cd zero-one-10wms && python harness/tools/channel_mapping_gate.py --warehouse W01 --json
+cd zero-one-10wms && python harness/tools/channel_mapping_gate.py --require-high-gate   # 切硬预留前的严格模式
+
+# 门禁工具自身的单测（不连库）
+cd zero-one-10wms && python -m pytest harness/tools/tests/test_channel_mapping_gate.py -q
+
 # 白名单（R6）——脱库单测
 cd zero-one-10wms/wms-java && mvn -o -pl wms-j7-outgoodsmanage -am test -Dtest=S1OmStaWhitelistResolverTest
 # 白名单（R6）——真 MySQL（临时 schema 用完即 DROP）
@@ -128,3 +136,27 @@ mvn -o -pl wms-j7-outgoodsmanage -am test -Dtest=S1OmStaWhitelistMySqlIT
 # 全仓巡检前置门禁
 cd zero-one-10wms && ./init.sh --java-test
 ```
+
+## 7. 门禁实测（2026-12-01，`zo_wms` @ 192.168.89.128）
+
+`python harness/tools/channel_mapping_gate.py` 的真实输出：
+
+```
+渠道映射初版导入门禁（zo_wms，仓库 <全局>）
+
+[BLOCKED] table.s1_channel_mapping zo_wms.s1_channel_mapping 不存在，先执行 documents/02、项目需求/数据库/migrate_s1_channel_mapping.sql
+
+结论: BLOCKED（exit=2）
+```
+
+同一次复核用 information_schema 直接确认：
+
+| 断言 | 实测 |
+|---|---|
+| `zo_wms` 里 `s1%` 表 | 只有 `s1_exec_grant_used`（0 行） |
+| `s1_channel_mapping` | **不存在**（迁移件从未执行） |
+| `md_om_sta_whitelist` | **不存在**（同上，F-047 只交脚本） |
+| `wm_om_notice_h.channel_code` | 0 列命中（R4 未闭环） |
+| `md_goods.unit_cost_ref` | 0 列命中（货值口径未闭环） |
+
+这条 `BLOCKED` 不是工具缺陷，而是**事实**：渠道映射在 dev 连表都没有。`BLOCKED` 与 `FAIL` 必须分开，前者等外部（DBA 执行迁移 + 业务回收规则集），后者才是本仓要改数据。

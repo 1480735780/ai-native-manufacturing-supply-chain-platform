@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-01
-- 登记队列：**47 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **46 类 422 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1173, endpoints=356, baseline=349, newDeclared=7, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**48 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **46 类 422 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1173, endpoints=356, baseline=349, newDeclared=7, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -106,3 +106,16 @@
 - **证据**：`harness/evidence/F-047.md`（含 R4 为什么不在本仓 ALTER、6 条未验证边界）+ `harness/plans/M2-data-source-remediation-tracking.md`（四条整改项台账 + 渠道映射 5 段验收 SQL）；`feature_list.json` 新增 **F-047 `passing`**（47 条）。**JSON 体积治理**：`rules.agent_track_order`（全仓无读取点）外置到 `harness/feature-list-order.json` 并压排版，30437 → 29606 字节 / 118 → 66 行，为后续条目腾出预算。
 - **仍未验证**：生产库是否有该表、由谁跑迁移（本仓只交脚本）；`om_sta` 全量枚举未知（只证到 `复核完成` 与 6 个作废词）；已发运/已回单/已装车/已完成 无证据仍禁止；多仓未验证（dev 只有 `''` 全局行）；白名单变更无审批与操作人留痕；dev `wm_om_notice_h` 0 行 → 复核链路端到端仍无法验证——**账本总开关继续 false**。
 - 下一步：R4 `wm_om_notice_h.channel_code` 与 `md_goods.unit_cost_ref` 属共享表外部责任方，本仓只更台账；接着 `s1_channel_mapping` 装载验收（表 0 行、代码零引用）、库存↔批次关联，然后 M3 前置三件套（幂等端点 → Outbox → 补偿对账器）。
+
+## 本轮 M2 数据源整改：渠道映射初版导入门禁（F-048，2026-12-01 17:2x~17:4x）
+
+- **做的是"判据可执行"，不是"再写一份文档"**：台账 §3 的四条验收 SQL 原本只是文档字符串，要人肉贴进客户端、肉眼读百分比、没有退出码。本片把它固化成 `harness/tools/channel_mapping_gate.py`（只读），8 个检查、`exit 0/1/2`。
+- **BLOCKED 与 FAIL 必须分开**：`FAIL` = 数据已装载但不达标（业务/本仓要改数据）；`BLOCKED` = 无法给结论（缺表、未装载、缺上游 `channel_code`、连不上、分母为 0）。混成一个非零码，运维只看到"红"，分不清"没开始"还是"不合格"。
+- **短路设计**：表不存在 / 缺列 / 0 行 → 直接返回，不继续算比例（没有分母算比例就是骗自己）；`upstream.r4.channel_code` 缺失单独记 BLOCKED（P1 轨永久不可用，不得切硬预留）。
+- **判据**：P2 客户轨与 P4 仓库轨 `UNMAPPED ≤ 10%`（口径与会签 Q5 初版导入准入一致）；换版重复规则 → FAIL；高门槛规则为 0 默认 WARN、`--require-high-gate` 时 FAIL（切硬预留前的严格模式）；「人工抽样一致率 ≥95%」与 TBD-3 的 ≥98%/≥99% **本工具不判**，不越界宣称。
+- **结构**：纯判定函数 `evaluate(runner, schema, warehouse, ...)` + 最小执行面 `Runner.query(sql, args)`，单测用 `FakeRunner` 按 SQL 语义顶替，不 mock pymysql、不连库；SQL 以模块常量给出，与台账 §3 逐字同源。
+- **真库实测纠正了一条错误结论**：此前正文写"`s1_channel_mapping` 表已建但 0 行"，实测 **`zo_wms` 里 `s1%` 只有 `s1_exec_grant_used`，该表根本不存在**（迁移从未执行）；同批确认 `md_om_sta_whitelist`（F-047 只交脚本）、`wm_om_notice_h.channel_code`（R4）、`md_goods.unit_cost_ref` 全部不存在。台账已按实测订正。
+- **验证**：门禁单测 **21 passed**；harness 工具全量 **51 passed**（改造前 30）；真库运行 `BLOCKED` `exit=2`（理由：表不存在）；`./init.sh --quick` PASS（feature_list 48 条 / 30269 字节）。
+- **证据**：`harness/evidence/F-048.md`（含 6 条未验证边界：PASS/FAIL 分支只有单测覆盖、P2 的 30 天窗口无真实样本、P4 依赖尚未存在的账本表、`effective_from` 未参与过滤是已知口径缺陷需会签、高门槛识别率不可机器判）；台账 §7 记录实测与订正；`feature_list.json` 新增 **F-048 `passing`**（48 条）。
+- **仍未验证**：PASS 路径从未在真实数据上走过；生产库是否已建表未知；规则集格式未定 → **装载脚本刻意不写**（现在写只会写出一个猜的解析器）。
+- 下一步：第 3 项余下部分（R4/`unit_cost_ref` 只更台账，库存↔批次关联）→ 第 4 项 M3 前置三件套（幂等查询端点 → Outbox → 跨库补偿对账器）→ 协议测试 1~4。
