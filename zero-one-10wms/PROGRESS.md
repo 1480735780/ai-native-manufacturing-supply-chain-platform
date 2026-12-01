@@ -6,7 +6,7 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**63 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）。
+- 登记队列：**64 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）。
 - 门禁基线：全绿 —— Java `./init.sh --java-test` **53 类 526 tests**、Python 带真实 PG **1080 passed / 12 skipped**、harness 工具 **120 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1217, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
@@ -89,21 +89,7 @@
 
 F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.md`（热路径≤150 行上限）；摘要见 `harness/evidence/F-049.md`、`F-050.md`。
 
-## 本轮 M3 前置 3：跨库补偿异步对账（F-051）
-
-> 全文已归档：`harness/progress-archive/2026-12-01.md`（`## 本轮 M3 前置 3` 小节）。
-> 要点：对账器只在**全部**步骤收敛时才把执行推到 `COMPENSATED`；无步骤事实给 `ESCALATE NO_STEP_FACTS`；
-> `/resume` 按状态白名单只放 `PARTIAL_FAILED`。
-
-## 本轮 M3 首个真实写端点：外包派工（F-052）
-
-> 全文已归档：`harness/progress-archive/2026-12-01.md`。要点：动作码 = 「授权允许干什么」，
-> 补偿复用 `OUTSOURCE_CALL` 靠 `comp:` 键区分方向；默认 `s1.m3.write-enabled=false` 只算不写。
-
-## 本轮协议测试 1/2 账本侧取证（F-053）
-
-> 全文已归档：`harness/progress-archive/2026-12-01.md`。要点：`SQL_SELECT_LATCH` 的 `FOR UPDATE` 不能删
-> （RR 快照会读不到冠军已提交行）；锁等待 1205 映射为 409；`NOT_FOUND` 同时意味着「已回滚」与「在途」。
+- **F-051 / F-052 / F-053**（跨库补偿对账 / 外包派工写端点 / 协议测试 1-2 账本侧）：正文见 `harness/progress-archive/2026-12-02.md`。
 
 ## 本轮 M3 Saga 写入与调度器（F-054 / F-055，已外置）
 
@@ -147,3 +133,11 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
   并发双撤销未压测；`bin_sta` 其它取值一律按未占用跳过；操作人恒为 null（该类没有 `UserHolder`）。
 - **证据**：`harness/evidence/F-063.md`。M2 六类写点钩子至此齐了（PUTAWAY/ALLOCATE/TRANSFER_OUT/
   TRANSFER_IN/DEDUCT/RELEASE），`TRANSFER_REVERT` 仍按会签结论不做。
+
+## 本轮协议测试 1/2 的 HTTP 侧（F-064，2026-12-02 04:0x~04:2x）
+
+- **补的是哪一段**：F-053 只压了幂等账本，切面那一层没有用例同时覆盖「票据验签 → 抢幂等账 → 业务写 → 缓存回放」。这一片把 6 个场景在真库上串起来。
+- **结论**：同键重放的回放体与首次**字节一致**（缓存的是 JSON，不能二次包装）；回放**不消费 jti**，这正是协议 2「带原键 + 新 jti 重试」的前提；等锁超时是 **409** 而不是 500。
+- **四个坑**：「UserDTO」无非公共全参构造器（用 mock）；嵌套 mock/when 触发 UnfinishedStubbingException；「S1ExecGrantProperties」的 @Value 会覆盖手写 setter（改用系统属性）；锁等待用例必须让切面的事务管理器也用短超时数据源。
+- **验证**：「S1HardAuthorizeEndpointMySqlIT」 **6 passed**（4.6 s，真 MySQL 8.0.20）；未改生产代码。
+- **证据**：`harness/evidence/F-064.md`（6 条未验证边界：无真实 Servlet 容器、未走网关、并发只 2 线程、HTTP 响应映射未断言、序列化假设、范围哈希 403 分支未覆盖）。

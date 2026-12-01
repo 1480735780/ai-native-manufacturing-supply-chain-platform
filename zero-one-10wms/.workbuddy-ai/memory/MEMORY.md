@@ -660,6 +660,13 @@
 - `WmOmNoticeHServiceImpl` 没有 `UserHolder`，操作人只能传 null，审计里看到的是 `s1.ledger.default-operator`。
 - 门禁：`S1ReleaseLedgerHookTest`（14 例）已进 `init.sh --java-test`，计数 52 → **53 类**。
 
+### 协议测试 1/2 的 HTTP 侧（F-064，2026-12-02 04:0x~04:2x）
+- 夹具：`AnnotationConfigApplicationContext` + `@EnableAspectJAutoProxy(proxyTargetClass=true)` + 手写 `@Bean` 装配 `S1ExecGrantVerifier(fixed Clock)`/`S1ExecGrantReplayGuard`/`S1IdempotencyGate`/`S1IdempotencyCoordinator`/`DataSourceTransactionManager`/`S1HardAuthorizeAspect`，`userHolder` 用 `registerSingleton` 注入 mock。
+- 票据用 Python 侧固定向量（kid `test-current`、action `CHECK_BATCH`、warehouse `W02`、exec `exec-1`、jti `jti-1`）；`S1ExecGrantProperties` 的字段是 `@Value` 注入，`@Bean` 里手写 setter 会被空串覆盖 ⇒ 必须 `System.setProperty("S1_EXEC_GRANT_CURRENT_KID"/"..._SECRET")`。
+- `UserDTO` 没有公共无参/全参构造器，测试里用 Mockito mock；`when(m.getX()).thenReturn(human(...))` 中 `human()` 内部再 `mock/when` 会抛 `UnfinishedStubbingException`，先建对象再 stub。
+- 幂等完成后账本 `status` 是 `SUCCEEDED`（不是 `COMMITTED_PENDING_RESP`，后者是 `complete` 之前的中间态）；回放体是 `complete` 时缓存的 `ObjectMapper` JSON 原文。
+- 锁等待用例要让切面的 `PlatformTransactionManager` 也指向 `innodb_lock_wait_timeout=1` 的数据源，否则等满 50 s 会以 `TransactionSystemException`（连接被 socket 超时关掉）收场。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
