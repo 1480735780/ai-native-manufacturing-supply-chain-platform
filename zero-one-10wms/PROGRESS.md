@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-01
-- 登记队列：**48 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **46 类 422 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1173, endpoints=356, baseline=349, newDeclared=7, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**49 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **47 类 437 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1181, endpoints=358, baseline=349, newDeclared=9, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -118,4 +118,17 @@
 - **验证**：门禁单测 **21 passed**；harness 工具全量 **51 passed**（改造前 30）；真库运行 `BLOCKED` `exit=2`（理由：表不存在）；`./init.sh --quick` PASS（feature_list 48 条 / 30269 字节）。
 - **证据**：`harness/evidence/F-048.md`（含 6 条未验证边界：PASS/FAIL 分支只有单测覆盖、P2 的 30 天窗口无真实样本、P4 依赖尚未存在的账本表、`effective_from` 未参与过滤是已知口径缺陷需会签、高门槛识别率不可机器判）；台账 §7 记录实测与订正；`feature_list.json` 新增 **F-048 `passing`**（48 条）。
 - **仍未验证**：PASS 路径从未在真实数据上走过；生产库是否已建表未知；规则集格式未定 → **装载脚本刻意不写**（现在写只会写出一个猜的解析器）。
-- 下一步：第 3 项余下部分（R4/`unit_cost_ref` 只更台账，库存↔批次关联）→ 第 4 项 M3 前置三件套（幂等查询端点 → Outbox → 跨库补偿对账器）→ 协议测试 1~4。
+- 下一步：第 3 项余下部分（R4/`unit_cost_ref` 只更台账，库存↔批次关联）已并入台账；**第 4 项 M3 前置三件套：① 幂等查询端点已完成（F-049）→ ② Outbox → ③ 跨库补偿对账器** → 协议测试 1~4（5/6/7 已在 F-034 做过）。
+
+## 本轮 M3 前置 1：统一幂等查询端点（F-049，2026-12-01 17:5x~18:2x）
+
+- **为什么先做它**：协议测试 1~4 全挂在「同一个动作被重试」这一前提上；没有查询端点，调用方超时后只剩「认定失败」或「无条件重试」两条路，两条都可能重复执行。附录 C 给的第三条路是「先问再动」——键存在就看状态，不存在才可能是已回滚或仍在途。
+- **落点**：j6-stockln 新包 `com.zeroone.star.stockln.s1.idempotency`（8 个生产类）+ `GET /stock/s1/idempotency/{key}` 与 `GET /stock/s1/idempotency?idempotencyKey=…`（后者专为 `comp:{exec_id}:{step_seq}` 这种带花括号的补偿键，`%7B` 解码后路径匹配会失败）+ `documents/02、项目需求/数据库/migrate_s1_m3_exec_safety.sql`（只建 `s1_idempotency_record` / `s1_idempotency_failure_log` 两张表，**不改任何 `execution_mode`**，M3 仍 🔴 未放行）。
+- **判定契约**：`SUCCEEDED`→终态 + 原响应回放；`COMPENSATED`→终态；`COMMITTED_PENDING_RESP`→非终态、可重试；`NOT_FOUND`→非终态、可重试（原键 + 新 jti 退避重试）；`FAILED_TERMINAL`→非终态、**不可重试**（交人）；**认不出的状态一律 `HUMAN_REVIEW`**，既不当成功也不当可重试。
+- **两条不妥协**：表不存在时抛 `S1IdempotencyUnavailableException` → 503，**不许伪装成 NOT_FOUND**（否则调用方会把「没验成」当「没执行过」再打一次）；null/空键在打库前就被拒（`verify(mapper, never())` 锁住）。
+- **为什么不挂 `@S1HardAuthorize`**：那是「执行动作」的一次性授权（jti 一次性账），只读对账端点挂上去会与执行授权的重放账混淆；权限用 `@ResourcePermission(roles={"s1_sup"})`。
+- **验证**：`S1IdempotencyLookupServiceTest` **15 passed**（0.69 s）；真库 `S1IdempotencyMySqlIT`（临时 schema `s1_idem_it`，MySQL 8.0.20）**11 passed**（2.47 s，含 DROP 两表后真实 Spring 异常翻译带 1146 上来 → Unavailable，finally 按迁移件重建并恢复 NOT_FOUND）；`./init.sh --java-test` **47 类 437 tests 全绿**；`./init.sh --quick` **PASS**；`zo_wms` 里 `s1_idempotency%` 表数前后均为 0（未污染开发库）。
+- **踩坑**：`wms-java/pom.xml:59` 父 pom `<skipTests>true</skipTests>` → 不显式 `-DskipTests=false` 会**静默跳过全部测试**并打印 `Tests are skipped.`，最容易误判成「通过」；`*IT` 不在 surefire 默认 includes 内，必须 `-Dtest=` 点名；`-am` 必需（父 pom 的 `revision` 属性）。
+- **证据**：`harness/evidence/F-049.md`（含 8 条未验证边界：写入侧未实现、HTTP 层未跑、j7/msgmw 对端未实现、锁等待超时 409 未覆盖、422 hash 不一致未覆盖、性能未测、角色集待会签、128 字符上限未压测）；`feature_list.json` 新增 **F-049 `passing`**（49 条 / 27052 字节）；同轮把 `passing` 条目里重复的 `verification`/`notes` 收敛为单一 `evidence` 指针（30720 上限治理）。
+- **仍未验证**：`NOT_FOUND` 在途重试要等写入侧落地才能端到端验；j7 与 msgmw 的对账端点尚未实现（附录 C 要求三处一致）；M3 仍不放行——**账本总开关继续 false**。
+- 下一步：M3 前置第 2 件 **Outbox**（`s1_notice_outbox` DDL + `wms-j2-msgmw` 的 `S1OutboxWorker` + 租约/fencing/指数退避/`MANUAL_CHECK`/`/resolve-manual`）。

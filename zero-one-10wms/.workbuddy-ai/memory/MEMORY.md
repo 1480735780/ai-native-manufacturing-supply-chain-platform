@@ -504,6 +504,18 @@
 - **harness 工具单测总数 51**（F-048 前 30）：`cd zero-one-10wms && python -m pytest harness/tools/tests -q`。PowerShell 里 `python -m pytest` 的 stderr 会被当 NativeCommandError，**"X passed" 才是结论**，退出码可能是 PowerShell 伪报。
 - **装载脚本刻意不写**：规则集格式未定、样本未到，现在写只会写出一个猜的解析器；等业务回收 `M2-outbound-01-channel-mapping-rulesheet.md` 再写。
 
+### M3 前置：统一幂等查询端点（F-049，2026-12-01 17:5x~18:2x）
+
+- **落点**：`wms-java/wms-j6-stockln/.../s1/idempotency/`（`S1IdempotencyRecord`、`S1IdempotencyFailure`、`S1IdempotencyView`、`S1IdempotencyMapper`、`S1IdempotencyLookupService`、`S1IdempotencyUnavailableException`、`S1IdempotencyController`、`S1IdempotencyAdvice`）；DDL 在 `documents/02、项目需求/数据库/migrate_s1_m3_exec_safety.sql`。**该迁移件是 PARTIAL**：只建 `s1_idempotency_record` + `s1_idempotency_failure_log`，**不含 `s1_notice_outbox`/`s1_outsource_dispatch`，也没有 `CHECK(live ⇒ ready)`**，文件头写明 M3 仍 🔴 未放行；改 M3 前先补齐这两处。
+- **判定契约（`S1IdempotencyView`）**：`SUCCEEDED`→终态(REPLAY_SUCCEEDED)；`COMPENSATED`→终态(STOP_COMPENSATED)；`COMMITTED_PENDING_RESP`→非终态+可重试；`NOT_FOUND`→非终态+可重试(**原键 + 新 jti** 退避，不得误判失败)；`FAILED_TERMINAL`→非终态+不可重试；**认不出的状态串（含 null）→ HUMAN_REVIEW**，既不判成功也不判可重试。
+- **两条不妥协**：表不存在/不可读 → `S1IdempotencyUnavailableException` → **503**（`SQLException.getErrorCode()==1146 || SQLState=="42S02"` 沿 cause 链判），**绝不伪装成 NOT_FOUND**；key 为空或 >128 字符在打库前拒（单测用 `verify(mapper, never())` 锁死）。
+- **两个入口**：`GET /stock/s1/idempotency/{key}` 与 `GET /stock/s1/idempotency?idempotencyKey=…`；后者专供 `comp:{exec_id}:{step_seq}` —— 网关把 `%7B` 解码成 `{` 后路径匹配会失败，带花括号的键必须走查询参数。
+- **只读端点不挂 `@S1HardAuthorize`**：那是执行动作的一次性授权（jti 一次性账），挂到对账端点上会与执行授权的重放账混淆；权限只用 `@ResourcePermission(roles={"s1_sup"})`。
+- **真库现状（2026-12-01 18:0x）**：`zo_wms` 里 `s1_idempotency%` 表 **0 张**（迁移未执行）。真跑端点会得到 503 而不是 NOT_FOUND——这是刻意的失败关闭，不是缺陷。
+- **`feature_list.json` 收敛策略（F-049 起）**：`passing`/`blocked` 条目的 `verification`/`evidence`/`notes` 三处原本同值指向同一证据，现只保留 `evidence` 指针（数组唯一元素即路径），`_template` 与 `evidence_policy` 已同步改写。判断“重复”时要把**单元素数组**也算进去（F-048 的 notes 就是数组，第一版漏删）。结果 49 条 / 27052 字节 / 68 行。
+- **`zero-one-10wms/init.sh` 是 CRLF 文件**（814 行、每行 CR），改它必须按 `IndexOf` 定位 + 唯一命中断言 + 用 `UTF8Encoding($false)` 写回；用 `edit` 工具按 `\n` 匹配会错位。另：本机 Windows PowerShell 5.1 执行策略禁止 `& script.ps1`（`PSSecurityException`）、`pwsh` 不存在 —— 解法是 `$code=[IO.File]::ReadAllText($p,UTF8); Invoke-Expression $code`；`cd` 改不动 `[IO.File]` 的相对路径基准，必须给绝对路径。
+- **IT 与门禁**：`S1IdempotencyMySqlIT` 用临时 schema `s1_idem_it`，从仓库真实迁移件读 DDL 并把 `USE zo_wms` 换成临时 schema（出现 zo_wms 字样即抛异常防污染），`@AfterAll` 断言 `zo_wms` 未多出 `s1_idempotency%` 表；`init.sh --java-test` 已扩到 **47 类**（`test_filter` + 报告清单 + 计数三处同改）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
