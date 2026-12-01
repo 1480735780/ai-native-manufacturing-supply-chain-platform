@@ -739,6 +739,15 @@
 2. `S1LedgerCounter` 仅五个：`PHYSICAL/RESERVED_HIGH/RESERVED_MID/LOCKED_TEMP/ALLOCATED`；`counter` 只在 `RESERVE_RELEASE` 与 `RECONCILE_FIX` 必填。
 3. 两笔账键用 `:out`/`:in` 区分；`@Transactional` 在 service 方法上让两次 `post` 同事务。
 
+### 前端 S1 执行台只读页（F-076，2026-12-02 07:3x~07:5x）
+
+- 只做只读是刻意的：动作端点在 `@S1HardAuthorize` 之后，浏览器拿不到票据；`s1.m3.write-enabled=false` 时回执是 `M3_DRY_RUN_NO_WRITE`，页面上放按钮只会造出「已执行」的假证据。
+- 页面：`zero-one-10wms/wms-frontend/src/views/s1/execution/index.vue`（205 行，`definePage` 文件路由，菜单「S1 执行台」），数据只经 `src/apis/s1`（F-075 的 `fetchOpsSnapshot` / `describeExecution`）。
+- 读快照用双键兜底：`snapshot.cards ?? snapshot.cardList`，字段缺失显示 `—`；请求失败清空快照，不保留旧数据。
+- 前端验证口径：`corepack pnpm build` 通过即 `static_pass`；本页**没有**浏览器 e2e，也没有 vitest（无纯函数）。
+- `pnpm build` 尾部的 `[exit code: 1]` 是 PowerShell 把 vite 的 stderr 警告（chunk > 1000 kB）当 NativeCommandError，**看 `✓ built in Xs` 与产物**才是结论。
+- 验证构建是否收了新页面：`Select-String -Path 'dist\static\*.js' -Pattern 'S1 执行台' -SimpleMatch` 应命中。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
