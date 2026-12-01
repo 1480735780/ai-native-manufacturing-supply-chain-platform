@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**55 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **51 类 504 tests**、Python 带真实 PG **1014 passed / 12 skipped**、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**56 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **51 类 504 tests**、Python 带真实 PG **1019 passed / 12 skipped**、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -89,18 +89,11 @@
 
 F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.md`（热路径≤150 行上限）；摘要见 `harness/evidence/F-049.md`、`F-050.md`。
 
-## 本轮 M3 前置 3：跨库补偿异步对账（F-051，2026-12-01 19:1x~19:4x）
+## 本轮 M3 前置 3：跨库补偿异步对账（F-051）
 
-- **为什么现在做**：补偿做在 MySQL、状态记在 PG，两边会错开（MySQL 补偿已提交、PG 的 `UPDATE` 失败）。没有对账器时执行会永久卡在 `COMPENSATING`，卡片回不到 `PENDING_ACTION`，恢复台看起来像"正在补偿"而实际早已补完。设计文档 §6.3 契约 3 的解法是让对账器做幂等查询的消费者：拿 `comp:{exec_id}:{step_seq}` 每 60 秒问一次。
-- **落点**：`wms-agent/app/s1/` 新增 `compensation.py`（367 行领域层：键工厂 / 视图分类 / 收敛计划 / `/resume` 守卫 / `S1CompensationReconciler`）、`compensation_store.py`（160 行 PG 端口）、`idempotency_source.py`（68 行网关端口）、`compensation_runner.py`（92 行 60 秒调度）；`config.py` 三条设置；`main.py` 装配；`router.py` 两个端点。
-- **判定契约**：`SUCCEEDED`/`COMPENSATED` → 收敛；`NOT_FOUND`/`COMMITTED_PENDING_RESP` → 在路上等下一轮；`FAILED_TERMINAL` → 写 `COMPENSATION_STUCK` 证据并升级、**不动执行状态**；认不出的状态一律按"卡死"升级（猜成已收敛是伪造，猜成在路上是拖延）。
-- **三条硬规则**：① 只在**全部**步骤收敛时才把执行推到 `COMPENSATED`（部分收敛只写步骤行）；② 没有步骤事实时给 `ESCALATE NO_STEP_FACTS`，既不动状态也不写卡死——把"缺件"与"事故"分开；③ `/resume` 守卫按**状态白名单**而非黑名单，只有 `PARTIAL_FAILED` 可恢复，`COMPENSATED` 被允许恢复就等于把已回滚的执行再跑一遍正向 Saga。
-- **端点**：`POST /s1/executions/compensation/reconcile`（手工触发一轮，管理层/主管）；`GET /s1/executions/{execution_id}/guard`（只读：状态 + 是否可恢复 + 不可恢复原因），明确不做 Saga 重放本身。
-- **修掉的缺陷**：`IdempotencyView` 三个字段原为必填（改成默认值，符合"缺失按不肯定处理"）；`config.py` 用 PowerShell `Insert` 时缺末尾换行导致 `)    service_warehouse` 粘连、42 个收集期 error。
-- **验证**：`tests/test_s1_compensation.py` **42 passed**；`tests/test_s1_axis4_shadow.py` 12 passed / 2 skipped（只读路径白名单补 `/stock/s1/idempotency`）；全量 **982 passed / 12 skipped**（带 `WMS_AGENT_TEST_DB_URL`，223s）。
-- **证据**：`harness/evidence/F-051.md`（8 条未验证边界：真 MySQL 补偿链路未跑、`COMPENSATING` 无产生者、步骤事实表无写入方、60s 无观测、无并发压测、`COMPENSATION_STUCK` 不在设计枚举需会签、`/guard` 无进度读模型、batch 串行无测量）；`feature_list.json` 新增 **F-051 `passing`**（51 条 / 28601 字节）。
-- **仍未验证**：`/compensate` 与 `/resume` 写端点未实现，`COMPENSATING` 目前是空集；M3 仍不放行——`live` 需逐动作安全评审。
-- 下一步：**协议测试 1~4**（幂等并发撞键 409、NOT_FOUND 在途重试、跨库补偿 60s 收敛 + `/resume` 409、Outbox 崩溃转 MANUAL_CHECK），三件套已到齐，可以先补 1~4 的验收脚本；之后才是 M3 逐动作 `live` 评审。
+> 全文已归档：`harness/progress-archive/2026-12-01.md`（`## 本轮 M3 前置 3` 小节）。
+> 要点：对账器只在**全部**步骤收敛时才把执行推到 `COMPENSATED`；无步骤事实给 `ESCALATE NO_STEP_FACTS`；
+> `/resume` 按状态白名单只放 `PARTIAL_FAILED`。
 
 ## 本轮 M3 首个真实写端点：外包派工（F-052，2026-12-01 23:4x~2026-12-02 00:1x）
 
@@ -142,3 +135,13 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 - **验证**：11 例真 PG 契约全绿；**全量 `1014 passed / 12 skipped`**（229.44 s，PostgreSQL 16.15 @ 127.0.0.1:5432 库 `wms_agent_scan_test`）。
 - **未验证**：未接 HTTP/tick、补偿未真正打到 Java 端点、无并发保护（同执行双调度会重复调用下游）、补偿本身不可续跑、不推进最终状态、未写 `request_hash`、单步无超时。
 - **证据**：`harness/evidence/F-055.md`；`feature_list.json` 新增 **F-055 `passing`**（55 条 / 30557 字节；`source_of_truth` 也外置到 `harness/feature-list-rules.md`，余量只剩 163 字节，下一片必须先做结构瘦身）。
+
+## 本轮协议测试 3：跨库补偿的端到端取证（F-056，2026-12-02 02:0x~02:1x）
+
+- **为什么**：协议 3 的每一段（对账器 F-051、步骤事实 F-054、键语义）都有测试，**唯独整条链没有**。而这条链最危险的失效是假收敛——状态写成 `COMPENSATED`、实际一步都没补偿，且是终态，`/resume` 会拒绝，运维看到「已补偿」就不再查。
+- **交付**：`tests/test_s1_protocol_compensation.py`（218 行 / 5 例），**未改生产代码**——这一片是取证。真 PG（`PostgresCompensationStore`+`PostgresExecutionStepStore`）+ 真对账器 + 真 `GatewayClient`（`httpx.MockTransport` 承载 Java 响应契约，替身只顶掉端点这一层）。
+- **锁住的不变量**：① 只有每一步都拿到 `comp:` 键的落地回答才收敛；② 只提交一半、或键未命中（补偿事务还没提交）都保持 `COMPENSATING` 继续等；③ 网关异常计入 `lookup_failures`，**绝不算落地**（「还没落地」与「不知道」必须分开，后者当落地就是伪造成功）；④ 只有正向记录 `SUCCEEDED` 不得据此判收敛（F-054 的缺陷）；⑤ 已收敛再对账是空操作（`scanned==0`）。
+- **验证**：`tests/test_s1_protocol_compensation.py` **5 passed**（3.04 s）；全量 **`1019 passed / 12 skipped`**（234.90 s，PostgreSQL 16.15 @ 127.0.0.1:5432 库 `wms_agent_scan_test`）。
+- **未验证**：Java 端点仍是替身（未与 Java 侧联调）、60 s 节拍未计时、多实例并发对账未压测、`COMPENSATING` 的产生方未接真实补偿端点、`VERDICT_STUCK→ESCALATE` 真库未断言、响应体字段名是契约假设。
+- **证据**：`harness/evidence/F-056.md`；`feature_list.json` 新增 **F-056 `passing`**（56 条 / 20612 字节；同时把 55 条功能的 `user_visible_behavior` 正文外置到 `harness/feature-list-behaviors.md`，JSON 由 30557 降到 20307 字节）。
+- **下一步**：协议测试 4（Outbox 租约过期 → `MANUAL_CHECK` → `/resolve-manual`），`S1OutboxWorker` 已在 F-050 落地，缺的是崩溃/人工恢复的取证。

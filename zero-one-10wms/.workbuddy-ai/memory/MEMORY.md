@@ -584,6 +584,16 @@
 - 验证：11 例真 PG 契约；全量 **1014 passed / 12 skipped**（229.44 s）。
 - `feature_list.json` 体积：55 条 / 30557 字节（上限 30720，**余 163 字节**）；`source_of_truth` 已随 `_template`/`priority_rule` 外置到 `harness/feature-list-rules.md`。下一片动 feature_list 前必须先做结构瘦身（建议把 `user_visible_behavior` 正文迁进各 `harness/evidence/<ID>.md`，JSON 只留短标题）。
 
+### 协议测试 3：跨库补偿端到端（F-056，2026-12-02 02:0x~02:1x）
+
+- 测试文件 `wms-agent/tests/test_s1_protocol_compensation.py`（5 例）：真 PG（`PostgresCompensationStore` + `PostgresExecutionStepStore`）+ 真 `S1CompensationReconciler` + 真 `GatewayClient`（`httpx.MockTransport` 顶替 Java 端点），`PREFIX="s1-proto3-"`，成功码 `10000`、未命中码 `40400`。
+- 收敛的唯一条件：**每一步**的 `comp:{exec}:{seq}` 都回答 `COMPENSATED`。只提交一半、键未命中（补偿事务未提交）、网关异常三种情况都不收敛；网关异常计入 `lookup_failures`，绝不算落地。
+- 已收敛的执行再对账是空操作（`scanned==0`）；`resume_block_reason(COMPENSATED)` 非空、`(PARTIAL_FAILED)` 为空。
+- `feature_list.json` 体积治理第二轮：全部功能的 `user_visible_behavior` 正文外置到 `harness/feature-list-behaviors.md`（按 `## F-0xx` 分节），JSON 内留 `behavior_ref`；30557 → 20307 字节。第一轮外置的是 `_template` / `priority_rule` / `source_of_truth` → `harness/feature-list-rules.md`。
+- `feature_list.json` 当前 56 条 / 20612 字节 / 上限 30720；新增功能的脚本模板见 `.dsh-scratch/add_feature_f056.js`（rules 逐键一行、features 一条一行、按 priority 排序、可重复执行）。
+- 全量 Python 套件基线 **1019 passed / 12 skipped**（234.90 s，需 `WMS_AGENT_TEST_DB_URL=postgresql://postgres:123456@127.0.0.1:5432/wms_agent_scan_test`）。
+- `./init.sh --agent` 在没导出上面的 DSN 时会 FAIL：`tests/test_s1_audit_pg.py`（8）与 `tests/test_s1_guard_runtime.py`（3）用 `pytest.fail` 而不是 skip，共 11 个 ERROR。这是**有意的护栏**（PG 测试不许静默跳过），不要改成 skip。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
