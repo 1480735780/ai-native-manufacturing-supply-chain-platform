@@ -95,7 +95,7 @@ uint64_t StoreDAO::count(const CangkuListQuery::Wrapper& query)
 std::list<StoreDO> StoreDAO::selectWithPage(const CangkuListQuery::Wrapper& query)
 {
 	SqlParams params;
-	string sql = "SELECT store_code,store_name,store_code,id FROM ba_store ";
+	string sql = "SELECT store_code,store_name,store_text,id FROM ba_store ";
 	// 构建查询条件
 	sql += queryConditionBuilder(query, params);
 	// 构建分页条件

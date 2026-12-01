@@ -47,6 +47,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -246,8 +247,12 @@ public class UserServiceImpl extends ServiceImpl<TSUserMapper, TSUser> implement
             String warehouse,
             String remoteAddr
     ) {
-        if (!isServiceApiKeyValid(apiKey, keyId)) {
+        ResolvedServiceSlot resolvedSlot = resolveServiceSlot(apiKey, keyId);
+        if (resolvedSlot == null) {
             return JsonVO.create(null, 401, "服务 API Key 无效");
+        }
+        if (!StringUtils.hasText(resolvedSlot.tokenUse) || !StringUtils.hasText(resolvedSlot.role)) {
+            return JsonVO.create(null, 9994, "服务令牌槽配置不完整");
         }
         if (!isServiceIpAllowed(remoteAddr)) {
             return JsonVO.create(null, 403, "服务来源 IP 不允许");
@@ -270,12 +275,12 @@ public class UserServiceImpl extends ServiceImpl<TSUserMapper, TSUser> implement
             return JsonVO.create(null, 401, "服务账号不存在或已停用");
         }
 
-        // 角色必须严格为 insp_read；对外只暴露该角色，不回显数据库里的其它角色
+        // 三个槽共用同一服务账号认证；槽 API Key 决定令牌能力，不要求 rolecode 容纳 s1_fallback。
         List<String> dbRoles = TSBaseUserMapper.selectRoleCodesByUsername(username);
         if (dbRoles == null || !dbRoles.contains(AGENT_ROLE_CODE)) {
             return JsonVO.create(null, 403, "服务账号缺少 " + AGENT_ROLE_CODE + " 角色");
         }
-        List<String> authorities = Collections.singletonList(AGENT_ROLE_CODE);
+        List<String> authorities = Collections.singletonList(resolvedSlot.role);
 
         // OAuth2 password grant 仅用于核验服务账号口令，不使用它签发的令牌
         Map<String, String> params = new HashMap<>(5);
@@ -290,6 +295,7 @@ public class UserServiceImpl extends ServiceImpl<TSUserMapper, TSUser> implement
         }
 
         int ttlSeconds = agentServiceProperties.getTokenTtlSeconds();
+        String jti = UUID.randomUUID().toString();
         String token;
         try {
             token = agentTokenSigner.sign(
@@ -298,16 +304,19 @@ public class UserServiceImpl extends ServiceImpl<TSUserMapper, TSUser> implement
                     serviceUser.getRealname(),
                     authorities,
                     Collections.singletonList(allowedWarehouse),
-                    ttlSeconds
+                    ttlSeconds,
+                    jti,
+                    resolvedSlot.slot,
+                    resolvedSlot.tokenUse
             );
         } catch (Exception exc) {
             logger.warn("agent service token sign failed: {}", exc.getClass().getSimpleName());
             return JsonVO.create(null, 9994, "服务签名密钥不可用");
         }
 
-        // Redis TTL 与 JWT exp 同源；令牌本体不再写 refreshToken，避免长期凭据
+        // Redis TTL 与 JWT exp 同源；每个 jti 独立键，多实例刷新互不注销。
         redisTemplate.opsForValue().set(
-                username + ":" + LOGIN_TOKEN,
+                serviceTokenRedisKey(resolvedSlot.slot, jti),
                 token,
                 ttlSeconds,
                 TimeUnit.SECONDS
@@ -319,23 +328,71 @@ public class UserServiceImpl extends ServiceImpl<TSUserMapper, TSUser> implement
         vo.setUserName(username);
         vo.setRoles(authorities);
         vo.setWarehouseScope(Collections.singletonList(allowedWarehouse));
+        vo.setSlot(resolvedSlot.slot);
+        vo.setJti(jti);
+        vo.setTokenUse(resolvedSlot.tokenUse);
         return JsonVO.success(vo);
     }
 
-    private boolean isServiceApiKeyValid(String apiKey, String keyId) {
+    private ResolvedServiceSlot resolveServiceSlot(String apiKey, String keyId) {
         if (!StringUtils.hasText(apiKey)) {
-            return false;
+            return null;
         }
-        String providedKey = apiKey.trim();
         String providedId = StringUtils.hasText(keyId) ? keyId.trim() : agentServiceProperties.getApiKeyId();
-        if (providedId.equals(agentServiceProperties.getApiKeyId())) {
-            return constantTimeEquals(providedKey, agentServiceProperties.getApiKey());
+        ResolvedServiceSlot auto = matchSlot("auto", providedId, apiKey.trim(), agentServiceProperties.getAuto());
+        ResolvedServiceSlot fallback = matchSlot("fallback", providedId, apiKey.trim(), agentServiceProperties.getFallback());
+        ResolvedServiceSlot insp = matchInspSlot(providedId, apiKey.trim());
+        int matches = (auto != null ? 1 : 0) + (fallback != null ? 1 : 0) + (insp != null ? 1 : 0);
+        if (matches != 1) {
+            return null;
+        }
+        return auto != null ? auto : (fallback != null ? fallback : insp);
+    }
+
+    private ResolvedServiceSlot matchInspSlot(String providedId, String providedKey) {
+        if (providedId.equals(agentServiceProperties.getApiKeyId())
+                && constantTimeEquals(providedKey, agentServiceProperties.getApiKey())) {
+            return new ResolvedServiceSlot("insp", agentServiceProperties.getTokenUse(), AGENT_ROLE_CODE);
         }
         if (StringUtils.hasText(agentServiceProperties.getApiKeyPreviousId())
-                && providedId.equals(agentServiceProperties.getApiKeyPreviousId())) {
-            return constantTimeEquals(providedKey, agentServiceProperties.getApiKeyPrevious());
+                && providedId.equals(agentServiceProperties.getApiKeyPreviousId())
+                && constantTimeEquals(providedKey, agentServiceProperties.getApiKeyPrevious())) {
+            return new ResolvedServiceSlot("insp", agentServiceProperties.getTokenUse(), AGENT_ROLE_CODE);
         }
-        return false;
+        return null;
+    }
+
+    private ResolvedServiceSlot matchSlot(String slot, String providedId, String providedKey,
+                                           AgentServiceProperties.SlotProperties candidate) {
+        if (candidate == null || !StringUtils.hasText(candidate.getApiKeyId())) {
+            return null;
+        }
+        if (providedId.equals(candidate.getApiKeyId())
+                && constantTimeEquals(providedKey, candidate.getApiKey())) {
+            return new ResolvedServiceSlot(slot, candidate.getTokenUse(), candidate.getRole());
+        }
+        if (StringUtils.hasText(candidate.getApiKeyPreviousId())
+                && providedId.equals(candidate.getApiKeyPreviousId())
+                && constantTimeEquals(providedKey, candidate.getApiKeyPrevious())) {
+            return new ResolvedServiceSlot(slot, candidate.getTokenUse(), candidate.getRole());
+        }
+        return null;
+    }
+
+    private String serviceTokenRedisKey(String slot, String jti) {
+        return "agent:tok:" + slot + ":" + jti;
+    }
+
+    private static class ResolvedServiceSlot {
+        private final String slot;
+        private final String tokenUse;
+        private final String role;
+
+        private ResolvedServiceSlot(String slot, String tokenUse, String role) {
+            this.slot = slot;
+            this.tokenUse = tokenUse;
+            this.role = role;
+        }
     }
 
     private boolean constantTimeEquals(String left, String right) {
@@ -374,16 +431,26 @@ public class UserServiceImpl extends ServiceImpl<TSUserMapper, TSUser> implement
 
     @Override
     public JsonVO<String> logout() throws Exception {
-        // 获取当前请求的token
         String token = userHolder.getCurrentToken();
-        String username = userHolder.getCurrentUser().getUsername();
-        if (token != null){
-            Boolean delete = redisTemplate.delete(username + ":" + LOGIN_TOKEN);
-            redisTemplate.delete(username + ":" + LOGIN_REFRESHTOKEN);
-            // Agent 服务令牌没有 refreshToken；只要当前访问令牌删除成功即视为注销成功。
-            return Boolean.TRUE.equals(delete) ?
-                    JsonVO.success("退出成功") : JsonVO.fail("服务器错误，请稍后重试");
+        if (!StringUtils.hasText(token)) {
+            return JsonVO.fail("获取凭证失败，退出失败");
         }
-        return JsonVO.fail("获取凭证失败，退出失败");
+        try {
+            JSONObject claims = new JSONObject(JWSObject.parse(token).getPayload().toString());
+            String slot = claims.getStr("slot");
+            String jti = claims.getStr("jti");
+            if (StringUtils.hasText(slot) && StringUtils.hasText(jti)) {
+                Boolean delete = redisTemplate.delete(serviceTokenRedisKey(slot, jti));
+                return Boolean.TRUE.equals(delete)
+                        ? JsonVO.success("退出成功") : JsonVO.fail("服务器错误，请稍后重试");
+            }
+        } catch (Exception ignored) {
+            // 普通用户令牌继续走原用户名会话逻辑；服务令牌缺 jti 时由网关注销校验失败关闭。
+        }
+        String username = userHolder.getCurrentUser().getUsername();
+        Boolean delete = redisTemplate.delete(username + ":" + LOGIN_TOKEN);
+        redisTemplate.delete(username + ":" + LOGIN_REFRESHTOKEN);
+        return Boolean.TRUE.equals(delete)
+                ? JsonVO.success("退出成功") : JsonVO.fail("服务器错误，请稍后重试");
     }
 }

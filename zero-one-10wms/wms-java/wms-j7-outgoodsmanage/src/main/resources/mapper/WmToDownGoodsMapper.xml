@@ -106,6 +106,61 @@
             (#{dto.goodsName},#{dto.imCusCode})
         </foreach>
     </update>
+    <!-- S1 作业开始上报：按主键加锁读取下架明细，显式列别名避免依赖全局命名映射。 -->
+    <select id="selectByIdForUpdate"
+            resultType="com.zeroone.star.outgoodsmanage.entity.WmToDownGoods">
+        SELECT
+            id,
+            order_id AS orderId,
+            order_type AS orderType,
+            cus_code AS cusCode,
+            goods_id AS goodsId,
+            goods_name AS goodsName,
+            im_cus_code AS imCusCode,
+            goods_qua AS goodsQua,
+            goods_quaok AS goodsQuaok,
+            base_goodscount AS baseGoodscount,
+            base_unit AS baseUnit,
+            down_sta AS downSta,
+            goods_pro_data AS goodsProData,
+            bin_id_from AS binIdFrom,
+            bin_id_to AS binIdTo,
+            ku_wei_bian_ma AS kuWeiBianMa
+        FROM wm_to_down_goods
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <!--
+      S1 Day 0 流水埋点（DOWN_PICK 工序）：按 (goods_name, im_cus_code) 定位并加行锁读下架明细。
+      显式列别名，不依赖 map-underscore-to-camel-case 全局开关。
+      按 id ASC 取锁，与 S1 全局锁序「业务主表按主键升序」一致。
+    -->
+    <select id="selectByGoodsAndOrderForUpdate"
+            resultType="com.zeroone.star.outgoodsmanage.entity.WmToDownGoods">
+        SELECT
+            id,
+            order_id AS orderId,
+            order_type AS orderType,
+            cus_code AS cusCode,
+            goods_id AS goodsId,
+            goods_name AS goodsName,
+            im_cus_code AS imCusCode,
+            goods_qua AS goodsQua,
+            goods_quaok AS goodsQuaok,
+            base_goodscount AS baseGoodscount,
+            base_unit AS baseUnit,
+            down_sta AS downSta,
+            goods_pro_data AS goodsProData,
+            bin_id_from AS binIdFrom,
+            ku_wei_bian_ma AS kuWeiBianMa
+        FROM wm_to_down_goods
+        WHERE (goods_name, im_cus_code) IN
+        <foreach collection="list" item="dto" open="(" separator="," close=")">
+            (#{dto.goodsName}, #{dto.imCusCode})
+        </foreach>
+        ORDER BY id ASC FOR UPDATE
+    </select>
     <select id="selectExportData" parameterType="com.zeroone.star.project.query.j7.adpick.AdPickQuery" resultType="com.zeroone.star.project.dto.j7.adpick.AdPickExportDTO">
         SELECT
         create_by,

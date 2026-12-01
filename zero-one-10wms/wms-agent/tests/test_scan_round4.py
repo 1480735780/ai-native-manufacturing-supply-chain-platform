@@ -33,7 +33,10 @@ from app.scan.service import DEFAULT_CONFIG, compute_scan_key, config_hash, run_
 from app.scan.sources.no_up import ENDPOINT as NOUP_PATH, fetch_no_up
 from app.scan.worker import (
     ScanWorker, execute_queued_scan, recover_stale_runs, validate_service_principal,
+    validate_slot_principal,
 )
+from app.service_token import reset_service_token_cache
+from app import service_token as service_token_module
 from app.security import Principal, require_principal
 from app.tools.gateway_client import GatewayClient
 
@@ -634,6 +637,13 @@ def test_scan_request_model_still_forbids_unknown_types() -> None:
 # service-token 获取：对网关/Nacos 间歇性故障做有限重试，对确定性拒绝不重试
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _reset_service_token_cache():
+    reset_service_token_cache()
+    yield
+    reset_service_token_cache()
+
+
 def _svc_settings() -> Settings:
     return Settings(
         _env_file=None,
@@ -661,7 +671,7 @@ class _FlakyTransport(httpx.AsyncBaseTransport):
 
 
 def _ok_token_response() -> httpx.Response:
-    return httpx.Response(200, json={"code": 10000, "data": {"token": "svc.jwt"}})
+    return httpx.Response(200, json={"code": 10000, "data": {"token": "svc.jwt", "expiresIn": 1800, "jti": "jti-1"}})
 
 
 def _flaky_client(transport: "_FlakyTransport") -> "type[httpx.AsyncClient]":
@@ -677,7 +687,7 @@ def _flaky_client(transport: "_FlakyTransport") -> "type[httpx.AsyncClient]":
 
 
 def test_service_token_retries_on_transient_502(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(worker_module, "SERVICE_TOKEN_RETRY_BASE_SECONDS", 0)
+    monkeypatch.setattr(service_token_module, "SERVICE_TOKEN_RETRY_BASE_SECONDS", 0)
     transport = _FlakyTransport([
         httpx.Response(502, text=""), httpx.Response(503, text=""), _ok_token_response(),
     ])
@@ -690,7 +700,7 @@ def test_service_token_retries_on_transient_502(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_service_token_retries_on_transport_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(worker_module, "SERVICE_TOKEN_RETRY_BASE_SECONDS", 0)
+    monkeypatch.setattr(service_token_module, "SERVICE_TOKEN_RETRY_BASE_SECONDS", 0)
     transport = _FlakyTransport([
         httpx.ReadTimeout("nacos"), _ok_token_response(),
     ])
@@ -703,7 +713,7 @@ def test_service_token_retries_on_transport_timeout(monkeypatch: pytest.MonkeyPa
 
 
 def test_service_token_does_not_retry_on_deterministic_403(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(worker_module, "SERVICE_TOKEN_RETRY_BASE_SECONDS", 0)
+    monkeypatch.setattr(service_token_module, "SERVICE_TOKEN_RETRY_BASE_SECONDS", 0)
     transport = _FlakyTransport([httpx.Response(403, json={"code": 9997})])
     monkeypatch.setattr(httpx, "AsyncClient", _flaky_client(transport))
 
@@ -714,11 +724,11 @@ def test_service_token_does_not_retry_on_deterministic_403(monkeypatch: pytest.M
 
 
 def test_service_token_gives_up_after_max_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(worker_module, "SERVICE_TOKEN_RETRY_BASE_SECONDS", 0)
-    transport = _FlakyTransport([httpx.ReadTimeout("nacos")] * worker_module.SERVICE_TOKEN_ATTEMPTS)
+    monkeypatch.setattr(service_token_module, "SERVICE_TOKEN_RETRY_BASE_SECONDS", 0)
+    transport = _FlakyTransport([httpx.ReadTimeout("nacos")] * service_token_module.SERVICE_TOKEN_ATTEMPTS)
     monkeypatch.setattr(httpx, "AsyncClient", _flaky_client(transport))
 
     with pytest.raises(worker_module.ServiceTokenError, match="transport: ReadTimeout"):
         asyncio.run(worker_module.acquire_service_token(_svc_settings(), "W01"))
 
-    assert transport.calls == worker_module.SERVICE_TOKEN_ATTEMPTS
+    assert transport.calls == service_token_module.SERVICE_TOKEN_ATTEMPTS

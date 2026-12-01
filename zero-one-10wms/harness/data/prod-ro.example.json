@@ -1,0 +1,12 @@
+{
+  "comment": "生产只读采样配置示例。口令不放本文件，只写环境变量名。",
+  "host": "prod-ro-replica.example.internal",
+  "port": 3306,
+  "database": "zo_wms",
+  "user": "wms_ro_s1",
+  "passwordEnv": "WMS_PROD_RO_DB_PASSWORD",
+  "warehouse": "W01",
+  "windowStart": "2026-11-01",
+  "windowEnd": "2026-11-15",
+  "note": "windowStart/windowEnd 为抽检窗口；preflight 会另算最近若干个 14 天候选窗口的峰值日与显式扫描占比"
+}

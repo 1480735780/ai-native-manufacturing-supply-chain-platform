@@ -44,3 +44,17 @@ agent:
     token-use: ${AGENT_SERVICE_TOKEN_USE:agent_service}
     issuer: ${AGENT_SERVICE_TOKEN_ISSUER:wms-login-agent}
     ip-whitelist: ${AGENT_SERVICE_IP_WHITELIST:127.0.0.1,192.168.101.91}
+    auto:
+      api-key: ${AGENT_S1_AUTO_API_KEY:}
+      api-key-id: ${AGENT_S1_AUTO_API_KEY_ID:s1-auto-k1}
+      api-key-previous: ${AGENT_S1_AUTO_API_KEY_PREVIOUS:}
+      api-key-previous-id: ${AGENT_S1_AUTO_API_KEY_PREVIOUS_ID:}
+      token-use: agent_auto_exec
+      role: s1_auto
+    fallback:
+      api-key: ${AGENT_S1_FALLBACK_API_KEY:}
+      api-key-id: ${AGENT_S1_FALLBACK_API_KEY_ID:s1-fallback-k1}
+      api-key-previous: ${AGENT_S1_FALLBACK_API_KEY_PREVIOUS:}
+      api-key-previous-id: ${AGENT_S1_FALLBACK_API_KEY_PREVIOUS_ID:}
+      token-use: agent_fallback_exec
+      role: s1_fallback

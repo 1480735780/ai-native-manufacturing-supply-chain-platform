@@ -1,0 +1,5 @@
+rule_id,priority,match_type,channel,is_high_gate,cus_code,ocus_code,pi_class,order_type_code,effective_from,effective_to,source_ref
+RULE-EXAMPLE-P1,1,ORDER_CHANNEL,JD,true,,,,,,,biz-2026-11
+RULE-EXAMPLE-P2,2,OWNER_THIRD,TMALL,true,1250,T9,,,,,biz-2026-11
+RULE-EXAMPLE-P3,3,OWNER_CLASS_ORDER,JD,true,710500,,B2C,SHOP,,,biz-2026-11
+RULE-EXAMPLE-P4,4,OWNER_ONLY,OTHER,false,X00001,,,,,,biz-2026-11

@@ -1,0 +1,18 @@
+-- =============================================================================
+-- 【已作废 · 2026-11-30 20:20】本文件是早期的 PG 版 DDL 草案，含两处明确错误：
+--   1. 库放错：账本表必须在 **MySQL `zo_wms`**（归属 wms-j6），与
+--      wm_to_up_goods / wm_om_qm_i / wm_to_down_goods / wm_notice_conf 同库同事务，
+--      才能保证账实守恒；放进 PG `wms_agent` 会制造跨库一致性漏洞。
+--   2. 列名混用：把 `bin_id` 当储位键、`ku_wei_bian_ma` 冗余保存。
+--      设计文档 §3.1(2) 的口径是 `location_code` ← `ku_wei_bian_ma`（或
+--      `wm_om_qm_i.bin_id`）、`pallet_id` ← `wm_to_up_goods.bin_id`（或
+--      `wm_to_down_goods.bin_id_from` / `wm_om_qm_i.tin_id`），二者不可互换。
+--   另：本文件擅自新增了 `agent_s1_stock_reservation`、`agent_s1_stock_reconcile_run`
+--   两张设计文档里不存在的表，已撤销（预留即余额表列，对账结论写回 consolidate 状态列）。
+--
+-- 正确版本见同目录 **`M2-ledger-ddl-mysql-draft.sql`**（MySQL `zo_wms`，两表，
+-- 逐列对齐设计文档 §3.1(2)）。本文件仅保留于 git 历史作为纠偏记录，**不要被执行**。
+-- =============================================================================
+
+-- 原始 PG 草案正文已移除，避免被误当作可执行 SQL。
+-- 需要追溯时：git log -- harness/plans/M2-ledger-ddl-draft-V023.sql

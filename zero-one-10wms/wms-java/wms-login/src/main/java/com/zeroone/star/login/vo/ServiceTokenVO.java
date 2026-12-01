@@ -26,4 +26,13 @@ public class ServiceTokenVO {
 
     /** 服务账号允许访问的仓库范围。 */
     private List<String> warehouseScope;
+
+    /** 令牌槽位：insp / auto / fallback。 */
+    private String slot;
+
+    /** 单实例令牌 ID，用于精准注销。 */
+    private String jti;
+
+    /** JWT token_use。 */
+    private String tokenUse;
 }

@@ -20,8 +20,6 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-import httpx
-
 from app.config import ScanConfigError, Settings
 from app.llm.provider import LLMProvider, ProviderError, build_provider
 from app.scan.config import load_config_snapshot
@@ -30,6 +28,9 @@ from app.scan.repository import (
 )
 from app.scan.service import run_scan
 from app.security import AuthError, Principal, decode_principal, load_public_key
+from app.service_token import (
+    SLOT_AUTO, SLOT_FALLBACK, SLOT_INSP, ServiceTokenError, get_service_token_cache,
+)
 from app.tools.gateway_client import GatewayClient
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "MAX_ATTEMPTS", "ScanLeaseLostError", "ScanWorker", "ServiceTokenError",
     "acquire_service_token", "decode_service_principal", "validate_service_principal",
-    "execute_queued_scan", "recover_stale_runs", "worker_identity",
+    "validate_slot_principal", "execute_queued_scan", "recover_stale_runs", "worker_identity",
 ]
 
 # 服务短时令牌的硬性 claim 约定（与 Java AgentServiceProperties / AgentTokenSigner 对齐）。
@@ -45,8 +46,8 @@ SERVICE_TOKEN_USE = "agent_service"
 SERVICE_READ_AUTHORITY = "insp_read"
 
 
-class ServiceTokenError(RuntimeError):
-    """服务令牌获取失败（auth_failed）。"""
+SERVICE_TOKEN_ATTEMPTS = 3
+SERVICE_TOKEN_RETRY_BASE_SECONDS = 0.5
 
 
 def worker_identity() -> str:
@@ -54,57 +55,9 @@ def worker_identity() -> str:
     return f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
 
-SERVICE_TOKEN_ATTEMPTS = 3
-SERVICE_TOKEN_RETRY_BASE_SECONDS = 0.5
-
-
 async def acquire_service_token(settings: Settings, warehouse: str | None) -> str:
-    """从 /login/service-token 取短时令牌；失败抛 ServiceTokenError。
-
-    网关经 Nacos 解析 wms-login 实例，Nacos gRPC 存在间歇性 3s 超时（网关日志
-    ``get services from nacos server fail`` → 502）。单次抖动不应让整次扫描直接
-    ``failed(auth_failed)``，故对传输层错误与 502/503/504 做有限次退避重试；
-    401/403 等确定性拒绝不重试，避免掩盖配置错误。
-    """
-    if not settings.service_api_key or not settings.service_key_id:
-        raise ServiceTokenError("api_key_or_key_id_missing")
-    headers = {
-        "X-Agent-Api-Key": settings.service_api_key,
-        "X-Agent-Key-Id": settings.service_key_id,
-    }
-    if warehouse:
-        headers["X-Agent-Warehouse"] = warehouse
-
-    last_error: ServiceTokenError | None = None
-    for attempt in range(1, SERVICE_TOKEN_ATTEMPTS + 1):
-        try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
-                response = await client.post(
-                    settings.service_token_url, headers=headers, json={}
-                )
-        except httpx.HTTPError as exc:
-            last_error = ServiceTokenError(f"transport: {type(exc).__name__}")
-        else:
-            if response.status_code < 400:
-                break
-            if response.status_code in (502, 503, 504):
-                last_error = ServiceTokenError(f"http_{response.status_code}")
-            else:
-                # 确定性拒绝（401/403/404/422…）：不重试，直接暴露配置问题
-                raise ServiceTokenError(f"http_{response.status_code}")
-        if attempt < SERVICE_TOKEN_ATTEMPTS:
-            await asyncio.sleep(SERVICE_TOKEN_RETRY_BASE_SECONDS * attempt)
-    else:
-        raise last_error  # type: ignore[misc]
-
-    try:
-        body = response.json()
-    except ValueError as exc:
-        raise ServiceTokenError("invalid_payload") from exc
-    token = (body.get("data") or {}).get("token")
-    if not token:
-        raise ServiceTokenError("token_missing")
-    return token
+    """scan 只使用 insp 槽；共享缓存负责单飞刷新与多实例 jti 隔离。"""
+    return await get_service_token_cache().get(SLOT_INSP, settings, warehouse)
 
 
 def decode_service_principal(token: str, public_key: str) -> Principal:
@@ -125,16 +78,25 @@ def decode_service_principal(token: str, public_key: str) -> Principal:
 def validate_service_principal(
     principal: Principal, settings: Settings, warehouse: str | None
 ) -> str | None:
-    """校验服务短时令牌的全部 claim；返回失败摘要（auth_failed:*），通过返回 None。
+    """兼容旧调用：scan 只接受 insp_read 槽。"""
+    return validate_slot_principal(principal, settings, SLOT_INSP, warehouse)
 
-    对齐 Java ``AgentTokenSigner`` 写出的 claim：``token_use=agent_service``、
-    ``authorities=[insp_read]``、``user_name`` 为固定只读账号、``warehouse_scope``
-    非空且包含本次扫描仓库。任一项不满足都 fail-closed，绝不拿用户 JWT 或
-    其他账号签发的令牌冒充执行身份。
-    """
-    if principal.token_use != SERVICE_TOKEN_USE:
+
+def validate_slot_principal(
+    principal: Principal, settings: Settings, slot: str, warehouse: str | None
+) -> str | None:
+    """校验三槽服务令牌的 token_use、能力角色、账号与仓库范围。"""
+    expected = {
+        SLOT_INSP: (SERVICE_TOKEN_USE, SERVICE_READ_AUTHORITY),
+        SLOT_AUTO: ("agent_auto_exec", "s1_auto"),
+        SLOT_FALLBACK: ("agent_fallback_exec", "s1_fallback"),
+    }.get(slot)
+    if expected is None:
+        return "auth_failed:slot"
+    token_use, authority = expected
+    if principal.token_use != token_use:
         return "auth_failed:token_use"
-    if SERVICE_READ_AUTHORITY not in principal.authorities:
+    if authority not in principal.authorities:
         return "auth_failed:authority"
     if principal.user_name != settings.service_account_name:
         return "auth_failed:account"

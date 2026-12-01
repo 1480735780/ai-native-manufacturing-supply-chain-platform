@@ -15,6 +15,8 @@ import com.zeroone.star.project.components.user.UserHolder;
 import com.zeroone.star.project.vo.JsonVO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -31,6 +33,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -38,6 +41,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -73,6 +77,14 @@ class AgentServiceTokenTest {
         properties.setIssuer("wms-login-agent");
         properties.setWarehouses(Collections.singletonList("W01"));
         properties.setIpWhitelist(Collections.singletonList("127.0.0.1"));
+        properties.getAuto().setApiKey("auto-current");
+        properties.getAuto().setApiKeyId("s1-auto-k1");
+        properties.getAuto().setApiKeyPrevious("auto-previous");
+        properties.getAuto().setApiKeyPreviousId("s1-auto-k0");
+        properties.getFallback().setApiKey("fallback-current");
+        properties.getFallback().setApiKeyId("s1-fallback-k1");
+        properties.getFallback().setApiKeyPrevious("fallback-previous");
+        properties.getFallback().setApiKeyPreviousId("s1-fallback-k0");
 
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
@@ -259,13 +271,15 @@ class AgentServiceTokenTest {
         assertEquals(1800, data.getExpiresIn());
 
         verify(valueOperations).set(
-                eq("agent-inspector:token"), anyString(), eq(1800L), eq(TimeUnit.SECONDS));
+                eq("agent:tok:insp:" + data.getJti()), eq(data.getToken()), eq(1800L), eq(TimeUnit.SECONDS));
 
         Map<String, Object> claims = new ObjectMapper().readValue(
                 JWSObject.parse(data.getToken()).getPayload().toString(),
                 new TypeReference<Map<String, Object>>() {
                 });
         assertEquals("agent_service", claims.get("token_use"));
+        assertEquals("insp", claims.get("slot"));
+        assertEquals(data.getJti(), claims.get("jti"));
         assertEquals("wms-login-agent", claims.get("iss"));
         assertEquals("agent-inspector", claims.get("user_name"));
         assertEquals(1800L,
@@ -274,5 +288,97 @@ class AgentServiceTokenTest {
         assertEquals(Collections.singletonList("W01"), claims.get("warehouse_scope"));
         assertEquals(Collections.singletonList("insp_read"), claims.get("authorities"));
         assertNotNull(claims.get("id"));
+    }
+
+    @Test
+    void ambiguous_slot_credentials_are_rejected() {
+        properties.getAuto().setApiKey("key-current");
+        properties.getAuto().setApiKeyId("k1");
+
+        JsonVO<ServiceTokenVO> result = service.serviceToken("key-current", "k1", "W01", "127.0.0.1");
+
+        assertEquals(401, result.getCode());
+    }
+
+    @Test
+    void auto_slot_issues_auto_exec_token() throws Exception {
+        stubOAuthSuccess();
+        when(baseUserMapper.selectBaseUserByUsername("agent-inspector")).thenReturn(activeUser());
+        when(baseUserMapper.selectRoleCodesByUsername("agent-inspector"))
+                .thenReturn(Collections.singletonList("insp_read"));
+
+        JsonVO<ServiceTokenVO> result =
+                service.serviceToken("auto-current", "s1-auto-k1", "W01", "127.0.0.1");
+
+        assertEquals(10000, result.getCode());
+        ServiceTokenVO data = result.getData();
+        assertEquals("auto", data.getSlot());
+        assertEquals("agent_auto_exec", data.getTokenUse());
+        assertEquals(Collections.singletonList("s1_auto"), data.getRoles());
+        verify(valueOperations).set(eq("agent:tok:auto:" + data.getJti()), eq(data.getToken()),
+                eq(1800L), eq(TimeUnit.SECONDS));
+
+        Map<String, Object> claims = new ObjectMapper().readValue(
+                JWSObject.parse(data.getToken()).getPayload().toString(),
+                new TypeReference<Map<String, Object>>() {
+                });
+        assertEquals("agent_auto_exec", claims.get("token_use"));
+        assertEquals("auto", claims.get("slot"));
+        assertEquals(data.getJti(), claims.get("jti"));
+    }
+
+    @Test
+    void fallback_slot_issues_fallback_exec_token() {
+        stubOAuthSuccess();
+        when(baseUserMapper.selectBaseUserByUsername("agent-inspector")).thenReturn(activeUser());
+        when(baseUserMapper.selectRoleCodesByUsername("agent-inspector"))
+                .thenReturn(Collections.singletonList("insp_read"));
+
+        JsonVO<ServiceTokenVO> result =
+                service.serviceToken("fallback-current", "s1-fallback-k1", "W01", "127.0.0.1");
+
+        assertEquals(10000, result.getCode());
+        assertEquals("fallback", result.getData().getSlot());
+        assertEquals("agent_fallback_exec", result.getData().getTokenUse());
+        assertEquals(Collections.singletonList("s1_fallback"), result.getData().getRoles());
+    }
+
+    @Test
+    void same_slot_refresh_creates_independent_jti_keys() {
+        stubOAuthSuccess();
+        when(baseUserMapper.selectBaseUserByUsername("agent-inspector")).thenReturn(activeUser());
+        when(baseUserMapper.selectRoleCodesByUsername("agent-inspector"))
+                .thenReturn(Collections.singletonList("insp_read"));
+
+        ServiceTokenVO first = service.serviceToken("auto-current", "s1-auto-k1", "W01", "127.0.0.1").getData();
+        ServiceTokenVO second = service.serviceToken("auto-current", "s1-auto-k1", "W01", "127.0.0.1").getData();
+
+        assertNotEquals(first.getJti(), second.getJti());
+        ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
+        verify(valueOperations, Mockito.times(2)).set(keys.capture(), anyString(), eq(1800L), eq(TimeUnit.SECONDS));
+        assertTrue(keys.getAllValues().contains("agent:tok:auto:" + first.getJti()));
+        assertTrue(keys.getAllValues().contains("agent:tok:auto:" + second.getJti()));
+    }
+
+    @Test
+    void service_logout_deletes_only_current_jti() throws Exception {
+        stubOAuthSuccess();
+        when(baseUserMapper.selectBaseUserByUsername("agent-inspector")).thenReturn(activeUser());
+        when(baseUserMapper.selectRoleCodesByUsername("agent-inspector"))
+                .thenReturn(Collections.singletonList("insp_read"));
+        ServiceTokenVO issued = service.serviceToken("auto-current", "s1-auto-k1", "W01", "127.0.0.1").getData();
+
+        UserHolder holder = mock(UserHolder.class);
+        when(holder.getCurrentToken()).thenReturn(issued.getToken());
+        ReflectionTestUtils.setField(service, "userHolder", holder);
+        String redisKey = "agent:tok:auto:" + issued.getJti();
+        when(redisTemplate.delete(redisKey)).thenReturn(true);
+
+        JsonVO<String> result = service.logout();
+
+        assertEquals(10000, result.getCode());
+        verify(redisTemplate).delete(redisKey);
+        verify(redisTemplate, never()).delete("agent-inspector:token");
+        verify(redisTemplate, never()).delete("agent-inspector:refreshToken");
     }
 }

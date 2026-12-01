@@ -19,6 +19,7 @@ import ClearCacheDialog from "./components/ClearCacheDialog.vue";
 import LogoutDialog from "./components/LogoutDialog.vue";
 
 import AiAssistant from "@/components/ai-assistant/index.vue";
+import S1Drawer from "@/components/s1-drawer/index.vue";
 
 import avatarImage from "@/assets/layoutIcon/avatar2.png";
 import guestImage from "@/assets/layoutIcon/游客.png";
@@ -592,6 +593,8 @@ onMounted(() => {
 	<noticeDetail v-model:control="showDetail" :dialogTitle="dialogTitle" :noticeId="noticeId"></noticeDetail>
 	<!-- 问数助手悬浮窗 -->
 	<AiAssistant />
+	<!-- S1 每日巡检 Agent 形态 B 右侧抽屉（默认折叠，F-026） -->
+	<S1Drawer />
 </template>
 
 <style scoped>

@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { ref, onMounted } from "vue";
 import { ElMessage } from "element-plus";
+import { useOpsStart } from "@/composables/use-ops-start";
 import {
 	listAdPick,
 	getAdPickDetail,
@@ -56,6 +57,7 @@ const editVisible = ref(false);
 const editForm = ref<any>({});
 const batchVisible = ref(false);
 const batchForm = ref<any>({});
+const { canWrite, busy, reportStart } = useOpsStart();
 
 function loadData() {
 	loading.value = true;
@@ -160,6 +162,25 @@ async function submitBatch() {
 	}
 }
 
+async function handleStart() {
+	if (!selected.value.length) {
+		ElMessage.warning("请先勾选拣货行");
+		return;
+	}
+	let reported = 0;
+	for (const row of selected.value) {
+		if (!row.id) continue;
+		if (await reportStart({ entityType: "WM_TO_DOWN", entityId: row.id, stage: "DOWN_PICK" })) {
+			reported++;
+		}
+	}
+	if (reported === selected.value.length) {
+		ElMessage.success(`已开始 ${reported} 条拣货作业`);
+	} else {
+		ElMessage.warning(`${reported}/${selected.value.length} 条开始上报成功，失败项可重试`);
+	}
+}
+
 async function handleExport() {
 	try {
 		const source = selected.value.length ? selected.value : rows.value;
@@ -227,6 +248,7 @@ onMounted(loadData);
 		</el-form>
 
 		<div class="tool-bar">
+			<el-button type="primary" :loading="busy" :disabled="!canWrite" @click="handleStart">开始拣货</el-button>
 			<el-button type="primary" @click="openBatch">批量修改</el-button>
 			<el-button type="success" @click="handleExport">导出</el-button>
 			<span class="tip">已选 {{ selected.length }} 条</span>

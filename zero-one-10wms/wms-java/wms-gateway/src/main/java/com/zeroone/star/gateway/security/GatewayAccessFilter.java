@@ -48,7 +48,7 @@ import java.util.Set;
  *   <li>非白名单、非 OPTIONS 请求必须携带 {@code Authorization: Bearer <JWT>}，否则 401；</li>
  *   <li>JWT 通过资源服务器验签（{@link ReactiveJwtDecoder}）且未注销（{@link TokenExtendsValidate}），
  *       服务令牌配置 {@code issuer} 时同时校验 {@code iss}，否则 401；</li>
- *   <li>服务令牌（{@code token_use=agent_service}）只允许访问 {@code service-token-paths}，否则 403；</li>
+ *   <li>服务令牌按 {@code token_use} 三路硬分流到只读、R1/R2 自动写、保守兜底白名单；</li>
  *   <li>已登记资源路径按 {@code AUTH:RESOURCE_ROLES} 校验角色，角色不匹配 403；
  *       角色缓存不可用时 fail-closed（503），不再退化成「空角色⇒放行」；</li>
  *   <li>未登记路径：{@code deny-unregistered=true} 直接 403；否则必须命中
@@ -147,20 +147,20 @@ public class GatewayAccessFilter implements WebFilter, Ordered {
         if (tokenExtendsValidate.isLogout(token)) {
             return Decision.reject(HttpStatus.UNAUTHORIZED, "用户凭证已注销");
         }
-        if (isServiceToken(jwt)) {
-            String expectedIssuer = accessProperties.getIssuer();
-            if (StringUtils.hasText(expectedIssuer)) {
-                String actualIssuer = jwt.getClaimAsString("iss");
-                if (!expectedIssuer.equals(actualIssuer)) {
-                    log.info("gateway access: service token issuer mismatch, path={}, expected={}, actual={}", path, expectedIssuer, actualIssuer);
-                    return Decision.reject(HttpStatus.UNAUTHORIZED, CREDENTIAL_INVALID);
-                }
+        String tokenUse = jwt.getClaimAsString(accessProperties.getServiceTokenClaim());
+        if (StringUtils.hasText(tokenUse)) {
+            List<String> allowedPaths;
+            if (accessProperties.getServiceTokenValue().equalsIgnoreCase(tokenUse.trim())) {
+                allowedPaths = accessProperties.getServiceTokenPaths();
+            } else if (accessProperties.getAutoExecTokenValue().equalsIgnoreCase(tokenUse.trim())) {
+                allowedPaths = accessProperties.getAutoExecTokenPaths();
+            } else if (accessProperties.getFallbackExecTokenValue().equalsIgnoreCase(tokenUse.trim())) {
+                allowedPaths = accessProperties.getFallbackExecTokenPaths();
+            } else {
+                log.info("gateway access: unknown service token type, path={}, tokenUse={}", path, tokenUse);
+                return Decision.reject(HttpStatus.FORBIDDEN, "未知服务令牌类型");
             }
-            if (!matches(accessProperties.getServiceTokenPaths(), path)) {
-                log.info("gateway access: service token denied outside its scope, path={}", path);
-                return Decision.reject(HttpStatus.FORBIDDEN, "服务令牌不可访问该资源");
-            }
-            return Decision.allow();
+            return decideServiceToken(jwt, path, allowedPaths, tokenUse.trim());
         }
         if (matches(accessProperties.getInnerPaths(), path)) {
             return Decision.allow();
@@ -200,6 +200,23 @@ public class GatewayAccessFilter implements WebFilter, Ordered {
         }
         log.debug("gateway access: role mismatch, path={}, required={}, actual={}", path, requiredRoles, authorities);
         return Decision.reject(HttpStatus.FORBIDDEN, "当前角色无权访问该资源");
+    }
+
+    private Decision decideServiceToken(Jwt jwt, String path, List<String> allowedPaths, String tokenUse) {
+        String expectedIssuer = accessProperties.getIssuer();
+        if (StringUtils.hasText(expectedIssuer)) {
+            String actualIssuer = jwt.getClaimAsString("iss");
+            if (!expectedIssuer.equals(actualIssuer)) {
+                log.info("gateway access: service token issuer mismatch, path={}, expected={}, actual={}, tokenUse={}",
+                        path, expectedIssuer, actualIssuer, tokenUse);
+                return Decision.reject(HttpStatus.UNAUTHORIZED, CREDENTIAL_INVALID);
+            }
+        }
+        if (!matches(allowedPaths, path)) {
+            log.info("gateway access: service token denied outside its scope, path={}, tokenUse={}", path, tokenUse);
+            return Decision.reject(HttpStatus.FORBIDDEN, "服务令牌不可访问该资源");
+        }
+        return Decision.allow();
     }
 
     /**
@@ -247,16 +264,6 @@ public class GatewayAccessFilter implements WebFilter, Ordered {
             // 不能退化成空角色：空角色在「未登记」分支可能被放行，等于缓存故障时全网 fail-open。
             throw new RoleLookupException(path, error);
         }
-    }
-
-    private boolean isServiceToken(Jwt jwt) {
-        String claim = accessProperties.getServiceTokenClaim();
-        String expected = accessProperties.getServiceTokenValue();
-        if (!StringUtils.hasText(claim) || !StringUtils.hasText(expected)) {
-            return false;
-        }
-        String actual = jwt.getClaimAsString(claim);
-        return expected.equalsIgnoreCase(StringUtils.hasText(actual) ? actual.trim() : "");
     }
 
     private List<String> claimAuthorities(Jwt jwt) {

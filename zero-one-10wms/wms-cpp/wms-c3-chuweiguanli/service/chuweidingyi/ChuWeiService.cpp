@@ -28,17 +28,32 @@ ChuWeiPageDTO::Wrapper ChuWeiService::listAll(const ChuWeiQuery::Wrapper& query)
 	for (BinDO sub : result)
 	{
 		auto dto = ChuWeiDTO::createShared();
-		ZO_STAR_DOMAIN_DO_TO_DTO(dto, sub, 
-			id, Id, 
-			bin_store, BinStore, 
-			ku_wei_bian_ma, KuWeiBianMa, 
-			ku_wei_tiao_ma, KuWeiTiaoMa, 
+		ZO_STAR_DOMAIN_DO_TO_DTO(dto, sub,
+			id, Id,
+			bin_store, BinStore,
+			ku_wei_bian_ma, KuWeiBianMa,
+			ku_wei_tiao_ma, KuWeiTiaoMa,
 			ku_wei_lei_xing, KuWeiLeiXing,
 			ku_wei_shu_xing, KuWeiShuXing,
 			CHP_SHU_XING, CHPShuXing,
+			shang_jia_ci_xu, ShangJiaCiXu,
+			qu_huo_ci_xu, QuHuoCiXu,
 			suo_shu_ke_hu, SuoShuKeHu,
+			zui_da_ti_ji, ZuiDaTiJi,
+			zui_da_zhong_liang, ZuiDaZhongLiang,
+			zui_da_tuo_pan, ZuiDaTuoPan,
+			chang, Chang,
+			kuan, Kuan,
+			gao, Gao,
 			ting_yong, TingYong,
-			ming_xi, MingXi);
+			ming_xi, MingXi,
+			ming_xi1, MingXi1,
+			ming_xi2, MingXi2,
+			ming_xi3, MingXi3,
+			LORA_bqid, LORABqid,
+			xnode, XNode,
+			ynode, YNode,
+			znode, ZNode);
 		pages->addData(dto);
 	}
 	return pages;

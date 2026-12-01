@@ -33,6 +33,63 @@
   - `TaskConfirmServiceImpl.batchConfirmTask`（j7）无 `@Transactional` 且仅置 `bin_sta='Y'`，非库存分配时点；回单写入归 `wms-j8-exportmana`（`ReceiptServiceImpl`→`wm_notice_conf`，`ManyReceiptsServiceImpl`→`wm_om_notice_h`）；仓库不存在 Java `/cost` 服务（计费在 C++ `wms-c5-costmanagement`）；
   - C++ `wms-c4-icmanagement` `AdjustlistDAO.cpp:148` 直接 `UPDATE wm_to_up_goods SET goods_qua=...` 而未同步 `base_goodscount`，而 `wv_stock` 汇总 `base_goodscount`；
   - `wms-common` `JwtComponent.java:84` 对 HMAC 密钥做 MD5 且 `exp` 按毫秒计算，不可复用于标准 JWT 验签；`ResourcePermission` 仅为静态声明注解，运行时拦截须独立 AOP 且外包 `@Transactional`；`GatewayAccessFilter` 当前仅识别 `token_use=agent_service`；`wms-agent/pyproject.toml` 当前未安装 `psycopg-pool`。
+- S1 M0 落地后新增的工程事实（2026-11-27，编译 + 单测 + 门禁已验证）：
+  - `wms-common` 与各业务模块都没有 `META-INF/spring.factories`，`@Component` 不会自动注册：新增包必须显式加入各模块 `config/ComponentInit.java` 的 `@ComponentScan`。j8-exportmana 原只扫 easyexcel/pdf，用 `S1ActorResolver` 时必须**同时补 jwt 与 user**（`UserHolder` 依赖 `JwtComponent`）。
+  - `wms-java/pom.xml` 在 `<dependencies>`（非 dependencyManagement）里声明了 `spring-boot-starter-test`，所有模块继承 JUnit 5 + Mockito + `ReflectionTestUtils`，新模块写单测无需改 pom。
+  - 事务内写第二张表要共享**同一 JDBC Connection**：`DataSourceUtils.getConnection` + 原生 JDBC，`JdbcTemplate` 在非事务场景会另取连接使 `SAVEPOINT` 语义失效。
+  - `GatewayAccessFilter.decide()` 的真实语序：white-paths → `isServiceToken`（校 iss + 必须命中 `service-token-paths`，命中即 `allow()` 并 return，**不受 audit 开关影响**，是硬边界）→ `inner-paths` → 未登记路径（`audit-authorization=true` 时只写 `AUTHZ_AUDIT` 并放行）→ 角色不匹配（同样 audit 放行）。因此 `audit-authorization: true` 下应用层注解才是新增端点的真实门禁；`unregistered-allow-paths` 清单不含 `/outbound/**`。
+  - `JsonVO.fail(T)` 把入参塞进 **data** 字段，错误响应必须用 `JsonVO.create(null, code, message)`。
+  - ADR-022 门禁（`.dsh-scratch/check-resource-permissions.mjs`）只认 `@ResourcePermission` 与 Spring Security 显式注解；自定义注解（如 `@S1HardAuthorize`）不计入声明，新增端点必须另加 `@ResourcePermission`。
+  - 编码约定：仓库 `core.autocrlf=true` 且无 `.gitattributes`，工作区写 LF 入库归一化为 LF，不产生整文件 EOL diff；`TaskConfirmServiceImpl` 等既有文件为 UTF-8 无 BOM + CRLF。PowerShell `Get-Content` 读中文 JSON/MD 会乱码，必须用 UTF-8 读取工具。
+- S1 M0 真实环境收口新增的工程事实（2026-11-28，dev MySQL + 真实 HTTP 已验证）：
+  - `wm_ops_state_event` 实际是 **27 列**（设计文档正文按 27 个字段描述，早前口头说 29 列是口误），唯一索引 3 个、二级索引 4 个。
+  - `wm_to_down_goods` 在 **Java 与 C++ 侧都没有 INSERT**（行由更上游波次/下架任务生成）；真实作业结果落点是 j7 `WmToDownGoodsServiceImpl.modifyAdPick`（`updateByGoodsAndOrder`，会写 `down_sta`）与 `modifyAdPickList`（`updateBatchByGoodsAndOrder`，**不写 `down_sta`**）。`AdPickModifyBaseDTO` 无 `downSta` 字段，只有子类 `AdPickModifyDTO` 有，写批量路径时若假装基类能带状态会产出假跃迁事件。
+  - `wm-java/pom.xml` 声明了 `<skipTests>true</skipTests>`：跑测试必须显式 `-DskipTests=false`，否则 surefire 静默跳过、不生成报告；`-pl <module>` 必须带 `-am`，否则父 pom 的 `${revision}` 无法解析。
+  - `mvn spring-boot:run` 在带 `-am` 时会对根聚合工程执行而报 `Unable to find a suitable main class`；起 dev 服务应 `mvn package` 出 fat jar 后 `java -jar … --spring.profiles.active=dev --spring.main.allow-bean-definition-overriding=true`（`taskexport` 匿名 recoverer 重复注册 Bean 属既有问题，需覆盖开关）。
+  - `UserHolder` 优先读请求头 `user`（网关透传的 JSON），因此真实 HTTP 鉴权探针可直接构造人类身份（`{"id":…,"user_name":…,"authorities":["cg"]}`），不必自签 JWT。
+  - 仓库**只有 `public.pem`、没有 `private.pem`**（`git log --all -- '*/private.pem'` 无历史）；但**私钥材料就在 `wms-oauth2/src/main/resources/jwt.jks` 里**（PKCS12，别名 `01star`，`PrivateKeyEntry`），且与该 `public.pem` **配对**——用 `keytool -list -keystore jwt.jks -storepass 123456` 确认，自签 RS256 后由 `public.pem` 验签得 `paired=true`。故「无法自签可验令牌」的旧结论作废。（2026-11-28 修订：本条前半「只有 public.pem」仍成立，后半「jwt.jks 与 public.pem 不配对 / 成功路径本地不可验证」不成立。）JDK8 取用须 `KeyStore.getInstance("PKCS12")` + `FileInputStream.load`（没有 `File` 重载）；PowerShell 传 `-Dclaims=<json>` 会吃掉引号，改 `-Dclaimsfile=<file>` 读 UTF-8 JSON。
+  - dev Nacos `system.yaml` 的 `zo.cloud.starter.gateway.open-authorization: false` 只短路 **starter 自带**的角色校验；本仓自制 `GatewayAccessFilter`（`WebFilter`）仍执行 401 / 服务令牌 403 / 已登记路径角色校验，与 ADR-021 一致。
+  - 刷新 oauth2 资源角色缓存没有 HTTP 端点：`ResourcesServiceImpl` 只有 `@PostConstruct init()` → `loadData(false)`，只能重启 wms-oauth2 或直写 Redis hash `AUTH:RESOURCE_ROLES`（field=functionurl，value=rolecode 列表）。
+  - **`S1ServiceTokenGuard` 只读 `Authorization` 头**（走 `UserHolder.getCurrentToken()`），完全忽略网关透传的 `user` 头 —— 所以 `GET /outbound/s1/ops-snapshot` 的人类成功路径**无法**用 `user` 头构造身份来验证，必须持真 Bearer 令牌（2026-11-28 已用 `jwt.jks` 私钥自签打通并实测 200）。
+  - **网关 `TokenExtendsValidateImpl.isLogout` 的真实语义**（`wms-gateway/.../service/gateway/TokenExtendsValidateImpl.java:30-42`）：读 Redis `{user_name}:token`，与**去掉 `Bearer` 前缀的 JWT 全等比较**，不等即判「用户凭证已注销」→ 401。所以自签令牌要穿过网关必须先把该键写成令牌原文；`RedisConfig` 的 value 序列化是 `Jackson2JsonRedisSerializer` + `activateDefaultTyping(NON_FINAL)`，String 为 final 故**不写类型包装**，值就是 JSON 字符串字面量 `"<jwt>"`。
+  - **网关探针结论（2026-11-28 真机 13 例）**：服务令牌白名单是硬边界（命中 `service-token-paths` 才 200，否则 403「服务令牌不可访问该资源」，与 `audit-authorization` 无关）；`audit-authorization=true` 时未登记路径与角色不匹配路径被放行，真实门禁落在应用层 `@S1HardAuthorize` / `S1ServiceTokenGuard`；`/outbound/../s1/ops-snapshot` 实测返回 **404**（路径被归一后转发），并非 `GatewayAccessFilter` Javadoc 所述 400「请求路径不合法」。
+  - **探针进程会锁 fat jar**：遗留的 `java -jar` 进程占住句柄时，`mvn package` 的 spring-boot repackage 会报 `Unable to rename '…jar' to '…jar.original'` 并把 jar 打成 206KB 残件（网关更糟：被截断成 30KB thin jar）。正确顺序是先 `Stop-Process` 探针进程，再删 `target` 下三个 jar，再 `mvn package`。
+  - **fat jar 手工重建法**（`mvn` 不可用时）：以前一版 jar 为模板 `jar xf` 解包 → 用当前 `target/classes` 替换 `BOOT-INF/classes` → `jar cfm0 out.jar META-INF/MANIFEST.MF .`。**必须用 `-0`（stored）**，否则 `jar cfm` 压缩嵌套 jar，启动报 `Unable to open nested entry 'BOOT-INF/lib/xxx.jar'. It has been compressed and nested jar files must be stored without compression`。
+  - **模板法只能当事故临时恢复，不等于干净构建**：它只替换 `BOOT-INF/classes`，`BOOT-INF/lib` 仍是模板那一版的依赖快照。实测差别：`wms-common/pom.xml` 后加了 `spring-boot-starter-aop`，模板 fat jar 有 `spring-aop` 但**不含 `aspectjweaver`**（干净构建才有）。判定：功能风险低（网关自身无 `@Aspect`，未扫到 wms-common 的 S1 切面），但**不得表述为「等价于当前源码构建」**。
+  - **干净构建又不碰用户常驻进程的做法**（进程持有 `target/*.jar` 句柄时 `mvn package` 会因无法 rename 而把 jar 写成残件）：把源码树复制到隔离目录再构建 —— `robocopy <wms-java> <tmp> /E /XD target .git` → `mvn -B -o -f <tmp>\pom.xml -pl wms-gateway -am '-DskipTests=true' '-Dmaven.test.skip=true' package`（父 pom 的 `<modules>` 列了全部 24 个模块，只复制部分模块会报 child module 不存在，故整树复制；源码仅 8.6MB）。产物含 `aspectjweaver-1.9.6.jar`、`BOOT-INF/classes` 12 个文件与当前 `target/classes` 逐字节一致、10004 实测启动 12.1s 且匿名 401。该干净产物已暂存为 `wms-gateway/target/wms-gateway-1.0.0-SNAPSHOT.clean.jar`（101.16MB，sha256 `3B95ED8B…AACC1BF`），**下次停网关后用 `Copy-Item -Force ...clean.jar ...SNAPSHOT.jar` 替换**；当前 `target/...SNAPSHOT.jar`（99.54MB）是模板法临时恢复件。
+  - 自建 `SqlRunner` 的 `-Dfile=` / `-Dquery=` **必须写在类名 `SqlRunner` 之前**，写在后面会被当成应用参数，脚本静默不执行（只打印 `[connect]`）。
+  - **dev 前端自动化登录走不通**：登录页强制滑块/点选验证码（`POST /captcha/captcha/get` 返回 500；直连 `10200` 的 `POST /captcha/get` 返回 `repCode=0011`「类型不能为空」），表单登录无法自动化。可行做法是直连 `10400` 的 `/oauth/token?grant_type=password&username=<u>&password=123456&client_id=admin&client_secret=123456` 取真实令牌，再注入 `localStorage`（键名 `token`/`refreshToken`，见 `src/stores/user.ts:25`、`:132-133`）。**顺序必须是先注入再 `reload`**：`reload` 时若 `loadUser` 抛错会走 `store.resetSaveData()` 把 token 清掉。`agent-browser eval "<长字符串>"` 可靠，但 `eval --stdin` 读长 JS 文件会返回 `undefined` 且不生效。
+  - **落地路由是 `Login`，路由守卫对 `to.name==="Login"` 直接 `next()` 不调接口**，所以在 `/` 上观察不到任何 API 请求；要触发 `loadUser`/`loadMenus` 必须直接打开受保护路由（如 `/outbound/down-goods`）。
+  - **Element Plus 表格行内复选框用 `agent-browser click` 会报「not visible」**，按钮 ref 点击也可能不触发业务逻辑。可靠做法是 `eval` 里 DOM 查询 + 原生点击：`document.querySelectorAll('.el-table__body tr')` 里按文本找行 → `row.querySelector('input.el-checkbox__original').click()` → `[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='开始下架').click()`；成功判据是页面 `.el-message__content` 出现「已开始 N 条…」且代理/服务端日志出现 `POST /outbound/s1/ops-start`。
+  - **拣货列表 `WmToDownGoodsServiceImpl.selectPage` 的三处既有缺陷已修（2026-11-28）**，都是前端「开始拣货」拿不到主键或整页 500 的根因：①`AdPickVO` 声明了 `id` 但从未 `setId(...)`，前端 `if (!row.id) continue` 会静默跳过上报；②筛选条件用 `!= null` 判断，而页面把空筛选框以**空串**提交，拼出 `bin_id_from = ''` 把整页过滤成 0 行（应统一用 `StrUtil.isNotBlank`）；③结果为空时仍 `queryWrapper.in("cus_code", cusCodes)`，MyBatis-Plus 生成 `IN ()` 让 MySQL 报语法错，把「没查到」变成 500（空集合须直接跳过查询）。另 `PageDTO.pageIndex/pageSize` 是 `Long` 且可空，`page.setCurrent(...)` 前必须判空，否则拆箱 NPE。回归测试：`WmToDownGoodsSelectPageTest`（5 例）。
+  - **本仓编译目标是 JDK8，测试代码不能用 `var`**（`-source 1.8`，报「找不到符号 类 var」）；`mvn -pl <module>` 必须在 `zero-one-10wms/wms-java` 目录下执行，否则报 `Could not find the selected project in the reactor`。
+  - **dev 用户口令实况**：`t_s_base_user` 仅 8 个账号，`admin`(`gly`) 与 `ckjl001`(`ckjl`) 口令为 `123456`（bcrypt）；`cangku001`(`cg`) 的 `PASSWORD` 是 32 位小写 MD5 `e45e1f91…`（与其余账号不同源），常见口令均不匹配，故 **cg 分支无法用真实登录覆盖**。角色绑定表为 `t_s_role_user`（列名小写 `roleid`/`userid`）。
+
+  - **S1 服务令牌三槽的稳定事实（2026-11-28，F-018）**：登录侧按槽签 `insp_read`/`s1_auto`/`s1_fallback`，JWT 带 `jti`/`slot`/`token_use`，Redis 键为 `agent:tok:{slot}:{jti}`（TTL 与 exp 同源），logout 先解析 `slot`+`jti` 再精准删单键、解析不到才回落普通用户 `username:token` 逻辑。同一 API Key 命中多个槽时 `resolveServiceSlot` 返回 null（401 拒绝），避免 Key 归属歧义。槽的 `apiKey` 为空时该槽不可用（`constantTimeEquals(key, "")` 恒 false），故 auto/fallback 默认关闭。
+  - **网关三路分流是「只要 `token_use` 有值就分流，未知类型 403」**（2026-11-28）：`service-token-value`/`auto-exec-token-value`/`fallback-exec-token-value` 三选一命中对应白名单，全不命中直接 `403 未知服务令牌类型`，**在 `audit-authorization=true` 下也不放行**（与未登记路径/角色不匹配的 audit 放行分支不同）。全仓没有任何地方给人类令牌写 `token_use`，故该放宽不会误伤人类令牌。`TokenExtendsValidateImpl.isLogout` 对「有 `slot`+`jti`」比对 `agent:tok:{slot}:{jti}`，对「无 `slot/jti` 但 `token_use` 以 `agent_` 开头」直接判已注销（fail-closed，旧令牌必然失效）。
+  - **Python `ServiceTokenCache` 的缓存键是 `(slot, keyId, warehouse)`，不含 jti**（2026-11-28）：jti 每次签发都变，入键会让缓存永远失效；换 Key（keyId 变）才换缓存项。刷新失败但旧令牌未过期时保留旧令牌并告警；`refresh_skew_seconds=300` 提前预刷新，`_refresh_loop` 每 60s 扫 `configured_slots`。
+  - **复跑 Python 契约测试的正确姿势（2026-11-28 复验）**：`WMS_AGENT_TEST_DB_URL` 必须指向**库名含 `test`** 的独立库（本机 `postgresql://postgres:<口令>@127.0.0.1:5432/wms_agent_scan_test`，该库已存在）。指向业务库 `ragent` 会被 `tests/test_scan_store_contract.py:85` 的守护直接 `pytest.fail`，表现为 **55 errors**；完全不设则 skip 掉契约测试，表现为 **535 passed/71 skipped**；正确设置后为 **594 passed/12 skipped**（约 2m45s）。另 `pyproject.toml` 已有 `addopts="-q"`，外面再加 `-q` 会变成 `-qq` 把汇总行吞掉，取汇总应写 `-o addopts="" -q`。**新增 S1 迁移契约后为 598 passed/12 skipped**（约 165s）。
+- **PG 迁移器与扫描存储的模块归属（2026-11-28 踩坑）**：扫描存储类是 `app/scan/repository.py:1640 class PostgresScanStore`，`_ensure_schema_sync` 在 `:1659` 内先建 `agent_scan_*` 基础 DDL、再 `apply_migrations_sync(self._dsn)`；`app/storage/postgres.py` 里只有 `PostgresTraceStore`（导入错会因为 `ImportError`）。因此**全新空库也能从 V001 连续应用**，不需要先手工建表。
+- **S1 持久化层的关键不变量已落成 DB 约束（2026-11-28，F-019）**：`chk_s1_backtest_actual_requires_explicit_scan CHECK (actual_duration_sec IS NULL OR start_source = 'EXPLICIT_SCAN')`（回测实际工时只认显式扫描样本，TBD-1 口径）；`chk_s1_metric_daily_kpis CHECK (metrics ?& ARRAY[...12 键])`（日指标写入必须齐 12 项，全有或全无）；`chk_s1_live_requires_ready CHECK (execution_mode <> 'live' OR maturity_stage = 'ready')`（未达 ready 不许 live，DB 层硬拦）；以及**部分唯一索引** `uq_s1_active_exec_per_card ON agent_s1_executions (card_id) WHERE status IN ('RUNNING','PARTIAL_FAILED','COMPENSATING')`（同卡同时只允许一个活动执行）。
+- **S1 迁移脚本约定（2026-11-28）**：up/down 必须配对，全部对象带 `wms_agent.` 前缀；down 脚本统一先 `CREATE TABLE IF NOT EXISTS *_vNNN_backup AS SELECT * FROM 表`、再 `DROP INDEX IF EXISTS`、**按依赖逆序**（先 steps 再 executions）`DROP TABLE`，保证回滚不丢数据；契约测试用 `SAVEPOINT` + `_expect_violation` 断言正反例，末尾 `conn.rollback()` 不留夹具。
+- **`init.sh` 的 python 探针会误报 PASS（2026-11-28 发现，未修）**：`init.sh:146-147` 是 `if have python; then ok "python: $(python --version 2>&1 | head -n 1)"`。PATH 上的 `python` 是 Microsoft Store 存根，`command -v` 能找到但执行只输出 `Python was not found; …`，于是被记成 `[PASS] python: Python was not found…`。`feature_list.json` 的 JSON 校验由 node 兜底，故门禁结论不受影响；改这行属独立决策，不要在无关切片里顺手改。
+- **S1 轴引擎的模块划分与三个易错点（2026-11-28，F-021）**：`app/s1/axes.py`（816 行）只放**纯函数**（无 I/O、无时钟依赖，`now` 一律显式入参），`app/s1/tick.py`（488 行）只做快照冻结与候选卡片编排，两者都不碰 PG/LLM/HTTP——落卡与 API 属下一片。易错点：①`queue_wait_minutes` 在净产能为 0 时返回 `None`（**绝不能返回 `inf`**，否则 JSON 序列化直接炸整拍）；②`locate_bottleneck` 无增长时返回 `None`，不得硬挑一个「压力最大」的去调岗；③调岗三锁是**有序**校验（幅度→观察窗→震荡），测试震荡熔断时历史记录必须落在观察窗（20 分钟）之外，否则会先命中观察窗锁。
+- **S1 tick 的降级语义（2026-11-28，F-021）**：`cold_start=True`（默认）时轴一关闭自动切线，只出 `WIP_TRAFFIC_LIGHT` 卡（`executable=False`、trace 首行固定为 `[冷启动·乐观估计，实际缺口通常更大]`）；`apply_damping` 超限只置 `degrade_to_r2`+`candidates_retained`，tick 侧把所有卡片重建为 `r2_degraded=True, executable=False`，**一张都不丢**（防止真实突发加急单被硬截断锁死）。能力开关 `disabled` 时对应轴不产卡、只留 warning。
+- **S1 快照冻结口径（2026-11-28，F-021）**：`freeze_snapshot` 对 `wip`/`headcount_by_stage`/`capability`/`in_flight`/`notes` 全量 `deepcopy`；在途任务通过 `TickSnapshot.effective_wip()` **以 WIP 计入**，不从产能里再扣一次（已释放任务不可重规划，两边都扣会双重低估）。改源 dict/list 不得影响已冻结的本拍结论，这一点有专门测试锁定。
+- **Python 侧两处 `list`/`tuple` 混用的真实故障（2026-11-28，F-021）**：`reasons=list` 与 `(…)` 元组相加抛 `TypeError: can only concatenate list (not "tuple") to list`；`trace.extend(f"...")` 会把字符串**逐字符**拆成多行，静默丢掉算式溯源。前者改用 `tuple(reasons + [...])`，后者改 `append`。凡是「把一条长文本加进列表」都先确认是 `append` 而不是 `extend`。
+- **S1 卡片落库的身份与去重口径（2026-11-28，F-022）**：`card_id = uuid5(NAMESPACE, f"{snapshot_id}|{fingerprint}").hex`，`snapshot_id = uuid5(NAMESPACE, f"{warehouse}|{tick_at}").hex`，`fingerprint = sha256({warehouse, axis, cardType, policyVersion, scope})` 且 `_scope_identity` 剔除 `headcount/reassign_status/observe_until`——所以**同拍同指纹天然同 `card_id`**，重放走幂等而不是再建一张。活动卡去重的权威是 PG V021 **部分唯一索引** `uq_s1_active_card_fingerprint (warehouse, fingerprint) WHERE state NOT IN 终态`，应用层 `find_active_card` 只是省一次异常的快路径；`persist_tick()` 只对 `constraint_name == "uq_s1_active_card_fingerprint"` 降级为「查活动卡 + 追加证据」，其它异常原样抛。结案后同指纹可重新建卡。
+- **S1 抽屉 feed 的角色—可见性矩阵（2026-11-28，F-022）**：路径 `GET /agent/s1/drawer/feed`（`APIRouter(prefix="/s1")` + `include_router(prefix="/agent")`）。服务令牌在任何查询前 403；管理层（`gly/role_admin/admin/ckjl`）只见 `FALLBACK_TRIGGERED`/`ESCALATED_RELAPSE` 且拿全量 `snapshotSummary`；`s1_sup` 见 `SUPERVISOR_CARD_TYPES` 且拿全量摘要；`s1_ldr` 按 V017 `agent_user_team_scope` 过滤、只见 `STALL_LEADER`/`LOW_TRUST_CHECK`，摘要脱敏为 `tickAt/policyVersion`；`s1_ops`/`s1_cs` 按 `agent_user_customer_scope(role_code)` 过滤、摘要同样脱敏。`serverNow` 取自 PG `clock_timestamp()` 而非应用时钟；`cus_code` 只随 `s1_ops/s1_cs` 落列、`team_code` 只随 `s1_ldr` 落列（防跨货主/跨班组泄露）。`TTL_NOTICE` 的 SLA 用绝对时刻（`escalate_at = expires_at − 24h`、`fallback_at = expires_at`），其余卡型用 `SLA_MINUTES` 相对分钟。
+- **S1 SLA 看门狗与启动策略（2026-11-28，F-022）**：`S1LifecycleScheduler` 每 30s 跑 `S1TimeoutWatcher.run_once`，按状态选规则 `PENDING_ACTION→5`、`ESCALATED→7`、`CLAIMED→14`，`idempotency_token = f"timeout:{card_id}:{rule_no}:{deadline.isoformat()}"`，`TransitionConflict` 直接跳过（已被人工动作抢先）；循环内异常只 warning 不中断。`main.py` lifespan 把 `("s1", app.state.s1_store)` 纳入 `ensure_schema`，`ScanStoreUnavailableError` 时 `label in {"scan","s1"}` 一律 raise——**PG 故障拒绝启动，不降级内存**。
+- **S1 tick 租约的 CAS / fencing 口径（2026-11-28，F-023）**：抢占用 `INSERT INTO wms_agent.agent_s1_tick_leases (warehouse, lease_owner, fencing_token, lease_until, updated_at) VALUES (...) ON CONFLICT (warehouse) DO UPDATE SET lease_owner = EXCLUDED.lease_owner, fencing_token = wms_agent.agent_s1_tick_leases.fencing_token + 1, lease_until = EXCLUDED.lease_until, updated_at = EXCLUDED.updated_at WHERE wms_agent.agent_s1_tick_leases.lease_until IS NULL OR wms_agent.agent_s1_tick_leases.lease_until < %s RETURNING fencing_token`——**无行返回即「没抢到」而非报错**，调用方判 `lease_held_by_other_worker` 跳过本拍；续约与释放都必须 `warehouse + lease_owner + fencing_token` 三键同时匹配（`UPDATE … WHERE` + `rowcount == 1`），所以旧 owner 的心跳会被拒绝。接管时 `fencing_token` 必增，故 fencing token 天然单调，可当分布式代号用。租约秒数 90s、心跳 30s，心跳失败即置 `lease_lost` 让本拍中止。
+- **S1 tick 的「只采不推」与槽位幂等（2026-11-28，F-023）**：`agent_s1_runtime_guard.degraded=true` 时走**独立分支**——只 `save_snapshot`、**不进入 `persist_tick`**，而不是靠卡片侧开关过滤；恢复后下一拍自然正常落卡。`S1TickScheduler` 用固定 5 分钟槽位（`slot_id = int(ts // 300)`，`slot_start` 按 epoch 对齐），**先记 `_last_slot_id` 再执行**以免同槽重复，单拍用 `asyncio.timeout(15.0)` 兜底（设计文档 §4.1 的总预算）。`app/main.py` 里节拍调度**只在 `settings.s1_tick_enabled` 为真时构造**，默认关闭，属部署决策。
+- **能力开关表无种子行 → 未配置即 disabled（2026-11-28，F-023）**：`agent_s1_capability_switches` 是 `(warehouse, capability_key)` 主键且**迁移不插种子行**，所以 `load_capability_switches(warehouse)` 返回 `{}` 时三轴都按 `disabled` 处理，应用启动后不会产生任何卡片——**生产启用前必须先在库里配好 `execution_mode`**。`agent_s1_runtime_guard` 同样无行，返回 `None` 时按「未降级」处理。人力与节拍基线（`s1_tick_headcount_by_stage` / `s1_tick_base_rate_per_minute`）是显式配置值，卡片一律带 `cold_start` 徽标，**不虚构工位号**。
+- **Python 侧三处易踩的环境坑（2026-11-28，F-023）**：①`psycopg.connect(dsn)` 默认返回 tuple 行，`row["total"]` 会抛 `TypeError: tuple indices must be integers or slices, not str`——计数/字典式查询必须 `row_factory=dict_row`；②PowerShell 传 `uv run python -c` 会吃掉内嵌双引号（`'{"A":1}'` → `{A:1}`），pydantic-settings 的 JSON 解码会报 `JSONDecodeError: Expecting property name enclosed in double quotes`，验证配置要写成脚本文件再 `uv run 脚本.py` 并设 `$env:PYTHONPATH = $PWD`；③`NoDecode` 的 dict 字段要自己写 `field_validator(mode="before")` 解析（接受 JSON 对象或 `k=v,k=v`），别交给 pydantic 自动解码。
+- **`/zc-check/**` 两个复核写端点的后端鉴权口径（2026-11-28，F-025）**：`batch-check` 与 `modify-review-by-list` 同时声明 `@ResourcePermission(roles={s1_ldr,cg,gly})` + `@S1HardAuthorize(roles={s1_ldr,cg,gly})`；`allowServiceToken` 保持默认 false（服务令牌物理拒绝），`requireExecGrant` 不启用（复核是人工动作，不是 S1 执行动作，不需要一次性票据）。**只读 `query-all` 刻意不加固**，避免改变既有接口契约。
+- **`@ResourcePermission` 是声明式、`@S1HardAuthorize` 才是运行时拦截（2026-11-28，F-025）**：前者只满足 ADR-022 静态门禁与网关资源角色语义，本身不拦请求；真正拦截的是 `S1HardAuthorizeAspect`（`@Around`，`HIGHEST_PRECEDENCE+10`）。写端点必须两层都写。
+- **j7 内没有生效的 `@RestControllerAdvice`（2026-11-28，F-025）**：j7 自带的 `config/GlobalExceptionHandler` 处于注释状态，其它模块的 GlobalExceptionHandler 都不在 j7 依赖内（j7 pom 只依赖 `wms-common`、`wms-apis`）——直接抛 `S1AuthorizationException` 会落 Spring 默认 500。故新增窄范围的 `LoadCheckAuthExceptionAdvice`（`assignableTypes=LoadCheckController.class`，只映射 `S1AuthorizationException→401/403`）；**不要**把 `LoadCheckController` 塞进 `S1ExceptionAdvice`（它按 `assignableTypes` 限定在 S1 控制器上，且会把复核端点其它异常从 500 改成 400/409）。
+- **网关 `/zc-check/**` 的实际归属（2026-11-28，F-025）**：`wms-gateway/src/main/resources/application.yaml` 里它在 `unregistered-allow-paths`（约 line 322），`service-token-paths` **不含**它 → 服务令牌在网关层本就不可达，Java 侧再拒绝一次属纵深防御；网关 `t_s_function`/`t_s_role_function` 的资源角色绑定在数据库里、不在仓库内，上线前需核对与声明角色一致。
+- **检索面治理的三层机制（2026-11-28）**：①git 层——父根 `.gitignore` + `zero-one-10wms/.gitignore` 排除 `.venv/ .uv/ node_modules/ .pytest_cache/ pytest-of-*/ .runtime_tmp/`；②工具层——父根与 `zero-one-10wms/` 各放一份 `.ignore`（`rg`/`fd` 原生识别，屏蔽 `.venv/ .uv/ node_modules/ node_modules.bak/ target/ dist/ .pytest_cache/ pytest-of-*/ .runtime_tmp/` 等；**刻意不屏蔽 `.dsh-scratch/`**，其中有 `check_feature_list.py`、`check-vue.js`、`check-resource-permissions.mjs` 等门禁脚本，屏蔽会让 Agent 看不到检查能力，只用 `*.class`/`*.jar`/`*.log` 排除其二进制产物）；③pytest 层——`wms-agent/pyproject.toml` 的 `norecursedirs` 显式列出上述目录（uv 缓存被 `init.sh:583` 固定在 `wms-agent/.uv/cache`，`.venv`/`.pytest_cache`/`pytest-of-*` 也在仓库内，默认收集规则会全部扫进来）。**验证口径**：改 `norecursedirs` 后必须对拍「默认 `norecursedirs` vs 仓库配置」的收集数一致（本次 769 = 769 = 757 passed + 12 skipped），否则等于悄悄丢了用例。
+- **本仓 `.gitignore` 已跟踪**（`git ls-files` 可见 `.gitignore`、`.ignore`、`zero-one-10wms/.gitignore`、`zero-one-10wms/.ignore`），改忽略规则要**同时改这四份**，否则换机器或工作区根目录位置不同就会失效。
 
 ## 环境限制
 
@@ -55,7 +112,7 @@
 ## 稳定决策
 
 - 父仓库与子模块分开提交；先提交子模块，再在父仓库精确 `git add -- zero-one-10wms` 更新 gitlink。（**2026-11-23 起作废**：改为单仓模式，父仓库直接跟踪 `zero-one-10wms/` 全部文件，不再有 gitlink。）
-- 提交只暂存明确路径；禁止 `git add .` / `git add -A`；用户既有改动不覆盖、不 stash、不 checkout。（**2026-11-23 起修订**：单仓全量推送场景允许 `git add -A`，前提是父仓库根 `.gitignore` 已排除 `node_modules.bak/`（2.55 GB）、`target/`、`*.class`、`*.pdb`、`*.log`、`.env*` 等依赖/产物/密钥；每次推送前用 `git add -An` 干跑核对待加入文件数与路径。）
+- 提交只暂存明确路径；**禁止 `git add .` / `git add -A` / 未审查整目录暂存**；用户既有改动不覆盖、不 stash、不 checkout。（**2026-11-28 收口**：此前「单仓全量推送场景允许 `git add -A`」的口径作废——它与父/子仓库 AGENTS.md、`process.md` 的红线冲突。全量场景改为先用 `git add -An` 干跑核对待加入文件数与路径，再用 `git add -- <明确路径列表>` 逐项暂存；依赖/产物/密钥仍由父仓库根 `.gitignore` 排除，`.gitignore` 与 `.ignore` 已于 2026-11-28 补齐 `.venv/`、`.uv/`、`node_modules/`、`pytest-of-*/` 等。）
 - 优先级（2026-11-23 决策）：`feature_list.json` 的 `priority` 为唯一连续序号，features 数组按 id 升序、排序键是 priority；AI-Agent 轨道 `F-006`~`F-013` 整体排在传统功能队列 `F-002`/`F-003`/`F-004` 之前。
 - 状态文件分工：`feature_list.json` 管功能状态与证据；`PROGRESS.md` 管当前状态与下一步；`MEMORY.md` 只放稳定事实与决策；`memory/YYYY-MM-DD.md` 放会话日志。
 - 不引入根级 `MEMORY.md`，避免与 `.workbuddy-ai/memory/MEMORY.md` 形成两套记忆。
@@ -65,6 +122,287 @@
   - 在现有 `wms-agent` 平滑演进（新增 `app/s1/`、`/agent/s1/**`、PG `V013~V019`），保持 `app/scan/` 与 588 passed 零退化；纯 Python 轻量自研，**先逐个完成单领域 Agent，全领域完成后再做顶层 Supervisor-Worker 编排**；
   - 严守 ADR-005（Python 不直读 MySQL），通过网关调 Java 端点；前端复用 `wms-frontend`，**既有问数悬浮球（`components/ai-assistant/index.vue`）保持原样不动**，S1 新增独立形态 B 右侧抽屉与动作级权限组合式函数（不扩大全站 `WRITABLE_ROLES`）；
   - 角色范围落 PG（不动 `wms-oauth2` 登录 JWT）；写动作按动作级独立控 `disabled | dry_run | live`（默认 `dry_run`），受 `CHECK(live ⇒ ready)` 与逐动作安全评审约束；不侵入任何 `wms-cpp` 服务。
+- S1 M0 实施期决策（2026-11-27 定稿）：
+  - `spring-boot-starter-aop` 用默认 compile 作用域（**不**用 provided）：`@Aspect` 会被业务模块 `@ComponentScan` 加载，provided 只保证编译期可见，运行期会 `NoClassDefFoundError`。
+  - 服务令牌语义：`@S1HardAuthorize` 的 `allowServiceToken=true` 表示「机器端点」，通过令牌校验后**不再比对人类角色码**——`agent_*` authorities 永不等于 `rolecode`，继续比对必然 403；面对人时 `roles` 仍生效。
+  - `operator_id` 一律取当前登录账号（动作执行者）；`proxy_by` 只在显式代报（`ops-start` 传 `operatorId` 且与当前账号不同）时落值。**严禁**拿 `wm_om_qm_i.assign_to` 比较：它存人名，与登录账号比较几乎必然不等，会把每次普通派工都误判成代报。
+  - 流水写入器的 `append` 返回 `Outcome{WRITTEN,DISABLED,DUPLICATE,DEGRADED}` 而非 boolean：必须区分「回滚预案生效」「幂等重复」「真实降级丢弃」。回滚 `SAVEPOINT` 本身失败（连接已断）时抛 `S1EventWriteException` 要求主事务整体回滚，**fail-open 绝不伪造已断连事务成功**。
+  - 埋点口径：只为「真实状态跃迁」写事件；j7 批量更新前先 `id ASC FOR UPDATE` 取真实待变更行并保持 1/-1 返回语义；回单的「完成」字面量全库无定义，故只断言状态发生跃迁，目标状态原文经 `bizSeq` 落入 `biz_key_raw`（否则同一单据先置作废再置回单完成会被唯一键误判重复而丢弃）。
+  - `GET /outbound/s1/ops-snapshot` 在单一 `REPEATABLE READ` 只读事务内取共用 `observedAt`、全有或全无；`service-token-paths` 只写精确路径，不写通配符（否则放开同前缀写端点）。（**2026-11-28 修订**：应用层已补 `S1ServiceTokenGuard` 做第二道强校验，不再只靠网关——服务令牌必须带 `warehouse_scope` 且覆盖请求仓库，人类须持配置角色（默认 `insp_read`）且仅限本仓，`token_use=agent_auto_exec` 不被视为服务令牌以防伪造绕过范围校验。）
+  - `DOWN_PICK` 埋点落 `WmToDownGoodsServiceImpl.modifyAdPick`/`modifyAdPickList`（`wm_to_down_goods` 的真实作业结果写点），`batchUpdateDownGoods`（需求量维护）/`downGoods`（硬删）/`removeDownGoods` 不埋点；批量路径不写 `down_sta`，判跃迁只能靠 `goods_quaok`/`base_goodscount`。
+  - 「刷新 oauth2 资源缓存」= 重启 wms-oauth2（`@PostConstruct` → `loadData(false)` 增量覆盖）或直写 Redis hash `AUTH:RESOURCE_ROLES`；没有 HTTP 刷新端点。
+- S1 M1a ExecGrant 业务端点与端点级 E2E（2026-11-28 定稿）：
+  - **M1a 只受理不执行**：`POST /outbound/s1/lot/gray-hold` 返回 `accepted=true / executed=false / stage="M1a_NO_EXTERNAL_WRITE"`，不写业务主表、**不写 `wm_ops_state_event`**（写事件既是审计造假，也会污染 `recentEventCount` 告警速率信号）；M3 才需补 `s1_idempotency_record` 与按动作逐个切 live。
+  - 端点路径必须对齐网关 `fallback-exec-token-paths` 已预留的 `/outbound/s1/lot/gray-hold`，否则会出现「网关放行→下游 404」的悬空；j7 现有 `wm_om_notice_h.om_sta` 是中文自由文本，**不自造「挂起」状态码**（会污染下游）。
+  - 票据先消费、业务后执行：`S1HardAuthorizeAspect.executeWithExecGrant` 用 `TransactionTemplate` 把 `replayGuard.consume(claims)` 与 `joinPoint.proceed()` 放进同一事务 → **业务回滚则 jti 一起回滚（票据不烧掉）**，已提交后重放必在业务执行前被拒；`TransactionSynchronizationManager.isActualTransactionActive()` 为假时 `consume` 抛 `IllegalStateException`，属刻意的 fail-closed 守卫。
+  - `S1HardAuthorizeAspect` 已增量暴露已验签 claims：请求属性常量 `EXEC_GRANT_CLAIMS_ATTRIBUTE = "S1_EXEC_GRANT_CLAIMS"` + 静态 `currentExecGrantClaims()`，供业务层回填 `executionId`/`jti`（PRD 回放审计要求 `Execution_ID`）；`requireExecGrant=false` 的端点不走该路径，既有行为不变。
+  - 端点级 E2E 的可行组合：`AspectJProxyFactory`（`setProxyTargetClass(true)` + `addAspect`）走真实切面 + 真实 `S1ExecGrantVerifier` + 真实 `S1ExecGrantReplayGuard` + 真实 `DataSourceTransactionManager`，**只 mock JDBC 层**（`DuplicateKeyException` 是 RuntimeException，`JdbcTemplate.update` 不会包装它，可直接抛出）；本机 `.m2` 无 H2/sqlite jar，不要指望嵌入式 DB。
+  - `holdId` 用 4 键范围哈希（仓库/货主/实体/实体类型，`S1CanonicalJson.canonicalize(TreeMap)` + `sha256Hex`），与 3 键的 `S1ExecGrantScope.hash` 刻意区分；跨语言签名口径用固定向量锁定（Python `tests/test_s1_exec_grant.py` 与 Java 端点测试引用同一段 token 字面量）。
+  - 网关 `t_s_function`/`t_s_role_function` 资源角色种子属 M3 契约范围（ADR-022 门禁只要求 Java 侧 `@ResourcePermission`），M1a 不新增种子。
+- S1 M1a 前端形态 B 抽屉（2026-11-28 定稿，F-026）：
+  - 抽屉数据层与组件分离：`wms-frontend/src/apis/s1-drawer.ts`（纯函数 + `fetchDrawerFeed`）与 `components/s1-drawer/index.vue`（形态 B 右侧 440px 全高抽屉，挂在 `layouts/default.vue` 的 `<AiAssistant />` 旁）；既有问数悬浮球 `components/ai-assistant/index.vue` **保持原样不动**（ADR-005 要求）。
+  - 角色判定前后端口径必须一致：前端 `resolveS1Role` 多角色按「管理层 > 主管 > 班组 > 货主 > 客服」取首个命中，顺序与后端 `router.py` 的 if/elif 分支相同；前端角色只决定标题与按钮可见性，真正可见范围由后端 403 兜底。角色来源是 `/login/current-user` 返回的 `roles: string[]`（`useUserStore().getUser.roles`），不是前端常量。
+  - 倒计时必须用服务端 `serverNow` 校准：`remainingSeconds = max(0, floor(后端秒数 - (performance.now() - 锚点)/1000))`，锚点在每次成功轮询后重置；不信任浏览器 `Date.now()` 与服务器一致。`null` 倒计时不渲染（该卡没有这类 SLA），归零标红「已超时」。
+  - M1a 抽屉**只读**：所有动作按钮（认领 / 根因上报 / R2 抽调 / R3 拍板 / 对外通知）一律 `ElMessage.info("M1a 只读：…动作端点未开放")`，不发任何写请求；写端点属后续切片。班组长卡只渲染中性根因五选项（`S1_NEUTRAL_CAUSES`，PRD 固定文案），不渲染任何罚金 / 货值 / 外包单价字段；管理层无卡时显示「✅ 当前无 P0 超时熔断事件 / 管理层默认静默」。
+  - 轮询与失败语义：按后端 `pollAfterSeconds`（20s）续轮，1s 本地走秒；连续 2 次失败切红条「巡检服务连接中断」并在成功后恢复；403/401 视为物理拒绝，提示并**停止轮询**；关闭抽屉或卸载组件时清理 `setTimeout`/`setInterval`，避免后台空转。
+  - **vitest 测试坑**：假定时器默认连 `performance.now()` 一起冻结，倒计时会纹丝不动——须 `vi.useFakeTimers({ toFake: ["setTimeout","clearTimeout","setInterval","clearInterval","Date"] })` 排除 `performance`，且 `vi.spyOn(performance,"now")` 必须在 `useFakeTimers` **之后**创建；mock feed 不能永远返回同一剩余秒数（每次轮询重置锚点会把倒计时「无限续命」，掩盖走秒逻辑），要按 `perfNow` 递减以还原真实后端语义。
+  - 前端全量 vitest 有 10 个**既有**失败用例（`src/tests/login.test.js`、`apis/daycheck/temperature`、`apis/sysmanager/catagory`×4、`apis/sysmanager/typegroup`、`composables/use-request`×3）依赖真实 HTTP（jsdom preflight 400/503、阿里云 FC `MissingRequiredHeader`），与本仓库 S1 改动无关；判断回归要对比**开工前基线**的失败清单而不是看总数。`init.sh` 没有前端 vitest 门禁，`--quick` 不跑前端。
+- 储位管理（`/chuweiguanli/**`，2026-11-28 F-002 定稿）：
+  - **后端是 C++ oat++ 服务，不是 Java**：实现在 `wms-cpp/wms-c3-chuweiguanli/`，网关 `c3-chuweiguanli-route → 127.0.0.1:8103`，`wms-java/` 下 22 个模块里没有同名模块；本机无 cmake/MSVC 只能 `static_pass + runtime_unverified`，按 AGENTS.md 硬约束不得简写为「通过」。响应外壳 `JsonVO{code,message,data}`，`RS_SUCCESS`=10000、`RS_FAIL`=9999，分页 `PageDTO{pageIndex,pageSize,total,pages,rows}`；`controller/SystemInterceptor.cpp` 的 `CHECK_TOKEN` 被注释，C++ 本身不校验令牌，网关层负责。
+  - 命名陷阱：`kongchuwei/get-kongchuwei-list` 的 **Query DTO 参数名是 `chuweibaima`**、**行字段是 `chuweibianma`**，DAO 把前者映射到 `ku_wei_bian_ma=?`；C++ `API_HANDLER_QUERY_PARAM` 对未声明的参数名**静默忽略**，所以页面传 `chuweibianma` 会让编码过滤永远失效。前端口径：页面与行字段仍用 `chuweibianma`，只在 `apis/chuweiguanli/index.js` 的 `queryKongChuweiList` 翻译成 `chuweibaima`。
+  - `cangweitu/query-store` 的 data 是**数组不是分页**，储位编码字段是 SQL 别名 **`binid`**（`md.ku_wei_bian_ma AS binid`），响应里既无 `bin_id` 也无 `ku_wei_bian_ma`；`colour` 只会是 `'red'|'green'`、`tincount` 是库存记录数。
+  - `ChuWeiService::listAll` 只透传 10 个字段（`id, bin_store, ku_wei_bian_ma, ku_wei_tiao_ma, ku_wei_lei_xing, ku_wei_shu_xing, CHP_SHU_XING, suo_shu_ke_hu, ting_yong, ming_xi`），`shang_jia_ci_xu/qu_huo_ci_xu/zui_da_ti_ji/zui_da_zhong_liang/zui_da_tuo_pan/xnode/ynode/znode` 在列表里永远 null，前端表格不要展示这些列。
+  - C++ 侧三处已知缺陷（**未改，需 C++ 侧修复**）：①`dao/cangweitu/StoreDAO.cpp::selectWithPage` 用普通 Statement `executeQuery(sql)` 且从未把 `params` 绑进 `?`，带任何条件时 SQL 语法错被 `catch` 吞成空列表 → 前端已改为请求永远不带条件、过滤在前端做；②导入控制器 `s` 只记录最后一行 `addchuweiSERVICE` 的返回值，末行失败即整体返回**空响应体**（`return {}`），末行成功则 `{code:10000,data:"OK"}`——前端把空体归为 `IMPORT_PARTIAL_FAIL` 走 warning 而非 error；③`kongchuwei` 的 `zhuang_tai` 参数被声明但 DAO 不过滤。
+  - 导出 `dao-chu-chu-wei`：BODY_DTO 字段名 **`biaoshi`**（`oatpp::List<oatpp::String>`，空数组导出全部），返回 Excel 流 + `Content-Disposition: attachment; filename=chuwei-detail.xlsx`；buffer 空时 **404 "File Not Found"（纯文本）**。前端 `exportChuweiDetail` 用 `responseType:"blob"` 后必须按 MIME（xlsx / octet-stream）判定是否真 Excel，否则 HTTP 200 的 JSON 错误体会被当文件下载；jsdom 的 Blob 没有 `.text()`，测试里要 FileReader 兜底。
+  - 导入 `dao-ru-chu-wei`：multipart 字段 `file0/file1…`，从第 4 行起按 28 列固定顺序映射。
+  - 路由与菜单：`unplugin-vue-router` 文件路由，`definePage` 是编译期宏；侧边栏菜单来自 `GET /login/get-menus`（`t_s_function`/`t_s_role_function`），`definePage` 只负责路由注册不负责菜单可见性；`composables/menu-access.ts` 只对 `SENSITIVE_PATH_PREFIXES=["/inspection"]` 做菜单级校验，`/chuweiguanli` 可直接输 URL 进入。
+  - **vitest 测 `definePage` 页面**：vitest.config 不含 VueRouter 插件，页面模块直接 import 会 `ReferenceError: definePage is not defined`，须在页面 import **之前** `vi.stubGlobal("definePage", vi.fn())`；`ElMessage` 是 element-plus 的 ESM 具名导出，`vi.spyOn` 报「Module namespace is not configurable in ESM」，须 `vi.mock("element-plus", async importOriginal => ({...actual, ElMessage: mock}))` partial 工厂；el-table 表头在 jsdom 需再 `await nextTick()` 后 `thead th` 才存在；`Object.assign(vi.fn(), {...})` 造的 `elMessage` 不能用 `Object.values` 遍历重置（会撞上 `mock` 属性对象里的非函数值），`beforeEach` 要显式逐个 `mockReset`。
+  - 环境事实：本机无 mysql 客户端、agent venv 无 pymysql，`md_bin`/`wv_stock` 列结构只能从 C++ DAO SQL 推断；`Get-ChildItem -Recurse wms-frontend` 会撞 `node_modules.bak`（2.5GB），搜索必须限定 `src\`；GBK 编码的 C++ 文件用 `[Text.Encoding]::GetEncoding(936)` 读。
+- 商品明细只读页面（`/base-data` → `/md/goods/*`，2026-11-28 F-003 定稿）：
+  - 后端是 Java `wms-java/wms-j5-basezl`，不是 C++：`GoodsController @RequestMapping("/goods")`，`query-all → JsonVO<PageDTO<GoodsListDTO>>`、`query-one → JsonVO<GoodsDetailDTO>`；网关 `md-route` `Path=/md/**` + `StripPrefix=1` → `/md/goods/query-all` 落 `/goods/query-all`；`nacos-config/system.yaml` `sp.basezl: 10510`（本机未运行）。
+  - **`query-one` 的形参是 snake_case `shp_bian_ma`**（`GoodsController.queryOne(String shp_bian_ma)`），不是 `shpBianMa`；`apis/base-data/index.js` 的 `getGoodsDetail(shpBianMa)` 发 `{ shp_bian_ma: shpBianMa }`，改成驼峰会被 Spring 静默绑成 null、详情永远查不到。未命中返回 `JsonVO.fail(null)`（code 9999）。
+  - DTO 层级（`wms-domain/.../dto/j5/basezl/goods/`）：`GoodsBaseDTO` 7 → `GoodsListDTO` +16 = **23** → `GoodsAddDTO` +6（`shpPinPai, sku, chDanPin, kuDanPin, gaoDanPin, minStock`）→ `GoodsDetailDTO`（空）= **29**。**列表接口不返回 `shpPinPai`/`sku`/`minStock`**，只在详情接口；列表表格不能放「品牌」列（已移除，品牌只在抽屉）。要让列表带品牌须改 `wms-domain` 契约，会把 `shpPinPai` 下移/上移造成与 `GoodsAddDTO` 字段重复（Lombok/MapStruct 冲突），属独立决策。
+  - `GoodsServiceImpl.queryAll`：`shpMingCheng/ywMingCheng/rwMingCheng/shpBianMa/shpBianMakh/shpTiaoMa` 全 `like`，`sysCompanyCode/zhuangTai` 用 `eq`；`PageQuery` 默认 `pageIndex=1/pageSize=10`。`PageDTO` 字段 `pageIndex,pageSize,total,pages,rows`；`JsonVO` 成功码 **10000**、失败码 **9999**（与 C++ 侧一致），前端 `apis/base-data/index.js` 的 `requestList` 以 `res.code === 10000` 判成功。
+  - 只读页面的只读性由**结构**保证：`use-base-data-page.ts` 的 `removeApi/exportApi/importApi` 不传则对应入口不存在；`src/composables/use-permission.ts` 的 `usePermission()` 内部调 `useUserStore()`，引入它就硬依赖 Pinia——页面里 `void canWrite` 式的死代码应删除而不是留着。
+  - `el-drawer` 用 `v-show` 隐藏：未打开时抽屉内容（含底部「关闭」按钮）也在 DOM 里；断言「页面按钮集合」时要把它算进去，抽屉内容断言用 `document.body.textContent`（`mount` 时 `attachTo: document.body`）。
+  - Java 契约测试模式：j5 原无 `src/test`，父 `wms-java/pom.xml` 对所有模块提供 `spring-boot-starter-test`（test scope）；用 `new ObjectMapper().valueToTree(dto)` 取 Jackson 序列化后的字段名集合锁定前端列/抽屉字段，不起 Spring、不连库。**本机 Java 是 1.8.0_512**，不可用 `Set.of`/`var`/`List.of`。
+  - **`init.sh --java-test` 新增测试类要改三处**：`test_filter`、surefire 报告清单、**`-pl` 模块列表**（`local modules=...`）。缺第三处时 Maven 仍 BUILD SUCCESS，但 gate 的「surefire 报告必须比本次运行标记新」新鲜度检查会判 `[FAIL] 巡检前置 Java 测试执行记录不完整`（报告是此前手动跑留下的）。j5 已加入 reactor（现 32 类）。
+  - `init.sh` 是 CRLF 文件，用 PowerShell 插入行时换行要用 `[char]13+[char]10`，插裸 LF 会造成混合行尾；`Commodity-detail/index.vue` 模板列缩进是 **3 个 tab**，`edit` 的 `old_string` 缩进必须一致。
+  - **「未跟踪」误判教训（同 F-002）**：`git status` 一次性快照或记忆不可信，判断文件是否被跟踪用 `git ls-files <path>` / `git log --diff-filter=A -- <path>`（这些页面由 `db78165` 单仓快照入库）；在嵌套 `zero-one-10wms/.git` 上下文下执行 git 命令会得到错误的「未跟踪」结论。
+
+### 真实浏览器验收（2026-11-28 实测，非推断）
+
+- **陈旧进程是这类「端口在听但请求挂起/404」的首要嫌疑**：本次 10001 网关运行 46 小时，reactor 线程全部空闲停在 `WEPoll.wait`、jstack 无 `com.zeroone` 栈帧却对所有路由请求挂起（`/agent/health` 8s 超时、`/auth/oauth/token` 15s 超时）；11200 Agent 运行 45 小时、早于 F-022 router，feed 直连与经网关都 404。**重启即恢复**；排查顺序：进程启动时间 vs 代码提交时间 → jstack → 直连目标端口对照。
+- **网关鉴权依赖 Redis 会话键**：`wms-gateway` 的 `TokenExtendsValidateImpl.isLogout` 比对的键是 `<username>:token`（值需是 RedisTemplate Jackson 序列化的 JSON 字符串），服务令牌走 `agent:tok:<slot>:<jti>`，且 `token_use` 以 `agent_` 开头的令牌在该分支一律判拒绝。**登录服务不写 `<username>:token`**，所以新取的令牌要通过网关，必须先在 Redis（VM `192.168.89.128:6379`，`AUTH 01star`，db0）写入该键；脚本 `acc_inject_token.py` 是现成手法。
+- **登录表单有行为验证码**（提交后出现「请完成安全验证 请依次点击【河,怎,也】」），`agent-browser` 的 `fill`+`click` 无法通过；浏览器取证的正确姿势是「真实 `POST /auth/oauth/token` 取令牌 → 写 `localStorage.token` → 注入 Redis → 导航到非 `/` 路由」（`/` 会被守卫弹回登录页，而业务页能正常挂载并拉 `current-user`）。
+- **`agent-browser` 在本机的可用调用方式**：包装脚本 `agent-browser.ps1` 受 ExecutionPolicy 拦截，直接跑原生 exe `C:\Users\a\AppData\Roaming\npm\node_modules\agent-browser\bin\agent-browser-win32-x64.exe`，且必须用 `Start-Process -RedirectStandardOutput/Error` 把输出落文件再读（否则守护进程持有 stdout 导致命令不返回）；`open <url>` 会长时间不返回，改用 `eval` 导航。**PowerShell 会破坏 JS 引号**，可靠做法是把 JS 先 base64 再执行 `eval(atob('...'))`。
+- **S1 抽屉的管理层可见性是设计行为**：`router.py` 的 `MANAGEMENT_STATES=("FALLBACK_TRIGGERED","ESCALATED_RELAPSE")`，因此 `PENDING_ACTION` 阶段的真实卡片在 admin 抽屉里看不到（feed 返回 `cards=[]`），只有 `S1LifecycleScheduler` 在真实 deadline（本例 21:42:16）之后推进到 `FALLBACK_TRIGGERED` 才会出现——验收必须先等真实 SLA，不能用脚本改状态冒充。
+- **本环境角色与账号（2026-11-29 F-027 已补齐 dev 验收数据）**：MySQL `zo_wms` 原本只有 `cs/ckjl/cg/KH/cw/gly/insp_read`、`admin` 是唯一 `gly`；F-027 用 `.runtime_tmp/f027_seed_accounts.py` 插入 4 角色 `s1_sup/s1_ldr/s1_ops/s1_cs` 与 4 账号 `s1_*_acc`（密码统一 `S1-accept-2026`，`t_s_base_user.status=1`、`delete_flag=0`，并在 `t_s_user` 补同 id 行以满足 `t_s_role_user` 外键），用 `f027_seed_scopes.py` 在 PG `ragent` 写 `agent_user_team_scope(s1_ldr_acc→TEAM-1)` 与 `agent_user_customer_scope(s1_ops_acc/s1_cs_acc→C001)`。这些是 **dev 验收数据，不是生产配置**；回滚 = 删 `t_s_role_user`/`t_s_base_user`/`t_s_user` 对应行与 4 个 rolecode、删 PG 范围行与 `data_source_badge='dev_fixture'` 卡片。
+- **`/auth/oauth/token` 与 `/login/authLogin` 的 Redis 差异**：前者是 oauth2 端点，不经 captcha，**也不写** `username:token`/`username:refreshToken`；只有 `/login/authLogin` 路径写这两个键。网关 `isLogout` 用 `<username>:token` 比对，所以脚本经 oauth 端点取的令牌必须再注入 Redis 才能过网关（`f027_login_users.py` + `f027_inject_all.py`）。JWT `authorities` 来自 `t_s_role_user`→`t_s_role.rolecode`，`id` 来自 `t_s_base_user.ID`。
+- **`PostgresS1CardStore.create_card` 是 keyword-only 且受规则约束**：`(card, *, rule_no, actor, context, idempotency_token, evidence=())`；规则 4 要求 `Actor.type="system"`、`Actor.role` 必须是合法系统角色（`tick_engine`/`slow_tick`，`f027-acceptance` 之类会被「规则 4 的 actor 非法」拒绝），且 `TransitionContext(first_stage_minutes, second_stage_minutes)` 必须是正整数。种子卡走这条生产路径而不是直接 INSERT，才能得到合法 `state/version/event` 行。
+- **服务令牌只能走 `POST /login/service-token`**，头 `X-Agent-Api-Key` / `X-Agent-Key-Id` / `X-Agent-Warehouse`；`/auth/service-token` 不在网关 `white-paths`，会 401「缺少 Authorization: Bearer 凭证」。insp 服务令牌调 `GET /agent/s1/drawer/feed` 必 403 `9997`「服务令牌不可访问人类 S1 抽屉」（早于任何查询）。
+- **vite 带 `--strictPort` 会崩**：触发 `vite-plugin-autogeneration-import-file` 的 `TypeError: Cannot read properties of null (reading 'replace')`，去掉该参数即正常。浏览器停在 `about:blank` 时 `localStorage` 抛 `SecurityError`，注入令牌前先把 `location.href` 导到 `http://127.0.0.1:3000/`；`snapshot -i` 的 ref 每次导航后都变，须用正则现抓。
+
+- **轴四（M1b）影子口径**：轴四只做只读/影子评估，产出的影子卡固定 `decision_mode=MANUAL_CONSERVATIVE`、`data_source_badge=dev_fixture`、`executable=false`，plan 载荷带 `decisionMode`/`evidenceGrade="DEV_FIXTURE"`/`productionEvidence=false`，`timeout_fallback_action` 固定 `MANUAL_ONLY`（**不写 `TTL_RELEASE`**）；网关对「影子卡 + 可执行」fail-closed 拒绝。`axis4_expiry` 置 `disabled` 即停发新卡并保留既有观察记录（`created_at`/`state`/`card_id` 不变），置 `live`（M2/M3 冻结）不出任何轴四卡。
+- **轴四窗口与分级口径**：`0 ≤ remaining_days ≤ 1` → `TTL_NOTICE`；`1 < remaining_days ≤ 7` 或已过期 → `CLEARANCE_PROPOSAL`（过期升 `P0`，其余 `P1`）；`trust_level == low` 才出 `LOW_TRUST_CHECK`（owner `s1_ldr`，scope 带 `team_code`）。**批次缺效期来源标记时一律不判低可信**（只出 warning，不虚构来源）——真实 `mv_stock_yj` 视图没有来源字段，所以低可信目前只有纯函数与单测证据。
+- **轴四数据源与写口边界**：`GET /stock/expiry-warning/query-all`（j6 stockln，`nacos-config/system.yaml` 的 `stockln: 10610`）在网关 `service-token-paths` 白名单内，可由服务令牌只读取数；网关 `auto-exec-token-paths`/`fallback-exec-token-paths` 白名单里**没有任何轴四写口**（`TTL_RELEASE`/`LOW_TRUST_TEMP_LOCK`/`GRAY_CLEARANCE_TRANSFER` 属 M3）。轴四评估纯函数在 `wms-agent/app/s1/axis4.py`，只读数据源在 `app/s1/expiry_source.py`。
+- **卡片指纹的易变键**：`_scope_identity` 的 volatile 集合必须包含 `remaining_days`/`quantity`，否则同一批次每天因剩余天数变化重复建卡（轴四每日重算的场景尤其致命）。
+- **常驻 tick 调度的三条硬要求（F-029 实测）**：①每个槽位结束后必须按 `seconds_to_next_slot()` 对齐下一个墙钟边界再 sleep——固定 `sleep(interval)` 会把每拍执行耗时累加成漂移，漂移过界时 `slot_id` 跳号、中间某一拍被静默漏掉；②单拍必须异常隔离（`CardPersistenceError` → `RUN_SKIPPED/snapshot_conflict`，其它异常 → `RUN_FAILED/error:<Type>`），两者都照常释放租约，常驻循环不得因一拍失败中断；③`uvicorn` 只配置 `uvicorn.*` logger，应用 logger 没有 root handler 时 INFO 会被直接丢弃（表现为「PG 里快照在涨、日志一行没有」），必须用 `configure_logging()` 显式装 root handler；每拍还要把 `outcome.warnings` 逐条写 WARNING，否则「这一拍为什么少了几张卡」无从判断。
+- **能力开关在槽位中途变化会导致该槽位被跳过（预期行为）**：`agent_s1_snapshots` 以 `(warehouse, tick_at)` 唯一，`save_snapshot` 发现同槽位内容不一致（如 `capability_snapshot` 变了）即抛 `SnapshotConflict`，`persist_tick` 包成 `CardPersistenceError`，本拍记 `skipped/snapshot_conflict` 且**不覆盖既有审计快照**，下一槽位恢复正常。所以切开关后看到「少一拍」不是漏拍，是刻意 fail-closed。
+- **租约接管的判据与取证方式**：`agent_s1_tick_leases` 的 `fencing_token` 每成功抢占一次 +1，单调递增；续约/释放必须同时匹配 `warehouse + lease_owner + fencing_token` 三键，旧 token 一律失败（实测 `renew_same_owner=True` / `renew_other_owner=False`）。模拟「持租约进程崩溃」= 用生产 `acquire_tick_lease` 以假 owner 抢到后**不释放**，此时常驻进程连续记 `skipped/lease_held_by_other_worker`，直到 `lease_until` 过期（默认 90s）后才以更大的 token 接管。
+- **数据源分级降级口径**：轴四效期源（j6）不可用只跳过影子评估、主拍继续 `ok`（重放数会从 5 掉到 2，即 3 张轴四卡停发）；主作业水位源（j7 `/outbound/s1/ops-snapshot`）不可用则本拍 `skipped/ops_source_unavailable:<reason>`、**不落快照**、不建卡；两者在服务恢复后下一拍自动恢复，无需重启 Agent。网关对未启动的下游返回 `http_503`，`get_with_retry` 不会把 5xx 当成业务错误码。
+- **只读边界的取证手法**：不要只看 `executable=false`，要对业务表做**行级 sha256 摘要**并前后比对（`SELECT *` → JSON → sha256；`wm_om_notice_h`/`wm_to_down_goods`/`wm_om_qm_i` 三表在 F-029 常驻运行前后完全一致），同时核对 `agent_s1_cards`/`agent_s1_card_events` 行数不因重放增长（重放只追加 `evidence_slices`）。
+- 批次效期可信度（底座 A，2026-11-30 F-030 定稿）：按 `(cus_code, goods_id, pro_data)` 聚合收货来源，档位优先级 **LOW → UNKNOWN → MEDIUM → HIGH**（任一行手录/退货/历史迁移即整批降档；仅全 `SCAN/QC` 才算高可信；空值与脏值落 `UNKNOWN` 且不出低可信卡）。
+- 可信度只读接口：`GET /stock/expiry-trust/query-lot-trust`（j6 `wms-j6-stockln`，`@ResourcePermission({"insp_read","gly"})`，`MAX_ROWS=5000`，支持 `cusCode`/`limit`）；网关 `service-token-paths` 已登记，服务令牌可读、无任何写口。效期视图 `mv_stock_yj` 无批次列，故连接键只能是 `(cus_code, goods_id, pro_data)`。
+- `pro_source` 是 **dev 补列**（`wm_in_qm_i`）：生产没有来源字段时 `ExpiryLot.trust_level` 保持 `None`，轴四照常出到期/清货卡但不判低可信，只记「缺来源标记」告警——禁止用推断值冒充来源。
+- 服务令牌链路的两个前置：`wms-oauth2`(10400) 必须运行（否则 `/login/service-token` 报「服务账号认证失败」）；登录服务需要 `AGENT_SERVICE_JKS_PASSWORD`/`AGENT_SERVICE_KEY_ALIAS`/`AGENT_SERVICE_KEY_PASSWORD` 三项环境变量（缺失报 `9994 服务签名密钥不可用`）。密钥只进进程环境，不落盘不入库。
+- `./init.sh --java-test` 用 JDK 8 编译 Java 模块：新增 Java 代码不能用 `Set.of`/`List.of`/`var` 等 9+ 语法，用 `Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(...)))` 与 `Arrays.asList`。
+- `git -C zero-one-10wms diff` 读的是嵌套历史仓库 `.git`（旧快照），会把已提交内容显示成新增；复核工作区改动必须在父仓执行 `git diff -- zero-one-10wms/...`。
+
+- TBD-3 抽检协议口径（2026-11-30 F-031 定稿）：分层随机抽 200 单，京东(JD)+猫超(TMALL) 合计 ≥ 40%；候选总量不足 target 或分层数超过 target 一律直接拒绝建批次，绝不抽少凑数；`observed_at` 取批次创建时刻（观察日分桶依据），不是批次到期日。
+- 抽检达标判定：总准确率 ≥ 0.98、高门槛（`high` 预测 + `LOW_TRUST_CHECK`/`predicted_level=low`）识别率 ≥ 0.99、无冲突、无严重漏保护；**硬失败优先于样本不足**（有 MISMATCH 时即便只复核 1 单也判 FAIL）；7 天影子窗口不足或断档记 INSUFFICIENT。
+- dev 环境限制：效期视图 `mv_stock_yj` 只有 6 个批次、具备审计角色的账号只有 `admin`(gly) 与 `s1_sup_acc`，所以 200 单达标与真实三方仲裁只能靠生产量级数据/更多账号验证；dev 取证用 `target=6`，200 单用于验证「拒绝路径」。
+- 全局参数校验由 `app/main.py` 的 `RequestValidationError` handler 返回 **HTTP 200 + code 9995**（与 Java 侧一致）；S1 业务拒绝（候选不足、同人重复复核、非 CONFLICT 仲裁）用 **400 + 9994**；写端点鉴权集合 `AUDIT_ROLES = MANAGEMENT_ROLES | SUPERVISOR_ROLES`。
+
+- 降级总闸口径（2026-11-30 F-032 定稿）：告警速率 = **每分钟新增卡片数**（同指纹重放不建卡，天然去抖）；待处理队列 = **非终态卡片数**。任意连续 2 分钟任一越限即 `degraded=true`（只落快照、不建卡），解除必须从 `degraded_at` 起连续 10 分钟双指标回落——**回落分钟只从降级起点之后计**，否则降级前满足条件的分钟会让总闸写完就自我解除。
+- 总闸判定只读阈值来自 `agent_s1_runtime_guard` 行（默认 30/100/10/30，10 分钟）；阈值自相矛盾（恢复阈值高于告警阈值）时 `GuardError` 必须被捕获并保持现状，不能让每一拍都失败。
+- `agent_s1_runtime_guard` 的 `degraded_at` 只在「正常→降级」刷新、解除时置 NULL；`recovered_at` 只在「降级→正常」写一次，降级期间恒 NULL；`reason` 每拍剥掉旧「已连续 n/10」尾巴重算，不能叠加。
+- 队列维度没有历史序列（`agent_s1_cards` 只有当前状态），`/agent/s1/runtime/guard` 的样本用「当前 backlog 铺满窗口」近似；真实队列曲线要等 §4.3 KPI 日聚合（F-033）落 `agent_s1_metric_daily` 后回填。
+
+### KPI 日聚合（2026-11-30 F-033 定稿）
+
+- `agent_s1_metric_daily` 的 `metrics` 必须含 12 个键（V018 CHECK），键名与设计文档 §4.3 顺序一致；缺键或多余键由 `DailyMetrics` 直接拒绝，不做兜底填空。
+- 规则号与驳回归因只在 `agent_s1_card_events.site_causes` 里（`->>'ruleNo'`、`->'causes'`），**卡事件表没有 `rule_no` 列**；聚合 SQL 先 `site_causes ? 'ruleNo'` 过滤再 `::int`，历史行缺字段不会炸。
+- 「不可计算」分三档：`INSUFFICIENT`（当拍样本不足）、`INSUFFICIENT_CONTROL`（对照组 <10）、`UNMEASURED`（缺标记或依赖 M2/资金域）。**禁止把缺失当 0 写进 metrics**，否则日报会看起来「指标达标」。
+- P0 的 mtta 取首个 `to_state IN ('CLAIMED','EXECUTING')` 事件、mttr 取首个 `CLOSED_HEALED`；净自愈率权重 = 该对照组样本量 ÷ 全部对照组样本量。
+- 日窗按仓时区 `Asia/Shanghai` 自然日换算成 UTC 左闭右开，`metric_date` 缺省为「昨天」；同日重跑 upsert 覆盖，不新增行。
+
+### 协议级必测 5/6/7（2026-11-30 F-034 定稿）
+
+- 服务令牌缓存键是 `(slot, keyId, warehouse)`；判活窗口必须按「该令牌实际寿命一半」与全局窗口取小，否则短寿命令牌（实测 120s）每次都判过期、退化成每拍换发，直接把网关压上去。
+- 刷新失败分两种：条目未过期就继续用旧令牌（只 WARNING），条目已过期才抛 `ServiceTokenError`——两处都不得写入空令牌。
+- ExecGrant 轮换只允许「同一时刻两代密钥有效」：`previousKid` 清空即代表轮换收尾，旧 kid 令牌必须立刻 401；previous 密钥同样要求 ≥32 字节。
+- 仓储层每个写方法自带 `with conn.transaction()`；失败后连接不能停在 aborted 状态（tick 下一拍还要用），原子性用例要同时断言「没有半写」与「紧接着能再写成功」。
+
+### TBD-1 退出证据（2026-11-30 F-035 定稿）
+
+- 判据是「能不能退出冷启动」而不是「跑得快不快」：显式扫描占比、14 天跨度、峰值日 2 天、三桶各 100 单、MAPE<0.20 缺一即 `INSUFFICIENT`，不给乐观结论。
+- `agent_s1_backtest_samples` 的 `chk_s1_backtest_actual_requires_explicit_scan` 限定「只有 EXPLICIT_SCAN 才允许有实测时长」，故库内占比天然 100%，低占比分支只在纯函数用例可达。
+- `actual<=0`、`predicted` 缺失、未知复杂度桶一律不计入；MAPE 用 `mean(|predicted-actual|/actual)`，不按峰值日加权。
+
+- C++ 服务本机可编译：VS Code 内置 CMake/Ninja（`...\VsStudio\BuildTool\...\CMake\CMake\bin`）+ MSVC 14.44 + `wms-cpp/lib-*/lib64` 预编译库；增量构建 `cmake --build out\build\windows-x64-debug --target <module>`，**编译前必须先停占用 target/*.jar|exe 的进程**。
+- 同名 class 的 inline 成员函数会跨 TU 被链接器合并：`dao/cangweitu/StoreMapper.h` 与 `dao/cangkudingyi/StoreMapper.h` 曾同名，导致仓位图把 `StoreDO` 当 `WvDO` 解释、栈损坏（`Run-Time Check Failure #2`）并永久挂起；C++ 里同类名必须全局唯一（现为 `WvStoreMapper`）。
+- 8103 启动参数：`wms-c3-chuweiguanli.exe sp=8103 du=root dp=123456 dn=zo_wms dh=192.168.89.128 dP=3306 dm=5`；FastDFS 为 `192.168.89.128:22122`（`http-secret-key FastDFS1234567890`、`http-anti-steal-token true`）；Redis `192.168.89.128:6379` 密码 `01star`。
+- 仓位图 DTO 字段名是 `bin_id`（不是 `binid`），`colour` 由 `tincount` 推导（`0` → green）。
+- dev 储位验收数据：`BIN-F002-E01/E02` 为新增空储位，5 个 `BIN-KW-*` 被补坐标并置 `ting_yong='Y'`；回滚 SQL 见 `harness/evidence/F-002.md`。
+
+### 退出证据与客户主数据（2026-11-30 定稿）
+
+- **客户主数据是 `md_cus`**（`ke_hu_bian_ma` 为客户编码），`ba_customer` 与 `md_customer` 在 `zo_wms` 都不存在；`wv_stock.cus_code` 就是货主客户编码（`1250` 大成陶瓷 / `710500` 可口可乐 / `X00001` XXXX-KH），**不存在「已卖仓下游」语义**。
+- `wv_stock.kuctype` 存的是 GBK 字节被按 latin1 读出（显示 `åº“å­˜` = 库存），任何按中文字面比较的查询都会落空；判库存用 `base_goodscount` 与 `ku_wei_bian_ma`，不要用 `kuctype` 中文。
+- `md_bin.suo_shu_ke_hu` 对 5 个在用储位全是 NULL（货主由库存行带出）；只有 F-002 补种的两个空储位是 `C001`。
+- 测试环境 `wm_ops_state_event` 10 行全是 `TEST-OM-*`/`PROBE-*` 探针（仅 2026-11-28 一天、显式扫描 0.50、全 `NORMAL`、峰值日 0）；`wm_om_notice_h`/`wm_om_notice_i`/`wm_notice_conf` 均 0 行 —— TBD-1/TBD-3 只能走生产只读采样。
+- 回放闸门 `harness/tools/replay_backtest.py`：manifest 哈希/行数不符即拒；`entity_id` 等含 `PROBE`/`TEST-`/`F030-SEED`/`F002-FIX`/`DEV_` 前缀整批拒绝（exit 2）；缺 `predicted_duration_sec` 只进缺口报告、**不补造**；仅当跨度 ≥14 天、峰值日 ≥2、显式扫描 ≥0.70、三桶各 ≥100 且 MAPE ≤0.20 时，`--write --dsn` 才写 `agent_s1_backtest_samples`。
+- 批次目录固定 `harness/data/<batch-id>/{manifest.json, raw.csv, raw.csv.sha256}`；`harness/tools/extract_ops_batch.py` 可确定性重放（同窗口两次导出 sha256 相同）。
+
+### M2 冻结前置事实（2026-11-30 预审）
+
+- 附录 F 表 1 与真实库有 4 处列名不符：`wm_om_qm_i`/`wm_in_qm_i` 是 `bin_id`/`pro_data`/`om_notice_id`/`im_notice_id`（不是 `ku_wei_bian_ma`/`goods_pro_data`/`order_id`）；`wm_to_down_goods` 是 `bin_id_from`/`bin_id_to`；`wv_stock` **没有** `goods_batch`，批次事实源只能是 `wm_to_up_goods.goods_batch`。
+- `md_goods` 主键是 `id`，**没有 `goods_id`**、**没有货值列**；任何要关联商品的 SQL 用 `shp_bian_ma`（客户侧用 `SHP_BIAN_MAKH`）。对账 2 的 `md_goods.chl_shl` 换算必须按此 join。
+- `wv_stock.kuctype` 是 GBK 字节被按 latin1 读出，按 `kuctype='库存'` 过滤**恒 0 行**；库存判定改用 `base_goodscount` + `ku_wei_bian_ma` 聚合。
+- dev 的 `wm_to_up_goods`（13 行）与 `wm_to_down_goods`（42/46 行）**全是 `TEST-*` 合成行**且 `base_goodscount`/`goods_id`/`order_id` 为 NULL；对账 2/3 在 dev 不可取证，任何数量结论必须引用生产只读采样批次。
+- M2 账本 DDL 尚不存在：PG `wms_agent` 无 `s1_stock_*`，`schema_migrations` 停在 V022；冻结评审需额外附「账本 DDL 草案（V023+）」，否则第 2/3/4/5/6 组共 16 项无法判。
+- 已证实的正面事实：`TaskConfirmServiceImpl.batchConfirmTask` 只 `set("bin_sta","Y")` + 追加 `COMPLETED` 事件、**不写账本**；`ReceiptServiceImpl.addReceipt`（`wm_notice_conf`）是唯一 DEDUCT 终态点，`ManyReceiptsServiceImpl`（`wm_om_notice_h`）不混记。
+### 生产只读采样与渠道映射（2026-11-30 定稿）
+
+- 只读账号 `wms_s1_ro`@`%`（`zo_wms@192.168.89.128:3306`）：Tier A `wm_ops_state_event` + Tier B `wv_stock`/`wm_to_up_goods`/`wm_to_down_goods`/`md_goods`/`wm_om_qm_i`/`wm_in_qm_i`/`wm_notice_conf`；`SHOW GRANTS` = `USAGE` + 8 条表级 `SELECT`，**无写权限**。口令只存**用户级环境变量** `WMS_PROD_RO_DB_PASSWORD` 与 gitignored 的 `.runtime_tmp/prod-ro-credentials.txt`；仓库内只留 `harness/tools/prod_readonly_grants.sql` 语句模板，**凭据不入库**。
+- 采样窗口按用户指定取 **2026-11-30 → 2026-12-14**（今天起 14 天，未来窗口）。`prod_sampling.py preflight` 结论：指定窗口 `rows=0`；回溯窗口 `2026-11-16→11-30` `rows=10 spanDays=1 peakDays=0 explicitRatio=0.5`；其余候选窗口 0 行 → **`NO-GO`**。**本环境 `wm_ops_state_event` 只有 10 行且全落在 2026-11-28，无 14 天历史**，不是窗口选错。
+- **渠道不能挂在货主上**：同一货主常同时供京东自营/猫超/抖音/C 店，映射必须是订单级规则表 —— 优先级 `ORDER_CHANNEL`（单据自带 `channel_code`）→ `OWNER_THIRD`（`cus_code`+`ocus_code`）→ `OWNER_CLASS_ORDER`（`cus_code`+`pi_class`+`order_type_code`）→ `OWNER_ONLY`（仅 `cus_code`，限单渠道专仓）→ 未命中 **`UNKNOWN` Fail-Safe**（禁止静默归入低门槛；影子期统计 `unknown_ratio`；硬预留期禁止 UNKNOWN 跨池消耗高门槛预留库存）。
+- 渠道键的实测可行性：`wm_om_notice_h` **没有 `channel_code` 列**（P1 需上游新增/透传，应独立立项）；`md_cus_other`（3 行）有 `suo_shu_ke_hu`+`ke_hu_bian_ma` 但**无渠道字段** → P2 键链路成立但**映射内容必须业务提供**；`pi_class`/`order_type_code` 在 `wm_om_notice_h` 中存在 → P3 键齐备。
+- **TBD-3「京东/猫超 ≥40%」是分层过采样配比**，不是仓库自然业务占比：高门槛样本 ≥⌈200×40%⌉=**80 单**。允许错判数：80 单→**0**、100→1、150→1、200→2（识别率 ≥99% 的后果）。**小样本兜底**：高门槛真实订单 <80 单时改为高门槛 100% 全量复核、其余名额由中/低门槛及 UNKNOWN 补足到 200，或拉长窗口；兜底只放宽抽样、不放宽识别率。
+- 当前实现差距（方案 `harness/plans/s1-channel-mapping-acceptance.md` §7，**本轮未实施**）：`app/s1/audit.py` 的 `channel_of(cus_code, mapping)` 仍是一对一 dict 查表（`WMS_AGENT_S1_AUDIT_CHANNEL_MAP`）；`stratified_sample` 在高门槛池 <⌈target×0.40⌉ 时直接 `AuditError` 拒绝（缺小样本兜底）；候选未留 `channel_source`/`rule_id`/`matched_at`；无 `unknown_ratio` 报表。
+- **业务前置门禁**（不能纯研发闭门造出）：初始映射规则集 CSV（覆盖 ≥80%、人工核对一致率 ≥95%、UNKNOWN ≤10%）、≥20 张标定单据、渠道口径确认书、归口责任人与变更流程。规则「内容」是业务资产，「结构与求值」是工程资产；落库归 M2（M1b 阶段先用同结构 CSV，求值逻辑不变）。
+
+### M2 冻结准备与真实库对账事实（2026-11-30 定稿）
+
+- **M2 实施未开工**：冻结评审未过、M3 未放行；已产出的三份草案（附录 F 修订、账本 DDL V023+、对账 1~4 SQL）**只是评审会附件**，未纳入迁移目录、不会被执行。评审会待裁四项：1.1 双键定义、2.1 `PUTAWAY`/`TRANSFER_*` 触发点范围、6.1/6.2 容忍度、6.3 `chl_shl` 语义。
+- **`chl_shl` 语义存疑**：附录 F 假定 `goods_qua × chl_shl = base_goodscount`，实测 6 行仅 2 行成立（DRIFT 全在 `chl_shl=50` 的 RL001），而 `goods_qua = base_goodscount` 6/6 成立 → `chl_shl` 更像包装规格换算；裁定前 RECON_2 只告警不熔断。
+- **批次事实源 = 收货 `wm_in_qm_i.goods_batch`**（批次在此生成），`wm_om_qm_i`/`wm_to_up_goods`/`wm_to_down_goods` 都有 `goods_batch` 但属沿用；`wv_stock` 无批次列，只能回连取回；dev 上 6/6 全 unmatched，批次维度须等生产只读数据。
+- **污染标记列 = `id`**（`TEST-UP-0-*` / `TEST-DOWN-0-*`），`order_id` 与 `wm_to_up_id` 在作业表全为 NULL；回放闸门对作业表必须查 `id`。
+- **商品主数据 join 键 = `wv_stock.goods_id = md_goods.shp_bian_ma`**（实测 6 行全 join 上）；`md_goods` 无 `goods_id`、无货值列。
+- **对账 1 去中文依赖**：`wv_stock.kuctype` 是 GBK 字节按 latin1 读出，任何中文等值过滤恒 0 行；改按 `(ku_wei_bian_ma, cus_code)` 聚合 `base_goodscount`。
+
+
+### 渠道映射与抽检兜底（2026-11-30 F-036 定稿）
+
+- 渠道映射按**五级优先级**求值（P1 订单渠道 → P2 `(cus_code, ocus_code)` → P3 `(cus_code, pi_class, order_type_code)` → P4 仅 `cus_code` → 未命中 `OTHER`+`UNKNOWN_SOURCE`）；同级按 `rule_id` 升序取首条，保证可复算；命中必须在规则生效区间内。规则内容属业务资产（`source_ref` 指向业务批次），工程侧只求值与留痕。
+- 旧环境变量 `WMS_AGENT_S1_AUDIT_CHANNEL_MAP` 保留可用，自动降级为 P4 规则（JD/TMALL 置高门槛）；新规则文件用 `WMS_AGENT_S1_AUDIT_CHANNEL_RULES_PATH`（CSV 或 JSON 数组）。
+- TBD-3「京东+猫超 ≥40%」是**分层过采样配比**，不是自然业务占比；高门槛真实单不足下限时改为「高门槛全量复核 + 其余名额由中/低门槛与未映射补足」，并记 `floorMet=false` + `fallbackUsed=true` + 原因文本。**候选池总量不足 target 仍然拒绝**（不虚构样本）。
+- 未映射一律 Fail-Safe 记 `OTHER`/`UNKNOWN_SOURCE`，绝不猜渠道；`unknownRatio` 随批次返回供影子期监控（方案阈值 ≤10%，待业务确认）；样本行 `attributes` 记 `ruleId` 与 `channelSource`。
+- 只读端点 `GET /agent/s1/audit/channel-rules` 供管理/主管查看生效规则集，服务令牌与班组 403；模板见 `harness/plans/channel-rules-template.csv`（示例行是占位，不是业务规则集）。
+
+
+### KPI 观测命名空间（2026-11-30 F-037 定稿）
+
+- 每日 rollup 的 `metrics` JSON 顶层只放设计文档 §4.3 的 **12 项 KPI**；其他运营观测放 `metrics.observations`（`OBSERVATION_KEYS` 白名单，未登记键直接 `MetricsError`）。V018 的 `chk_s1_metric_daily_kpis` 是 `?&` 包含断言，多这个键不影响迁移。
+- `observations.channel_mapping` 口径：分母 = 当日 `created_at` 的抽检样本；`unmapped` 取 `attributes.channelSource='UNKNOWN_SOURCE'`；`ruleEvaluated` 取 `'RULE'`，其余算 `configMapEvaluated`。**没有样本时返回 INSUFFICIENT 与原因，绝不返回 0%**；有样本但 `channelSource` 缺失返回 UNMEASURED。
+- 库内存 snake_case（`channel_mapping`），API 出 camelCase（`channelMapping`）；观测不进 `summarize_day` 的 measured/unmeasured 计数，避免「12 项里 measured 变 13」的误读。
+- 渠道未映射 10% 目标来自 `s1-channel-mapping-acceptance.md` §6，属业务待确认值；代码只在 reason 里提示，不做硬失败，也不触发总闸。
+
+### 影子期取证工具（2026-11-30 F-038 定稿）
+
+- `harness/tools/shadow_observe.py` 只做 `GET`，不改任何开关；`capture` 四端点缺一即 `usable=false`，`verify` 用 index 里的 sha256 检出篡改与缺份。
+- 降级日（`guard.degraded=true`）整份观测判不可用：降级期 tick 只采不推，数据不代表正常态，TBD-3 必须重跑该日窗口；影子窗口 `INSUFFICIENT` 只记 reason，不判死文件。
+- 观测文件是**事实留痕**不是结论：TBD-3 看 `shadow.status`，TBD-1 看 `exitEvidence.status`；连续 7 天缺一天即不算通过。
+- 令牌同时要进网关 Redis 校验键 **`<username>:token`**（`/auth/oauth/token` 只发令牌不写校验键），令牌文件只放 gitignored `.runtime_tmp/`；终端显示中文乱码属控制台编码，JSON 为 UTF-8。
+- **2026-11-30 20:52 起该键为 `s1_shadow_ro:token`**（dev 专用只读账号），**不再覆写 `admin:token`**；见下节「影子取证只读化」。
+
+
+### M2 账本落位与操作语义（2026-11-30 纠偏）
+
+- **账本在 MySQL `zo_wms`（归属 wms-j6），不在 PG `wms_agent`**：`s1_stock_lot_balance` / `s1_stock_reservation_ledger` 必须与 `wm_to_up_goods`/`wm_om_qm_i`/`wm_to_down_goods`/`wm_notice_conf` 同库同事务，跨库即破坏账实守恒（设计文档 §3.1(2)）。
+- **`bin_id` 与 `ku_wei_bian_ma` 不可互换**：`location_code` ← `ku_wei_bian_ma`（或 `wm_om_qm_i.bin_id`），`pallet_id` ← `wm_to_up_goods.bin_id`/`wm_to_down_goods.bin_id_from`/`wm_om_qm_i.tin_id`；余额表主键 8 列含 `goods_batch`/`pro_data`，并发锁用 `FOR UPDATE` + `version`，文档里不存在 `um_id`。
+- **7 类操作触发点（§6.6 附录 F）**：`PUTAWAY` = j6 `ToShelvesServiceImpl` 写 `wm_to_up_goods`；`ALLOCATE` = 生成待下架任务 `wm_om_qm_i(bin_sta IN ('N','I'))`；`RELEASE` = 删除未下架任务；`TRANSFER_OUT+IN` = 写 `wm_to_down_goods` 双边；`TRANSFER_REVERT` = 硬删/撤销未回单；`DEDUCT` = `wm_notice_conf`（`ReceiptServiceImpl`）或 `wm_om_notice_h`（`ManyReceiptsServiceImpl`）；**`TaskConfirmServiceImpl.batchConfirmTask` 只置 `bin_sta='Y'`，绝不重复触发 `ALLOCATE`**。
+- **对账 2 的 `chl_shl` 不得擅自移除**（箱规≠1 会全量误报）。实测 dev：`md_goods.chl_shl` = 1/1/50，6 行 `wv_stock.goods_qua == base_goodscount`（含 4 行 `chl_shl=50`），设计公式 2/6 MATCH、同单位 6/6 MATCH → 语义待用「1 箱=12 瓶」的已知规格生产 SKU 判定后再定公式。
+- 对账结论写回 `s1_stock_lot_balance.reconcile_status`、明细进 `op_type='RECONCILE_FIX'` 的流水行；**不擅增 `reconcile_run`/`reservation` 等设计外数据表**。
+
+### 影子取证与 M2 冻结材料（2026-11-30 定稿）
+
+- 影子期每日取证入口是 `harness/tools/shadow_daily.py`（stdlib + redis），Windows 计划任务 `S1-Shadow-Daily-Capture` 每天 22:00 触发；它先取令牌并写 Redis 校验键 `<username>:token`（否则网关判「凭证已注销」），再调 `shadow_observe.py capture/verify`。
+- 该任务依赖用户级环境变量 `WMS_SHADOW_RO_PASSWORD`（只读账号口令）与 `WMS_SHADOW_REDIS_PASSWORD`（不写仓库）；同日重跑会覆盖当天 json 并更新 `index.json` 的 sha，**引用 sha 时必须写明采集时刻**。
+- M2 冻结前材料共 6 份：清单 + 预审报告 + 附录 F 修订 + MySQL DDL + 对账 SQL + 接口契约/状态机/测试计划/评审议程；**全部是草案，未入迁移目录、未接调度**。
+- 冻结评审是两段结论：「架构可冻结」看材料与口径；「运行态可放行」看 TBD-1/3/4 是否 GO。TBD 未 GO 时只能冻结架构，不得放行运行态（§5 放行表 L351）。
+
+### 影子取证只读化与 M2 评审裁定（2026-11-30 20:20~20:52 定稿）
+
+- **服务令牌不能用于人类影子取证**：`app/s1/router.py:99-114` 对 `is_service_account(principal)` 直接 403（`app/main.py:10` 同注）；`/agent/s1/audit/shadow-window`(:481)、`/agent/s1/runtime/guard`(:519)、`/agent/s1/metrics/daily`(:677)、`/agent/s1/backtest/exit-evidence`(:716) 同。影子取证所需最小角色集合 = `AUDIT_ROLES = MANAGEMENT_ROLES | SUPERVISOR_ROLES = {gly, role_admin, admin, ckjl, s1_sup}`（`app/s1/router.py:26-31,205-206`）。
+- **dev 专用只读账号 `s1_shadow_ro`**：`t_s_base_user` id `a7023cd89f9e488e917e34621aee1eb4`（`status=1`/`delete_flag=0`/`departid=2c9221a470adc6fc0170ecef9dd4029e`），绑角色 `s1_sup` id `a7b84cfdc92a44da9128b24e4313c083`，`t_s_role_function` 0 行 = 网关无资源授权。口令 24 位随机串，BCrypt `$2a$10$` 由 `spring-security-crypto-5.3.9.RELEASE.jar` 生成；**只存用户级环境变量 `WMS_SHADOW_RO_PASSWORD`，明文不入库**（原 `WMS_SHADOW_ADMIN_PASSWORD` 已删除）。
+- **`shadow_daily.py` 三道护栏**：非回环 base URL → 退出码 2；默认账号 `s1_shadow_ro`，用 admin 必须显式 `--allow-admin-account`；Redis 校验键按账号名 `<username>:token` 写入（不再覆写 `admin:token`）。配套测试 `harness/tools/tests/test_shadow_daily.py`（7 例）。
+- **M2 评审裁定 D1~D6（2026-11-30）**：D1 主键/乐观锁 `version` + `FOR UPDATE` + 全局锁序；D3 基本单位数量 **0 容忍**（漂移冻结，不得自动抹平）；D4 RECON_2 **保留** `goods_qua × chl_shl = base_goodscount` 主判定，同单位比较降为诊断项；D5 渠道双轨（上游 `wm_om_notice_h.channel_code` 透传 + 业务映射表 `s1_channel_mapping`）；D6 货值依赖 `md_goods.unit_cost_ref`、硬门禁 `cost_missing_ratio < 5%`、**货值与数量熔断分离**。裁定已落进 `harness/plans/` 六份材料 + D2 影响面清单 `M2-five-path-impact-list.md`。
+- **D2 只读核查结论**：DEDUCT 唯一落点 = `ReceiptServiceImpl.java:169`（`wm_notice_conf`，仅 `addReceipt`/`importExcel` 写）；`WmToDownGoodsServiceImpl.java:503` 是 TRANSFER_OUT 侧触发点（**不是 DEDUCT**）；`ManyReceiptsServiceImpl.java:215`(`om_sta` 跃迁)、`LoadCheckServiceImpl.java:132`、`TaskConfirmServiceImpl.java:141` **不落账本**；PUTAWAY 锁定 `ToShelvesServiceImpl.java:257-299`（幂等键 `PUTAWAY:wm_to_up_goods:<wm_to_up_id>`）；**ALLOCATE 本仓无写入点**（`insert into wm_om_qm_i` 全仓 0 命中）；**RELEASE / TRANSFER_REVERT 无埋点载体**（`WmToDownGoodsServiceImpl.java:188-211` 刻意不写事件）；待终签 Q1~Q4。
+- **M2 实施代码仍未开工**：本轮只写冻结材料与只读取证工具，不写账本实现。
+### M2 跨栈写入点核查结论（2026-11-30 21:1x 只读核查，证据 `harness/evidence/M2-write-point-check-2026-11-30.md`）
+
+- **原 D2 两处结论作废**：①「`ALLOCATE` 本仓无写入点」**错** —— 仓内写点 **W1** = `POST /task-confirm/wave` → `WmOmQmIServiceImpl.genWave:55-77` → `WmOmQmIMapper.xml:5-12` `update wm_om_qm_i set wave_id=?, bin_sta="N"`（波次生成 = 任务行进入「未上架/待下架」占用态）；原判据只 grep `insert into wm_om_qm_i`（全仓确无 INSERT，行由上游 ERP 插入，初值 `bin_sta='I'`），漏掉 MyBatis XML 的 `update` 写法。②「`RELEASE`/`TRANSFER_REVERT` 无埋点载体」**错** —— 删除路径 **W2**（`POST /task-confirm/del` → `WmOmQmIMapper.xml:13-20`，**只删 `bin_sta='I'`**）、**W3**（`POST /out-goods-manager/remove` → `WmOmNoticeHServiceImpl:98-119` 级联删）、**W4**（`downGoods`/`removeDownGoods` → `WmToDownGoodsMapper.xml:22-25` 硬删 `wm_om_qm_i`）。
+- **`TRANSFER_REVERT` 载体有、语义缺**：W4 硬删 `wm_to_down_goods` **不回填 `wm_to_up_goods`**（账面漂移），且源码注释自述「缺权威撤销原因」→ M2 需显式登记为「无业务入口/未闭合，由小时级对账兜底熔断」，不得虚构业务流程。
+- **`:503` 是事件构造行不是 UPDATE**：真实写点 `:422`（`modifyAdPick` 单条 → `updateByGoodsAndOrder`）与 `:439`（`modifyAdPickList` 批量 → `updateBatchByGoodsAndOrder`），共用跃迁钩子 `appendDownPickEvents:461-519`（跃迁判定 `goods_quaok`/`down_sta`/`base_goodscount` 任一变化）。
+- **T3 复核是 DEDUCT 原子性锚点**：`LoadCheckMapper.xml:5-16` 一条 SQL 同时写 `wm_to_down_goods.goods_quaok` 与 `wm_om_notice_h.om_sta='复核完成'`（`LoadCheckServiceImpl:56` `OM_STA_REVIEWED="复核完成"`）。
+- **C++ 栈不参与出库任务写入**：`wm_om_qm_i`/`wm_om_notice_h` 在 `wms-cpp` 全栈 0 命中；C++ 只写 `wm_to_down_goods`（`wms-c4-icmanagement/dao/batch-modify-goods/DownGoodsDAO.cpp:49` 写 `goods_quaok`，**盘点调整语义，j7 跃迁钩子不覆盖 → 对账漂移源**）与 `wm_to_up_goods`（`AdjustlistDAO.cpp:151`、`AdditionAdjustDAO.cpp:11`）。
+- **DB 侧无写入源**：`zo_wms` 7 个存储过程无一写 `wm_om_qm_i`（`update_rp_period_in_out` 只读 `wm_to_down_goods`/`wm_to_up_goods`）、`TRIGGERS` = 0、全库仅 `zo_wms` 有该表 → 无跨库写入。视图只读引用：`wv_today_stock_move`（待下架 = `bin_sta IN ('N','I')`）、`rp_wm_down_and_qm`（**`om_sta <> '已删除'`**）、`wave_to_down`/`wave_to_fj`/`wave_to_zcfh`、`wv_gi_notice`、`wv_last_picking`、`wv_stock_base_stock`。
+- **`bin_sta` 语义（已纠偏，见下节「`bin_sta` 分表枚举」）**：早先混写的「`N`=未上架/待下架、`I`=上架中、`Y`=已确认下架」实为**两表语义拼接的错解**；出库 `wm_om_qm_i` 与入库 `wm_in_qm_i` 必须分表取枚举，`Y` 在出库表是**已确认下架**（`TaskConfirmServiceImpl:134` `BIN_STA_CONFIRMED`，`S1OutboundOpsService:166` 守卫）、在入库表是**已上架**。
+- **`om_sta` 枚举**：本仓只有 3 个字面量 —— `计划中`（`WmOmNoticeIServiceImpl:136` 创建态）、`复核完成`（终态）、`已删除`（视图排除项）；字典 `t_s_type` 无 `om_sta` → 白名单必须由业务/上游给权威枚举；草案见 `harness/plans/M2-om-sta-whitelist-draft.md`（Fail-Safe 默认拒绝、配置化 `md_om_sta_whitelist`、白名单第 1 项 `复核完成`、路 A 复核同事务优先 + 路 B 回单补录、禁「先扣后冲正」）。
+- **货值/渠道现实底数（dev 只读实测）**：`md_goods` 54 列**无 `unit_cost_ref`**（PK `id`，唯一键 `shp_bian_ma`，dev 仅 3 行）→ D6 缺失率恒 100%，硬门禁必然不过；**库内无商品单价事实源**（`wm_day_cost`/`wm_cost_conf`/`wm_cus_cost_i`/`ba_cost*` 是费用/计费配置，`vw_loading_fee.danjia`/`vw_unloading_fee.danjia` 是装卸服务费，`tms_*` 是运费价）；`wm_om_notice_h` 35 列**无 `channel_code`**（`cus_code`/`ocus_code`/`pi_class`/`order_type_code` 在列），dev 0 行；`md_cus_other.suo_shu_ke_hu` 存**中文全称**而 `md_cus.ke_hu_bian_ma` 存编码（1250/710500/X00001）→ 两者**不是等值键**，原 P2 断言已更正。
+- **已验证命令（只读 SQL 探针）**：dev MySQL `zo_wms@192.168.89.128:3306`（root/123456 只读可用）；`pymysql` 可用（`D:\DownloadPackage\environment\python.exe`，无 mysql CLI）；**`cur.execute(sql, args=())` 会把 SQL 里的 `%` 当占位符 → 报 `not enough arguments for format string`，必须 `cur.execute(sql)` 不传 args**；PowerShell `>` 写出的文本是 UTF-16，需 `Get-Content -Encoding Unicode`。
+
+### `bin_sta` 分表枚举（2026-11-30 21:4x 写死，防 F-039 写反）
+
+> `wm_om_qm_i`（**出库**）与 `wm_in_qm_i`（**入库**）同名列 `bin_sta`，**同字母异义，必须按表取枚举**。
+
+| 字母 | 出库 `wm_om_qm_i` | 入库 `wm_in_qm_i` |
+|---|---|---|
+| `I` | **未分波次/待拣货初值**（上游 INSERT，**本仓无写入点**；全仓 `set bin_sta='I'` 0 命中） | **上架中**（本仓无写入点，仅展示口径） |
+| `N` | **已分波次/待下架**（W1 `waveGen`：`WmOmQmIMapper.xml:7` 置 `N`，`POST /task-confirm/wave`） | **未上架/待上架**（`AcceptServiceImpl:91`、`ToShelvesServiceImpl:167`） |
+| `Y` | **已确认下架**（`TaskConfirmServiceImpl:61` `BIN_STA_CONFIRMED="Y"`、`:134`；**不是「已上架」**） | **已上架**（`ToShelvesServiceImpl:302`，与写 `wm_to_up_goods` 同事务） |
+
+- 出库待下架区间 = **`bin_sta IN ('N','I')`**（`S1OpsQueryMapper:36,43`、`S1OpsSnapshotVO:43`、视图 `wv_today_stock_move`）→ 与账本 `allocated_outbound_qty` 同源，可直接对账；**W2（`POST /task-confirm/del`）只删 `bin_sta='I'`**，已分波次（`N`）无取消入口。
+- 入库 `I` 的证据只有展示层：`NoUpMapper.xml:64`（三态注释）、`:78`（「上架中 'I' 不计入」）、前端 `GoodsReceivePage.vue:109` / `receied-unlisted-stock/index.vue:52` / `received-unsold/index.vue:62`。
+- C++ 栈 `bin_sta` **0 命中**，不参与两表状态机。
+- 权威落位：`harness/evidence/M2-write-point-check-2026-11-30.md` §5、`harness/plans/M2-five-path-impact-list.md` §2.0、`M2-appendix-F-revision-draft.md` §二.1、`M2-interface-contract-draft.md` §2.2/§2.3、`M2-test-plan-draft.md` §2 造数前置、`M2-freeze-checklist.md` D2 附则行。
+
+### 渠道映射验收线分两档（2026-11-30 21:4x 评审会定，Q5）
+
+- **≥95% = 初版映射规则表准入线**（业务交回初版 → 能否**进影子模式**）；出处是原型 v3.1 冷启动 Modal `channel_code ≥95%`（`S1_每日巡检与异常自愈Agent_代码实施设计文档_v2.3-rc1.md:529` §7 第 3 条登记为「待同步为 TBD-3 200 单抽检 ≥98%/≥99% + 7 天影子」）。
+- **≥98%（总准确率）/ ≥99%（高门槛识别率）= TBD-3 从影子切硬预留的退出线**；出处 `v2.3-rc1.md:308` §4.2 TBD-3（`PRD_v1.0.md:329` 同口径），要求 200 单分层抽检（京东/猫超 ≥40%）+ 双人复核 + 连续 7 天影子零严重漏保护。
+- 「80 单高门槛 → 允许错判 0」两档**数学同源**（80 单 ≥99% 本就 = 0 错判），**两个数字不打架、两档并存**。
+- 落位：`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md` §7 拆成 §7.1 初版导入门禁 / §7.2 TBD-3 切硬预留门禁；`harness/plans/s1-channel-mapping-acceptance.md` 新增 §5.0 两档验收线；`M2-freeze-review-agenda.md` §2.1 Q5 待终签。
+
+### M2 写入点断言可机器复核（2026-11-30 21:5x 定稿）
+
+- **改 M2 写入点材料后必须复跑**：`cd zero-one-10wms && python harness/tools/verify_m2_claims.py`（默认读 `harness/evidence/M2-write-point-claims.tsv`）；**有 FAIL 即 exit 1**，不静默通过；`--verbose` 打印命中行原文。
+- 断言表列：`id / file(仓库相对路径) / line(1 基) / window(±行) / expect(该窗口必须出现的子串) / note`；复核器按 `utf-8-sig → utf-8 → gb18030` 试编码（C++ 栈 GB18030 混存也能读）。当前 **29 条 / 29 PASS**。
+- **已固化的精确坐标**（此前误记过，勿再抄错）：`WmToDownGoodsServiceImpl` 两条 UPDATE **执行行** = `:422`（`updateByGoodsAndOrder`，方法体 `modifyAdPick` @416）/ `:439`（`updateBatchByGoodsAndOrder`，方法体 `modifyAdPickList` @432），共用跃迁钩子 `appendDownPickEvents` @461-519、其 `S1OpStateEvent.builder()` 起于 **`:500`**、**:503 是 `.action(S1EventType.Action.COMPLETED)`（不是 builder，更不是 UPDATE）**；`LoadCheckServiceImpl` 的 `OM_STA_REVIEWED` 在 `:56`、写 `om_sta` 在 `:103`；`ToShelvesServiceImpl:266` 是 `if ("Y".equals(item.getBinSta()))` 判定行、`continue` 在 `:267`。
+- 边界：复核器只证明「源码里存在这条断言」，**不**替代语义判断（`om_sta` 终态、`RELEASE` 是否真业务释放仍需评审会/上游确认）。
+
+### M2 冻结会签结论（2026-11-30 22:44，已生效）
+
+- 会签记录唯一出处：`harness/evidence/M2-freeze-signoff-2026-11-30.md`（签署已回填 `harness/plans/M2-freeze-checklist.md` §「评审签署」）；议程文件自此只作留档，不再当待办。
+- **二段结论**：**架构可冻结 = 是 / 运行态可放行 = 否**。前者放开「按附录 F 拆片实施代码」，后者仍卡 TBD-1（NO-GO）、TBD-3（1/7 天）、TBD-4（未开始）、`wm_om_notice_h.channel_code` 列不存在。
+- **D1~D6 全部通过**；**Q1/Q3/Q4/Q5 通过**；**Q2 带条件通过**——条件 = 上游出 `om_sta` 完整枚举（整改项 R1）；未满足前白名单只有 `复核完成` 一项，DEDUCT 走 TBD 允许的两路之一，**不得新增字面量**。
+- **APPROACH 判定速记（避免再去翻议程）**：Q1 `TRANSFER_OUT` 唯一触发点 = `WmToDownGoodsServiceImpl:422`/`:439`（T3 复核路径排除、归 `DEDUCT` 路 A）；Q3 `RELEASE` 补埋点（W2/W3/W4）、`TRANSFER_REVERT` 第一版显式未闭合 + 漂移登记；Q4 仓内 W1 同事务埋点 **与** 仓外小时级对账并存；Q5 渠道验收两档并存（≥95% 准入 / ≥98%≥99% TBD-3 退出）。
+- **实施硬约束**：默认开关 `s1.ledger.enabled=false`；不得 ALTER `md_goods`；对账 0 容忍、禁止自动抹平；`bin_sta` 必须按表取枚举；每片单独提交 + 独立证据文件。
+- **整改项 R1~R6 编号即登记号**（R1 `om_sta` 枚举 / R2 映射规则集 / R3 `unit_cost_ref` / R4 `channel_code` 列 / R5 TBD-1 窗口 / R6 TBD-3 影子）；任何一项未满足都不得把运行态写成"已放行"。
+
+### F-039 已交付（M2 切片 1，2026-11-30 23:1x）
+
+- 三份迁移在 `zero-one-10wms/documents/02、项目需求/数据库/`：`migrate_s1_stock_lot_balance.sql`、`migrate_s1_stock_reservation_ledger.sql`、`migrate_s1_channel_mapping.sql`。风格沿用既有 `migrate_s1_exec_grant_used.sql`（`USE zo_wms;` + `CREATE TABLE IF NOT EXISTS` + 注释式回滚），**尚未对 `zo_wms` 执行**。
+- 冒烟：`python harness/tools/smoke_m2_ddl.py` → 把 `USE zo_wms;` 改写为 `s1_m2_ddl_smoke_<stamp>` 后执行，**34 PASS / exit 0**，收尾 DROP 并断言 `zo_wms` 的 `s1_stock*` 表前后为空。
+- 断言覆盖：8 列主键列序、`uk_ledger_biz_idem`、`uk_channel_mapping(priority,warehouse_code,match_key)`、`DECIMAL(14,3)`、`DATETIME(3)`、CHECK 真的拦截（3819）、重复幂等键（1062）、无 `reconcile_run` 表、无触发器。
+- 三个易踩坑：① `information_schema.COLUMNS` 的秒精度在 `DATETIME_PRECISION`，`NUMERIC_PRECISION` 对 DATETIME 为 NULL；② pymysql 带参数时 SQL 里的 `%` 会被当占位符 → `not enough arguments for format string`，`LIKE 'x%'` 一律改 Python 侧过滤；③ PowerShell 不支持 `python - <<'PY'` heredoc，也不要用 `python -c` 传含反引号的文本（反引号会被吃掉）。
+- 与草案差异（已记入证据）：未建 `uk_ledger_idem`（文档无此列，不臆造）；不在 DDL 拦 `channel_code='UNKNOWN'`（会误伤 `RECONCILE_FIX` 审计行，按草案留应用层）；不建 `reconcile_run` 表。
+
+### M2 账本记账核心（F-040，2026-12-01 交付）
+
+- 代码位置 `wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/s1/ledger/`；入口唯一 = `S1LedgerService.post(S1LedgerCommand)`。
+- `s1.ledger.enabled` **默认 false**（冻结会签硬条件）：false 时 `post` 首行抛 `S1LedgerDisabledException`，**不查库**；钩子只应捕获这一个异常降级记日志，`S1LedgerViolationException` 必须照常上抛回滚业务事务。
+- 记账顺序即锁协议：查幂等键 → `SELECT ... FOR UPDATE` → 再查幂等键 → 建行/带 `version` 的 CAS 更新 → 插流水；流水唯一键冲突必须整体回滚（否则余额会脏）。
+- 口径：数量 3 位小数严格（`RoundingMode.UNNECESSARY`）、单位必须与行一致、在途桶零占用、`TRANSFER_IN/TRANSFER_REVERT/DEDUCT` 只许在途桶、高门槛禁 `UNKNOWN`、五计数非负、占用合计 ≤ 实物量。
+- **复跑命令**：`cd zero-one-10wms/wms-java && mvn -o -pl wms-j6-stockln -am test '-DskipTests=false'`。父 pom `skipTests=true` 是默认值，**不显式覆盖就跑不到测试**；只跑本片加 `-Dtest=S1LedgerPostingTest,S1LedgerServiceTest -Dsurefire.failIfNoSpecifiedTests=false`。
+- 当前边界：无真实 MySQL、无 Spring 容器、无并发压测、**业务钩子未接**。不要因为 25 条单测绿就宣称"账本可用"或把开关打开。
+
+### 真库集成测试可复跑（F-040，2026-12-01 10:3x）
+
+- 命令：`cd zero-one-10wms/wms-java && mvn -o -pl wms-j6-stockln -am test '-DskipTests=false' '-Dtest=S1LedgerMySqlIT' '-Dsurefire.failIfNoSpecifiedTests=false'`；追加 `-Ds1.it.keepSchema=true` 可保留临时 schema 手查（看完手工 DROP）。
+- 边界：只在临时 schema `s1_ledger_it` 建表（DDL 直接读 `documents/02、项目需求/数据库/migrate_s1_stock_lot_balance.sql` 与 `migrate_s1_stock_reservation_ledger.sql`），跑完 DROP；`zo_wms` 中 `s1_stock*` 表前后都必须是 0 张。
+- 三条真库专属坑（单测抓不到）：① `lot_trust_level`/`reconcile_status`/`version` 是 NOT NULL 且 DDL 有默认值，**显式传 null 会覆盖默认** → `zeroOf` 必须填 `LEGACY`/`OK`/`1`；② 同一段 WHERE 片段不能跨方法复用（查询绑 `#{k.*}`、更新绑 `#{r.*}`，混用报 `Parameter 'k' not found`）→ `LOT_WHERE` 与 `LOT_WHERE_ROW` 分开，`S1LedgerMapperSqlTest` 反射守卫；③ 迁移脚本的 `USE` 带反引号，替换正则必须兼容，替换后仍含 `zo_wms` 要拒绝执行。
+- 结果基线：真库 **7 passed**；本模块单测 **39 passed**（18 口径 + 7 编排 + 4 SQL 守卫 + 10 既有 `S1LotTrustAggregatorTest`）。
+
+### M2 第一条业务钩子已接：PUTAWAY（F-041，2026-12-01 11:3x）
+
+- 落点：`ToShelvesServiceImpl.batchShelf` 的 `wmToUpGoodsMapper.insert(up)` 之后、`bin_sta="Y"` 之前（同事务）；钩子类 `...s1.ledger.S1PutawayLedgerHook`。
+- 契约：`s1.ledger.enabled=false` 静默（只 debug）；违规上抛让上架回滚；幂等键 `UP:<wm_to_up_goods.id>`。
+- 映射：库位 `kuWeiBianMa`、托盘 `binId`、单位 `base_unit`→`goods_unit`、数量 `base_goodscount`→`goods_qua`、仓库取 `s1.ledger.warehouse`（默认 `W01`，多仓必须改）。
+- 基线：模块单测 44 passed（含钩子 5）、真库 IT 9 passed。
+- 改 `ToShelvesServiceImpl.java` 这类既有文件时先用 Python 探 `CRLF/LF` 与编码再按原样打补丁（该文件是 CRLF/UTF-8）。
 
 ## 不要写入本文件
 

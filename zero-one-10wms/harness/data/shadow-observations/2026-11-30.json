@@ -1,0 +1,216 @@
+{
+  "observedAt": "2026-11-30T22:00:02.375094+08:00",
+  "warehouse": "W01",
+  "guard": {
+    "warehouse": "W01",
+    "degraded": false,
+    "reason": null,
+    "degradedAt": null,
+    "recoveredAt": "2026-11-30T03:32:00.006558+08:00",
+    "updatedAt": "2026-11-30T03:39:30.630447+08:00",
+    "backlog": 11,
+    "thresholds": {
+      "alertRatePerMinute": 30,
+      "queueBacklog": 100,
+      "recoverRatePerMinute": 10,
+      "recoverQueueBacklog": 30,
+      "tripMinutes": 2,
+      "recoverHoldMinutes": 10
+    },
+    "samples": [
+      {
+        "minute": "2026-11-30T13:46:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:47:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:48:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:49:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:50:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:51:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:52:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:53:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:54:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:55:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:56:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:57:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:58:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T13:59:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      },
+      {
+        "minute": "2026-11-30T14:00:00+00:00",
+        "alerts": 0,
+        "backlog": 11
+      }
+    ]
+  },
+  "feed": {
+    "serverNow": "2026-11-30T22:00:02.174012+08:00",
+    "cards": 3,
+    "cardsByState": {
+      "FALLBACK_TRIGGERED": 2,
+      "OBSERVING": 1
+    },
+    "pollAfterSeconds": 20
+  },
+  "metrics": {
+    "rows": 2,
+    "latestDate": "2026-11-30",
+    "channelMapping": {
+      "reason": "未映射占比 0.3333 高于影子期目标 0.10，需业务补规则或确认兜底",
+      "status": "OK",
+      "target": "≤ 10%（影子期目标，待业务确认）",
+      "batches": 3,
+      "samples": 18,
+      "reviewed": 4,
+      "unmapped": 6,
+      "unknownRatio": 0.333333,
+      "ruleEvaluated": 6,
+      "highGateSamples": 6,
+      "configMapEvaluated": 12
+    }
+  },
+  "shadow": {
+    "warehouse": "W01",
+    "days": 7,
+    "observedDays": 1,
+    "reviewed": 3,
+    "severeMiss": 0,
+    "status": "INSUFFICIENT",
+    "reasons": [
+      "仅有 1 天影子记录，需连续 7 天"
+    ]
+  },
+  "exitEvidence": {
+    "warehouse": "W01",
+    "status": "INSUFFICIENT",
+    "samples": 0,
+    "spanDays": 0,
+    "peakDays": 0,
+    "explicitScanRatio": null,
+    "buckets": [
+      {
+        "bucket": "SIMPLE",
+        "samples": 0,
+        "mape": null
+      },
+      {
+        "bucket": "NORMAL",
+        "samples": 0,
+        "mape": null
+      },
+      {
+        "bucket": "COMPLEX",
+        "samples": 0,
+        "mape": null
+      }
+    ],
+    "checks": [
+      {
+        "name": "explicit_scan_ratio",
+        "status": "INSUFFICIENT",
+        "actual": null,
+        "threshold": 0.7,
+        "detail": "真实测量样本里显式扫描占比"
+      },
+      {
+        "name": "observation_span",
+        "status": "INSUFFICIENT",
+        "actual": 0,
+        "threshold": 14,
+        "detail": "首末样本跨度（自然日）"
+      },
+      {
+        "name": "peak_days",
+        "status": "INSUFFICIENT",
+        "actual": 0,
+        "threshold": 2,
+        "detail": "覆盖大促/峰值日的天数"
+      },
+      {
+        "name": "bucket_samples:SIMPLE",
+        "status": "INSUFFICIENT",
+        "actual": 0,
+        "threshold": 100,
+        "detail": "该复杂度桶可用样本不足"
+      },
+      {
+        "name": "bucket_samples:NORMAL",
+        "status": "INSUFFICIENT",
+        "actual": 0,
+        "threshold": 100,
+        "detail": "该复杂度桶可用样本不足"
+      },
+      {
+        "name": "bucket_samples:COMPLEX",
+        "status": "INSUFFICIENT",
+        "actual": 0,
+        "threshold": 100,
+        "detail": "该复杂度桶可用样本不足"
+      }
+    ],
+    "reasons": [
+      "SIMPLE 桶样本 0 < 100",
+      "NORMAL 桶样本 0 < 100",
+      "COMPLEX 桶样本 0 < 100",
+      "没有带预测与实际时长的样本，无法计算显式扫描占比",
+      "观测跨度 0 天 < 14 天",
+      "峰值日 0 天 < 2 天"
+    ]
+  },
+  "usable": true,
+  "reasons": [
+    "影子窗口样本不足（不足以作为 TBD-3 证据）"
+  ]
+}

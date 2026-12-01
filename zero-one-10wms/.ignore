@@ -1,0 +1,48 @@
+# .ignore —— 给 rg / fd / 类 ripgrep 的检索忽略表（git 不读本文件）
+#
+# 为什么这里还要单独放一份：父仓库根的 .ignore 只在本目录的父级生效。
+# 当编辑器 / AI 工具把工作区根直接开在 zero-one-10wms/ 时，父级忽略表读不到，
+# 于是 .venv(~2.9k 文件/52MB)、.uv(~2.8k 文件/74MB)、node_modules(30万文件/3.58GB)、
+# node_modules.bak(23万文件/4.41GB) 会被整棵扫进来。
+#
+# 语法：与 .gitignore 相同。
+
+# --- 依赖与虚拟环境 ---
+node_modules/
+node_modules.bak/
+.venv/
+venv/
+.uv/
+
+# --- Python 缓存与临时（uv 缓存被 init.sh:583 固定在 wms-agent/.uv/cache）---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest-of-*/
+pytest-of-*/
+.ruff_cache/
+.mypy_cache/
+
+# --- 构建产物 ---
+target/
+dist/
+build/
+*.class
+*.jar
+*.war
+*.ear
+*.log
+
+# --- 本目录内的本地运行时目录 ---
+.runtime_tmp/
+
+# 注意：不屏蔽 .dsh-scratch/ —— 内含 AGENTS.md 引用的静态校验脚本，
+# 只靠上面的 *.class / *.jar / *.log 规则排除其二进制产物。
+
+# --- VCS 与 IDE ---
+.git/
+.idea/
+.vs/
+
+.DS_Store
+Thumbs.db

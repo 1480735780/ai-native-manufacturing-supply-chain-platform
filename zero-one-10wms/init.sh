@@ -47,6 +47,7 @@ usage() {
   - 本机无 C++ 编译器时只做静态检查，不把结果写成“通过”。
   - --verify 会跑较慢的编译/构建；失败时按输出修复，不要跳过。
   - --quick 固定运行 Java 接口权限静态门禁及自测；baseline 只豁免存量，不会自动更新。
+  - --quick 还会做 harness 热路径体积门禁：AGENTS.md / PROGRESS.md / feature_list.json 超限打印 [WARN]，不判 FAIL。
   - --agent 需要 uv；依赖缓存写在 wms-agent/.uv/cache，不污染用户目录。
 EOF
 }
@@ -168,6 +169,11 @@ check_key_files() {
 		"$ROOT/process.md"
 		"$ROOT/feature_list.json"
 		"$ROOT/PROGRESS.md"
+		"$ROOT/wms-java/AGENTS.md"
+		"$ROOT/wms-cpp/AGENTS.md"
+		"$ROOT/wms-frontend/AGENTS.md"
+		"$ROOT/wms-agent/AGENTS.md"
+		"$ROOT/harness/progress-archive/README.md"
 		"$ROOT/wms-java/pom.xml"
 		"$ROOT/wms-java/wms-common/src/main/java/com/zeroone/star/project/security/ResourcePermission.java"
 		"$ROOT/.dsh-scratch/check-resource-permissions.mjs"
@@ -181,6 +187,62 @@ check_key_files() {
 			ok "存在: ${f#"$PARENT_ROOT/"}"
 		else
 			fail "缺少关键文件: ${f#"$PARENT_ROOT/"}"
+		fi
+	done
+}
+
+# 防膨胀门禁：开工热路径文件超限即告警。
+# 阈值来自 harness 渐进式披露约定；超限不判 FAIL（内容超限不是构建失败），
+# 但必须在同一轮把正文外置到 harness/evidence/ 或 harness/progress-archive/。
+check_harness_size() {
+	say "检查 harness 热路径体积"
+
+	local f lines bytes limit
+	# 相对路径 | 行数上限 | 字节上限(0 表示不限)
+	local targets=(
+		"AGENTS.md|120|0"
+		"$ROOT/AGENTS.md|120|0"
+		"$ROOT/wms-java/AGENTS.md|120|0"
+		"$ROOT/wms-cpp/AGENTS.md|120|0"
+		"$ROOT/wms-frontend/AGENTS.md|120|0"
+		"$ROOT/wms-agent/AGENTS.md|120|0"
+		"$ROOT/PROGRESS.md|150|0"
+		"$ROOT/feature_list.json|0|30720"
+	)
+
+	for f in "${targets[@]}"; do
+		local rel line_limit byte_limit
+		rel="${f%%|*}"
+		local rest="${f#*|}"
+		line_limit="${rest%%|*}"
+		byte_limit="${rest##*|}"
+
+		if [ "$rel" = "AGENTS.md" ]; then
+			rel="$PARENT_ROOT/AGENTS.md"
+		fi
+
+		[ -f "$rel" ] || continue
+
+		lines="$(wc -l <"$rel" 2>/dev/null | tr -d ' ')"
+		bytes="$(wc -c <"$rel" 2>/dev/null | tr -d ' ')"
+
+		local over=0
+		if [ "$line_limit" != "0" ] && [ -n "$lines" ] && [ "$lines" -gt "$line_limit" ]; then
+			over=1
+		fi
+		if [ "$byte_limit" != "0" ] && [ -n "$bytes" ] && [ "$bytes" -gt "$byte_limit" ]; then
+			over=1
+		fi
+
+		local byte_limit_text="$byte_limit"
+		if [ "$byte_limit" = "0" ]; then
+			byte_limit_text="不限"
+		fi
+
+		if [ "$over" = "1" ]; then
+			warn "热路径超限: ${rel#"$PARENT_ROOT/"} (${lines} 行 / ${bytes} 字节; 上限 ${line_limit} 行 / ${byte_limit_text} 字节) —— 请把正文外置到 harness/evidence/ 或 harness/progress-archive/"
+		else
+			ok "体积合规: ${rel#"$PARENT_ROOT/"} (${lines} 行 / ${bytes} 字节)"
 		fi
 	done
 }
@@ -366,12 +428,23 @@ check_java_test() {
 		return
 	fi
 
-	local modules="wms-login,wms-j3-daycheck,wms-oauth2,wms-j1-dashboard,wms-gateway"
+	local modules="wms-login,wms-j3-daycheck,wms-oauth2,wms-j1-dashboard,wms-gateway,wms-common,wms-j7-outgoodsmanage,wms-j5-basezl,wms-j6-stockln"
 	# 只跑新增的巡检前置测试类：
 	# - 既有 test.java / test2.java 是 @SpringBootTest 手工联调用例，依赖 Nacos/MySQL，不属于 harness 门禁；
 	# - wms-oauth2 仅编译其在 reactor 中的产物，不在本门禁内启动上下文；
 	# - wms-j1-dashboard 的 PendSnapshot*Test 覆盖阶段3 一致快照端点（契约 + 资源角色种子）。
-	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest"
+	# - S1CanonicalJsonTest / S1OpsStateEventWriterTest（wms-common）覆盖 S1 Day0 流水的
+	#   规范化哈希与四条出路；S1HardAuthorizeAspectTest（wms-common）覆盖硬鉴权；
+	#   S1ExecGrantVerifierTest / S1ExecGrantReplayGuardTest / S1ExecGrantAspectTest 覆盖
+	#   跨语言 HMAC 验签、kid 轮换、一次性 jti 防重放与切面消费顺序；
+	#   S1OutboundOpsServiceTest（wms-j7）覆盖 ops-start 前置守卫与 ops-snapshot 全有或全无；
+	#   S1ServiceTokenGuardTest（wms-j7）覆盖快照端点的服务令牌类型与仓库范围强校验；
+	#   WmToDownGoodsServiceImplDownPickTest（wms-j7）覆盖下架作业只对真实跃迁落 DOWN_PICK 流水。
+#   WmToDownGoodsSelectPageTest（wms-j7）覆盖拣货列表主键回填、空串筛选与 IN () 三处既有缺陷。
+#   S1LotTrustAggregatorTest（wms-j6）锁死底座 A 批次可信度的「保守降档」口径：
+#   同批次任一行退货/手录/未标记即整批不算高可信，低可信短保才不会漏进高门槛渠道。
+#   GoodsContractTest（wms-j5-basezl）用 Jackson 序列化锁定商品列表/详情 DTO 字段集合，是前端商品明细只读页列与抽屉的后端契约。
+	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,GoodsContractTest,S1ExecGrantRotationTest"
 
 	# F-016 v0.2.1: 运行前清除上次残留的 Surefire XML，防止本次被过滤掉的测试类
 	# 借用旧报告制造「假通过」。只触及 wms-java 下 target/surefire-reports/*.xml。
@@ -410,7 +483,23 @@ check_java_test() {
 		"$ROOT/wms-java/wms-j3-daycheck/target/surefire-reports/"*AgentSharedSourceResourceRoleSeedTest.txt \
 		"$ROOT/wms-java/wms-j1-dashboard/target/surefire-reports/"*PendSnapshotContractTest.txt \
 		"$ROOT/wms-java/wms-j1-dashboard/target/surefire-reports/"*PendSnapshotResourceRoleSeedTest.txt \
-		"$ROOT/wms-java/wms-gateway/target/surefire-reports/"*GatewayAccessFilterTest.txt; do
+		"$ROOT/wms-java/wms-gateway/target/surefire-reports/"*GatewayAccessFilterTest.txt \
+		"$ROOT/wms-java/wms-gateway/target/surefire-reports/"*TokenExtendsValidateImplTest.txt \
+		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1CanonicalJsonTest.txt \
+		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1OpsStateEventWriterTest.txt \
+		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1HardAuthorizeAspectTest.txt \
+		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1ExecGrantVerifierTest.txt \
+		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1ExecGrantReplayGuardTest.txt \
+		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1ExecGrantAspectTest.txt \
+		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1ExecGrantRotationTest.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1OutboundOpsServiceTest.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1ServiceTokenGuardTest.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1GrayHoldEndpointTest.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*LoadCheckAuthorizationTest.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*WmToDownGoodsServiceImplDownPickTest.txt \
+"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*WmToDownGoodsSelectPageTest.txt \
+		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1LotTrustAggregatorTest.txt \
+		"$ROOT/wms-java/wms-j5-basezl/target/surefire-reports/"*GoodsContractTest.txt; do
 		# shellcheck disable=SC2086
 		found=$(ls $report 2>/dev/null | head -n 1)
 		if [ -z "$found" ]; then
@@ -437,7 +526,7 @@ check_java_test() {
 	done
 	rm -f "$marker"
 	if [ "$missing" = 0 ]; then
-		ok "已确认巡检前置 18 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
+		ok "已确认巡检前置 34 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
 	else
 		fail "巡检前置 Java 测试执行记录不完整（surefire 报告缺失、0 tests 或被跳过）"
 	fi
@@ -647,6 +736,7 @@ write_snapshot() {
 say "root: $ROOT"
 check_tools
 check_key_files
+check_harness_size
 check_credentials
 check_json
 check_git

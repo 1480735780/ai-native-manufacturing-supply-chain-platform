@@ -24,6 +24,30 @@ def _split_csv(value: Any) -> Any:
     return [item.strip() for item in text.split(",") if item.strip()]
 
 
+def _parse_headcount_map(value: Any) -> Any:
+    """人力基线映射：接受 JSON 对象，也接受 `DOWN_PICK=3,IN_TRANSIT=2`。
+
+    环境变量里写 JSON 需要双引号，shell 里很容易被吃掉；这里两种写法都支持，
+    避免配置写错直接让服务起不来。
+    """
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text:
+        return {}
+    if text.startswith("{"):
+        return json.loads(text)
+    result: dict[str, int] = {}
+    for item in text.split(","):
+        if not item.strip():
+            continue
+        key, _, raw = item.partition("=")
+        if not key.strip() or not raw.strip():
+            raise ValueError(f"人力基线格式非法：{item}")
+        result[key.strip()] = int(raw.strip())
+    return result
+
+
 class Settings(BaseSettings):
     """服务配置。"""
 
@@ -36,6 +60,8 @@ class Settings(BaseSettings):
     # 服务
     host: str = Field(default="127.0.0.1", validation_alias="WMS_AGENT_HOST")
     port: int = Field(default=11200, validation_alias="WMS_AGENT_PORT")
+    # 应用 logger 的日志级别（常驻节拍调度的运行轨迹靠 INFO 级日志留痕）。
+    log_level: str = Field(default="INFO", validation_alias="WMS_AGENT_LOG_LEVEL")
 
     # Gateway
     gateway_url: str = Field(
@@ -110,6 +136,84 @@ class Settings(BaseSettings):
     )
     service_api_key: str = Field(default="", validation_alias="WMS_AGENT_SERVICE_API_KEY")
     service_key_id: str = Field(default="", validation_alias="WMS_AGENT_SERVICE_KEY_ID")
+    service_token_ttl_seconds: int = Field(
+        default=1800, validation_alias="WMS_AGENT_SERVICE_TOKEN_TTL_SECONDS"
+    )
+    service_token_refresh_skew_seconds: int = Field(
+        default=300, validation_alias="WMS_AGENT_SERVICE_TOKEN_REFRESH_SKEW_SECONDS"
+    )
+    s1_auto_api_key: str = Field(default="", validation_alias="WMS_AGENT_S1_AUTO_API_KEY")
+    s1_auto_key_id: str = Field(default="", validation_alias="WMS_AGENT_S1_AUTO_KEY_ID")
+    s1_fallback_api_key: str = Field(
+        default="", validation_alias="WMS_AGENT_S1_FALLBACK_API_KEY"
+    )
+    s1_fallback_key_id: str = Field(
+        default="", validation_alias="WMS_AGENT_S1_FALLBACK_KEY_ID"
+    )
+    s1_exec_grant_current_kid: str = Field(
+        default="s1-exec-current", validation_alias="WMS_AGENT_S1_EXEC_GRANT_CURRENT_KID"
+    )
+    s1_exec_grant_current_secret: str = Field(
+        default="", validation_alias="WMS_AGENT_S1_EXEC_GRANT_CURRENT_SECRET"
+    )
+    s1_exec_grant_previous_kid: str = Field(
+        default="", validation_alias="WMS_AGENT_S1_EXEC_GRANT_PREVIOUS_KID"
+    )
+    s1_exec_grant_previous_secret: str = Field(
+        default="", validation_alias="WMS_AGENT_S1_EXEC_GRANT_PREVIOUS_SECRET"
+    )
+    # S1 tick 运行链路（F-023）：读能力开关 → 接真实数据源 → 抢租约 → 落卡。
+    # 默认关闭：开启前必须先在 agent_s1_capability_switches 里配好各轴 execution_mode。
+    s1_tick_enabled: bool = Field(default=False, validation_alias="WMS_AGENT_S1_TICK_ENABLED")
+    # 节拍步长（秒）：设计口径固定 5 分钟一拍。
+    s1_tick_interval_seconds: int = Field(
+        default=300, validation_alias="WMS_AGENT_S1_TICK_INTERVAL_SECONDS"
+    )
+    # 租约时长（秒）：超过该时长无心跳视为进程崩溃，租约自动释放（设计口径 90 秒）。
+    s1_tick_lease_seconds: int = Field(
+        default=90, validation_alias="WMS_AGENT_S1_TICK_LEASE_SECONDS"
+    )
+    # 租约心跳续约周期（秒）：设计口径 30 秒续一次。
+    s1_tick_heartbeat_seconds: int = Field(
+        default=30, validation_alias="WMS_AGENT_S1_TICK_HEARTBEAT_SECONDS"
+    )
+    # 单拍总预算（秒）：设计口径 15 秒（取数 + 算式 + 落库），超时整拍放弃。
+    s1_tick_budget_seconds: float = Field(
+        default=15.0, validation_alias="WMS_AGENT_S1_TICK_BUDGET_SECONDS"
+    )
+    # 各工序人力基线（JSON，如 {"DOWN_PICK": 3}）：尚未接真实工时系统前的显式配置值，
+    # 卡片一律带 cold_start 徽标，不允许当成实测。也接受 DOWN_PICK=3,IN_TRANSIT=2 这种写法。
+    s1_tick_headcount_by_stage: Annotated[dict[str, int], NoDecode] = Field(
+        default_factory=dict, validation_alias="WMS_AGENT_S1_TICK_HEADCOUNT_BY_STAGE"
+    )
+    # 人均基准节拍（件/分钟·人）：同样是显式配置基线。
+    s1_tick_base_rate_per_minute: float = Field(
+        default=1.0, validation_alias="WMS_AGENT_S1_TICK_BASE_RATE_PER_MINUTE"
+    )
+    # 策略版本号：进入快照与卡片指纹，换版本即换一批新卡。
+    s1_tick_policy_version: str = Field(
+        default="v1", validation_alias="WMS_AGENT_S1_TICK_POLICY_VERSION"
+    )
+    # 冷启动降级（TBD-1）：为真时轴一只出 WIP 红黄灯，不自动切线。
+    s1_tick_cold_start: bool = Field(
+        default=True, validation_alias="WMS_AGENT_S1_TICK_COLD_START"
+    )
+    # TBD-3 抽检：样本目标数与「京东 + 猫超」占比下限（达成不了就拒绝抽样，不凑数）。
+    s1_audit_sample_target: int = Field(
+        default=200, validation_alias="WMS_AGENT_S1_AUDIT_SAMPLE_TARGET"
+    )
+    s1_audit_channel_floor: float = Field(
+        default=0.4, validation_alias="WMS_AGENT_S1_AUDIT_CHANNEL_FLOOR"
+    )
+    # 货主 → 渠道映射（`1250=JD,710500=TMALL`）。效期视图没有渠道字段，
+    # 未配置的货主一律记 OTHER + UNKNOWN_SOURCE，绝不推断。
+    s1_audit_channel_rules_path: str = Field(
+        default="",
+        validation_alias="WMS_AGENT_S1_AUDIT_CHANNEL_RULES_PATH",
+    )
+    s1_audit_channel_map: Annotated[dict[str, str], NoDecode] = Field(
+        default_factory=dict, validation_alias="WMS_AGENT_S1_AUDIT_CHANNEL_MAP"
+    )
     service_warehouse: str | None = Field(
         default=None, validation_alias="WMS_AGENT_SERVICE_WAREHOUSE"
     )
@@ -163,6 +267,32 @@ class Settings(BaseSettings):
     @classmethod
     def _parse_list_env(cls, value: Any) -> Any:
         return _split_csv(value)
+
+    @field_validator("s1_tick_headcount_by_stage", mode="before")
+    @classmethod
+    def _parse_headcount_env(cls, value: Any) -> Any:
+        return _parse_headcount_map(value)
+
+    @field_validator("s1_audit_channel_map", mode="before")
+    @classmethod
+    def _parse_channel_map_env(cls, value: Any) -> Any:
+        """货主 → 渠道映射：接受 JSON，也接受 `1250=JD,710500=TMALL`。"""
+        if not isinstance(value, str):
+            return value
+        text = value.strip()
+        if not text:
+            return {}
+        if text.startswith("{"):
+            return json.loads(text)
+        result: dict[str, str] = {}
+        for item in text.split(","):
+            if not item.strip():
+                continue
+            key, _, raw = item.partition("=")
+            if not key.strip() or not raw.strip():
+                raise ValueError(f"渠道映射格式非法：{item}")
+            result[key.strip()] = raw.strip().upper()
+        return result
 
     @property
     def bind(self) -> str:

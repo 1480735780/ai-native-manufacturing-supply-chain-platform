@@ -10,6 +10,7 @@ definePage({
 	},
 });
 
+// 查询条件里的 chuweibianma 与行字段同名；apis 层会翻译成后端真正认的查询参数 chuweibaima
 const keyword = reactive({
 	bin_store: "",
 	chuweibianma: "",

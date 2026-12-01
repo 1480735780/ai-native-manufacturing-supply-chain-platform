@@ -33,3 +33,6 @@ testpaths = ["tests"]
 addopts = "-q"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+# 不递归进依赖/缓存/临时目录：uv 缓存被 init.sh 固定在 .uv/cache（见 init.sh:583），
+# .venv 与 .pytest_cache、pytest-of-* 也在仓库内，默认收集规则会全部扫进来。
+norecursedirs = [".*", "_darcs", "build", "dist", "CVS", "node_modules", ".venv", "venv", ".uv", ".git", "__pycache__", ".pytest_cache", "pytest-of-*", ".runtime_tmp"]

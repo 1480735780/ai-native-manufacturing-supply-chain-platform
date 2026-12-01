@@ -2,6 +2,7 @@
 import { ref, onMounted } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { listLoadChecks, batchCheckLoad, oneClickReview } from "@/apis/outbound/index";
+import { useOpsStart } from "@/composables/use-ops-start";
 
 definePage({
 	meta: {
@@ -37,6 +38,7 @@ const total = ref(0);
 const pageIndex = ref(1);
 const pageSize = ref(10);
 const selected = ref<CheckRow[]>([]);
+const { canWrite, busy, reportStart } = useOpsStart();
 const query = ref({
 	orderId: "",
 	goodsId: "",
@@ -66,6 +68,25 @@ function resetQuery() {
 	query.value = { orderId: "", goodsId: "", goodsName: "", imCusCode: "", cusCode: "", kuWeiBianMa: "" };
 	pageIndex.value = 1;
 	loadData();
+}
+
+async function handleStart() {
+	if (!selected.value.length) {
+		ElMessage.warning("请先勾选复核行");
+		return;
+	}
+	let reported = 0;
+	for (const row of selected.value) {
+		if (!row.id) continue;
+		if (await reportStart({ entityType: "WM_TO_DOWN", entityId: row.id, stage: "LOAD_RECHECK" })) {
+			reported++;
+		}
+	}
+	if (reported === selected.value.length) {
+		ElMessage.success(`已开始 ${reported} 条复核作业`);
+	} else {
+		ElMessage.warning(`${reported}/${selected.value.length} 条开始上报成功，失败项可重试`);
+	}
 }
 
 async function handleBatchCheck() {
@@ -146,6 +167,7 @@ onMounted(loadData);
 		</el-form>
 
 		<div class="tool-bar">
+			<el-button type="primary" :loading="busy" :disabled="!canWrite" @click="handleStart">开始复核</el-button>
 			<el-button type="primary" @click="handleBatchCheck">批量复核</el-button>
 			<el-button type="success" @click="handleOneClick">一键复核</el-button>
 			<span class="tip">已选 {{ selected.length }} 条</span>

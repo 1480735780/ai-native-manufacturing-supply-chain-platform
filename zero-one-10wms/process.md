@@ -4,8 +4,8 @@
 
 ## 1. 强制等级与边界
 
-- 仓库层：单仓可配 `core.hooksPath` + `pre-commit` / `post-checkout`；当前仓库尚未落地 `.githooks/`，以固定流程为准。
-- 会话层：WorkBuddy 支持 `PreToolUse` / `SessionStart`；项目级 hook 的桌面端生效性见 `../enforcement-capability.md`。在正式复验前按 B 档（Git 层 + 固定流程）执行，不宣称 A 档。
+- 仓库层：单仓可配 `core.hooksPath` + `pre-commit` / `post-checkout`；**当前仓库尚未落地 `.githooks/`**（实测 2026-11-28：`core.hooksPath` 未设置、`.git/hooks/` 下无自定义钩子），以固定流程为准。
+- 会话层：WorkBuddy 支持 `PreToolUse` / `SessionStart`；项目级 hook 的桌面端生效性见 `../enforcement-capability.md`。**该文件已实测补齐，当前为 B 档**（Git 层与会话层 hook 均未落地），在正式复验前按 B 档（Git 层 + 固定流程）执行，不宣称 A 档。
 - 威胁模型：防无意识漏跑、半自动外部进程切分支/改 HEAD/恢复 gitlink、会话间漂移；不防本地有意篡改，审计链不是安全签名。
 - hook 挡不住 `--no-verify`、plumbing；所以开工、暂存前、提交前、疑似干扰后四个时机必须人工复核。
 
@@ -135,6 +135,8 @@
 3. 双过 → A 档；只过第一个或都不过 → B 档，会话层以固定流程为准。
 
 复验后更新 `../enforcement-capability.md` 和本节，不凭记忆宣称档位。
+
+当前实测状态（2026-11-28）：`.githooks/` 不存在、`core.hooksPath` 未设置、仓库内无项目级 hook 目录 → **B 档**。
 
 ## 13. 失败模式 → 修复动作
 
