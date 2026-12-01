@@ -479,6 +479,20 @@
 - **dev 现状**：`wm_in_qm_i` 7 行 `bin_id`/`base_goodscount` 全 NULL → **待上架扣减路径在真实数据上未验证**；账本两张表在 `zo_wms` 仍不存在；**定时任务实际触发未观测**。
 - 基线：`S1LedgerFrozenGuardTest` 6、`S1ReconcileServiceTest` 19、`S1ReconcileMySqlIT` 12（临时 schema `s1_reconcile_it`）；门禁 **45 类 403 tests**；`init.sh --quick` PASS（Java files=1170, endpoints=356, newDeclared=7）。**`feature_list.json` 已 30437 字节 / 46 条，逼近 30720 上限，下一片必须先外置一条正文。**
 
+### M2 出库终态白名单（F-047，2026-12-01 16:4x~17:1x）
+
+- **R6 已闭环（表侧）**：`zero-one-10wms/documents/02、项目需求/数据库/migrate_s1_md_om_sta_whitelist.sql` 建 `md_om_sta_whitelist`（`PRIMARY KEY(warehouse_code, om_sta)`、`effect` 取 `DEDUCT_ALLOW|DEDUCT_DENY`、`require_qty_src`、`effective_from/to`、`remark`），种子 7 行 = 改造前常量桶逐字（1 条 `复核完成` ALLOW + 6 条作废词 DENY），`CREATE TABLE IF NOT EXISTS` + `INSERT IGNORE` 幂等。**跑完迁移行为与改造前完全一致**。
+- **判定顺序写死在 `S1OmStaWhitelistResolver`**：空终态拒绝 → 硬拒绝集合（已删除/作废/已作废/取消/已取消/已驳回）拒绝且**即使表里配成 ALLOW 也不放行** → 查表异常或表为空 WARN + 常量兜底 → `decide`：专属行（`warehouse_code`=本仓）> 全局行（`''`），同层 DENY 优先且与行序无关，都没命中即拒绝。
+- **`require_qty_src` 是 ALLOW 行必填**（当前只 `base_goodscount`），空则整行跳过；跳过不等于反转为 DENY（若同终态另有全局层 ALLOW 仍放行）。
+- **类落点**：`wms-j7-outgoodsmanage/.../s1/whitelist/{S1OmStaWhitelistRow,S1OmStaWhitelistResolver}.java` + `.../s1/mapper/S1OmStaWhitelistMapper.java`（单方法 `selectEffective(warehouseCode)`，单方法接口才能当 lambda 做脱库单测）。j7 的 `s1.mapper` 包已在 `@MapperScan` 列表里，新增 Mapper 放进去即注册。
+- **`S1DeductLedgerHook` 改为注入 resolver**（`@Autowired 3 参构造`），但**必须保留 2 参构造**（resolver 传 null → 走 `isAllowedByFallback`），否则既有 `S1DeductLedgerHookTest` 的 `new S1DeductLedgerHook(ledgerService, properties())` 会编译失败。
+- **`init.sh --java-test` 是硬编码清单**：新增门禁测试类必须同时改三处——`test_filter` 变量、`for report in ...` 的 surefire 路径列表、`ok "已确认巡检前置 N 个 Java 测试类..."` 的计数，否则新单测不会被门禁覆盖（现象：跑完仍显示旧类数）。
+- **`*MySqlIT` 不在 surefire 默认包含模式内**，必须 `-Dtest=S1OmStaWhitelistMySqlIT -DfailIfNoSpecifiedTests=false` 才跑，且要带 `-am`（否则父 pom 的 revision 属性解析失败）。
+- **`NOT NULL DEFAULT ''` 的列在 IT 里不要显式插 null**：会抛 `SQLIntegrityConstraintViolationException: Column 'x' cannot be null`，传空串即可（不是放宽列约束）。
+- **`feature_list.json` 体积治理（30720 字节上限）**：`rules.agent_track_order`（17 个 F-id，全仓无读取点）已外置到 `zero-one-10wms/harness/feature-list-order.json`，原位置只留 `"agent_track_order_ref"`；同时把 `allowed_status`/`allowed_verification_level`/`_template`/`evidence_policy`/`source_of_truth` 压成单行、features 仍一条一行。**30437 → 29606 字节、118 → 66 行**。若 `agent_track_order` 需要回来，去读那个 json。
+- **R4 与 `unit_cost_ref` 属共享表，本仓不 ALTER**：`wm_om_notice_h.channel_code`、`md_goods.unit_cost_ref` 的改动会外溢 C++ `AdjustlistDAO`、报表与上游导入；处理方式是台账（`harness/plans/M2-data-source-remediation-tracking.md`）+ 本仓退化行为（渠道恒 `UNKNOWN`、货值缺口径），不是自行加列。
+- **`s1_channel_mapping` 仍是空表且代码零引用**：表结构与五级优先级已在 `migrate_s1_channel_mapping.sql` 里，装载与验收 SQL 在台账 §4，未执行。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

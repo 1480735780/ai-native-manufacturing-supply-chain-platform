@@ -1,0 +1,23 @@
+{
+  "_note": "S1 Agent 轨道的执行顺序（从 feature_list.json 的 rules.agent_track_order 外置）。只影响 Agent 轨道阅读顺序，不参与 priority 排序。",
+  "updated_at": "2026-12-01",
+  "agent_track_order": [
+    "F-006",
+    "F-007",
+    "F-008",
+    "F-009",
+    "F-010",
+    "F-011",
+    "F-012",
+    "F-013",
+    "F-014",
+    "F-015",
+    "F-016",
+    "F-017",
+    "F-018",
+    "F-019",
+    "F-020",
+    "F-021",
+    "F-022"
+  ]
+}

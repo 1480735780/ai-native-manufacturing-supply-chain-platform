@@ -2,6 +2,7 @@ package com.zeroone.star.outgoodsmanage.s1.ledger;
 
 import cn.hutool.core.util.StrUtil;
 import com.zeroone.star.outgoodsmanage.entity.WmToDownGoods;
+import com.zeroone.star.outgoodsmanage.s1.whitelist.S1OmStaWhitelistResolver;
 import com.zeroone.star.project.s1.ledger.S1LedgerCommand;
 import com.zeroone.star.project.s1.ledger.S1LedgerDisabledException;
 import com.zeroone.star.project.s1.ledger.S1LedgerOp;
@@ -12,13 +13,10 @@ import com.zeroone.star.project.s1.ledger.S1LedgerViolationException;
 import com.zeroone.star.project.s1.ledger.S1LotKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Set;
 
 /**
  * <p>
@@ -54,12 +52,18 @@ import java.util.Set;
  * </p>
  *
  * <p>
- * <b>白名单（Q2）现状</b>：草案 {@code M2-om-sta-whitelist-draft.md} 要求「默认拒绝 + 配置化」，
- * 但 {@code md_om_sta_whitelist} 表在本仓与 dev 库<b>都还没建</b>（属数据源整改项 R6）。
- * 在表落地前用常量兜底：允许集合只有本仓唯一可证据化的终态 {@code 复核完成}
- * （{@code LoadCheckServiceImpl:56}）；拒绝集合显式列出作废/取消/删除类字面量，
- * 命中即不扣减实物 —— 硬规则「命中作废类一律不扣减、且禁止先扣后冲正」（D3：0 容忍）。
- * 表落地后应改为读表，本类的 {@link #isAllowedOmSta} 是唯一改动点。
+ * <b>白名单（Q2 / 整改项 R6）现已落表</b>：{@code md_om_sta_whitelist}
+ * （迁移件 {@code migrate_s1_md_om_sta_whitelist.sql}，草案 {@code M2-om-sta-whitelist-draft.md}）
+ * 承载「默认拒绝 + 配置化」的判定，判定逻辑在 {@link S1OmStaWhitelistResolver}。
+ * 本类只负责「问一句允不允许」，不再自己持有枚举 —— 改造前用的常量桶降级为
+ * <b>表空/表不可读时的兜底</b>（行为与改造前逐字一致），入口是
+ * {@link S1OmStaWhitelistResolver#isAllowedByFallback}。
+ * </p>
+ *
+ * <p>
+ * 硬规则不变：命中作废类一律不扣减，且禁止先扣后冲正（D3：0 容忍）。
+ * 该拒绝集合在 {@link S1OmStaWhitelistResolver} 里是<b>代码常量且不可配置</b>，
+ * 表里把作废类错配成 {@code DEDUCT_ALLOW} 也不会扣减实物。
  * </p>
  *
  * <p>版权：&copy;01星球</p>
@@ -80,22 +84,29 @@ public class S1DeductLedgerHook {
     static final String BIZ_KEY_PREFIX = "DEDUCT:wm_to_down_goods:";
 
     /** 本仓唯一可证据化的终态字面量，与 {@code LoadCheckServiceImpl.OM_STA_REVIEWED} 同一字面量。 */
-    static final String OM_STA_REVIEWED = "复核完成";
+    static final String OM_STA_REVIEWED = S1OmStaWhitelistResolver.OM_STA_REVIEWED;
 
-    /** 白名单允许集合（表未建前的常量兜底）。 */
-    private static final Set<String> ALLOWED_OM_STA =
-            Collections.unmodifiableSet(new HashSet<>(Collections.singletonList(OM_STA_REVIEWED)));
-
-    /** 拒绝集合：命中即不扣减实物。措辞按草案枚举，不擅自扩充。 */
-    private static final Set<String> DENIED_OM_STA = Collections.unmodifiableSet(
-            new HashSet<>(Arrays.asList("已删除", "作废", "已作废", "取消", "已取消", "已驳回")));
+    /**
+     * 白名单判定（表可用时查 {@code md_om_sta_whitelist}，表空/不可读时回退常量桶）。
+     *
+     * <p>注入为空只可能出现在单测里（用两参构造），此时等价于改造前行为。</p>
+     */
+    private final S1OmStaWhitelistResolver whitelistResolver;
 
     private final S1LedgerService ledgerService;
     private final S1LedgerProperties properties;
 
-    public S1DeductLedgerHook(S1LedgerService ledgerService, S1LedgerProperties properties) {
+    @Autowired
+    public S1DeductLedgerHook(S1LedgerService ledgerService, S1LedgerProperties properties,
+                              S1OmStaWhitelistResolver whitelistResolver) {
         this.ledgerService = ledgerService;
         this.properties = properties;
+        this.whitelistResolver = whitelistResolver;
+    }
+
+    /** 单测用：不带白名单表，判定退化为常量桶。 */
+    public S1DeductLedgerHook(S1LedgerService ledgerService, S1LedgerProperties properties) {
+        this(ledgerService, properties, null);
     }
 
     /**
@@ -113,7 +124,7 @@ public class S1DeductLedgerHook {
         if (row == null) {
             return false;
         }
-        if (!isAllowedOmSta(omStaAfter)) {
+        if (!whitelistAllows(omStaAfter)) {
             LOG.debug("复核终态不在白名单，不扣减在途实物：downGoodsId={}，om_sta={}",
                     row.getId(), omStaAfter);
             return false;
@@ -136,17 +147,27 @@ public class S1DeductLedgerHook {
      * 白名单判定。默认拒绝：不在允许集合里的终态一律不扣减。
      *
      * <p>拒绝集合优先于允许集合 —— 即使将来有人把作废类字面量错配进允许集合，
-     * 也不会因此扣减实物。</p>
+     * 也不会因此扣减实物。该优先级在 {@link S1OmStaWhitelistResolver} 内实现，
+     * 本方法只是"表不可用"这条路径的兜底，行为与改造前逐字一致。</p>
      */
     static boolean isAllowedOmSta(String omSta) {
-        if (StrUtil.isBlank(omSta)) {
-            return false;
+        return S1OmStaWhitelistResolver.isAllowedByFallback(omSta);
+    }
+
+    /**
+     * 带仓库维度的白名单判定：优先查表（{@code md_om_sta_whitelist}），
+     * 未注入判定器或判定器内部异常已自行回退时，退化为常量桶。
+     */
+    private boolean whitelistAllows(String omSta) {
+        if (whitelistResolver == null) {
+            return isAllowedOmSta(omSta);
         }
-        String value = omSta.trim();
-        if (DENIED_OM_STA.contains(value)) {
-            return false;
+        try {
+            return whitelistResolver.isAllowed(properties.getWarehouse(), omSta);
+        } catch (RuntimeException ex) {
+            LOG.warn("白名单判定异常，回退常量桶：om_sta={}，原因：{}", omSta, ex.getMessage());
+            return isAllowedOmSta(omSta);
         }
-        return ALLOWED_OM_STA.contains(value);
     }
 
     /**
