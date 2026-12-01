@@ -618,6 +618,15 @@
 - 教训：Python 3.14 里手工 `importlib` 载入含 `@dataclass` 的模块，必须先 `sys.modules[name] = module` 再 `exec_module`，否则 `AttributeError: 'NoneType' object has no attribute '__dict__'`。
 - 教训：PowerShell 双引号字符串会展开 `$` 与反引号；用 `$s.Replace($old,$new)` 改含正则 `\$\{...\}` 的行会把内容毁掉。含 `$`、花括号、中文的内容一律用 `edit` 工具或单引号 here-string。
 
+
+### 状态机与 SLA 的文档一致性校准（F-060，2026-12-02 02:5x~03:0x）
+
+- `wms-agent/tests/test_s1_state_machine_conformance.py`（61 条断言）**直接读设计文档** `wms-agent/docs/implement/S1_每日巡检与异常自愈Agent_代码实施设计文档_v2.3-rc1.md` 的 §6.4 两张表，与 `state_machine.RULES`（23 条）、`card_service.SLA_MINUTES`（9 类）、`axis4.shadow_sla_minutes` 逐行比对；文档被改名/移动时 `pytest.fail` 而不是 skip。
+- 校准结论：23 条迁移的编号/来源/目标与文档逐字一致；9 类 SLA 全部一致（`STALL_LEADER (10,15)`、`STALL_SUP (10,10)`、`STALL_IT_ESCALATE (10,10)`、`ECON_CUTOFF (10,5)`、`ORDER_SPLIT (15,15)`、`CS_NOTIFY (15,15)`、`ECON_GRAY (30,30)`、`LOW_TRUST_CHECK (240,240)`、`CLEARANCE_PROPOSAL (1440,1440)`）。
+- `TTL_NOTICE` **不在** `SLA_MINUTES` 里（用绝对到期时刻：到期前 24h 提醒、到期时刻降级），`shadow_sla_minutes("TTL_NOTICE")` 返回 `(0, 0)`；把它塞进相对分钟表会让调度器按建卡时间算错。
+- 待会签口径：第 6 条（`ESCALATED → PENDING_ACTION` 接管）文档只写"上级/替补岗"，代码允许 `s1_sup/ckjl/gly`；第 8 条文档明确 `ckjl/gly`。若"替补岗"仅指仓经理，第 6 条对 `gly` 的放行偏宽。
+- 写这类「文档即事实源」的测试时，文档路径是硬依赖：移动文档必须同步改 `DOC_PATH`，这是有意换取"不能静默跳过"。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

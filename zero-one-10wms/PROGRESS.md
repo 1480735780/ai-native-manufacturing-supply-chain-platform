@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**59 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **52 类 512 tests**、Python 带真实 PG **1019 passed / 12 skipped**、harness 工具 **66 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**60 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **52 类 512 tests**、Python 带真实 PG **1080 passed / 12 skipped**、harness 工具 **66 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -115,15 +115,11 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 
 正文已归档至 `harness/progress-archive/2026-12-02.md`：四个用例（收敛/查补偿键不查正向键/部分补偿不收敛/网关失败不算收敛）
 
-## 本轮协议测试 4：Outbox 崩溃与人工恢复（F-057，2026-12-02 02:2x~02:4x）
+## 本轮协议测试 4：Outbox 崩溃与人工恢复（F-057，已外置）
 
-- **为什么**：F-050 写完 Outbox 的 6 个状态与退避，单测验调用顺序、真库 IT 逐条验 SQL，**但没有一处把它们按生产顺序接起来跑**：一个 worker 抢到行后崩溃、另一个 worker 跑一轮。若这一轮替它把通知发出去，「不知道发没发出去」就变成了「可能发了两遍」。
-- **崩溃是真模拟**：用负租约秒数抢占（`claimBatch(owner, 20, -5)`），库里立刻出现 `SENDING` + `lease_until` 已过期 + `lease_owner=owner-A` 的行，等价于「抢到后掉电」；之后不修正任何状态，直接让 worker B 正常 `runOnce()`。
-- **6 例锁住**：崩溃行一条都不发且转 `MANUAL_CHECK`（证据 `LEASE_EXPIRED:<req>:<owner>`、租约清空）/ 迟到写回落 0 行 / `RETRY_ONCE` 换成新栅栏号与 `O1:f2` 且重试计数归零 / 放行后由另一个 worker 发出并落 `SENT` / `ABANDON` 转 `DEAD` 永不再发 / PENDING 行不可裁决、空白凭证与未知动作被拒。
-- **本片确认的怪事**：栅栏号是连续递增的——人工置 2、worker 抢占再加 1 变 3。审计要以**最后一次抢占值**对齐，而不是人工裁决时写下的值；另 `sweepExpiredLeases` 是**全局**扫描，别当单行操作用。
-- **验证**：`Tests run: 6, Failures: 0, Errors: 0`（1.665 s，MySQL 8.0.20 临时 schema `s1_outbox_crash_it`，DDL 现读迁移件）。
-- **未验证**：HTTP 层角色校验没跑；**`wms-j2-msgmw` 的 `@ComponentScan` 不含 `com.zeroone.star.project.s1.authorize`，`@S1HardAuthorize` 在该模块即使写上也不生效**（Outbox 写端点只有 `@ResourcePermission`）；多实例竞态未压测；跨进程重启未验。
-- **证据**：`harness/evidence/F-057.md`；`feature_list.json` 新增 **F-057 `passing`**。
+正文已归档至 `harness/progress-archive/2026-12-02.md`：六个用例（崩溃行绝不自动重发 /
+迟到写回落 0 行 / 人工 RETRY_ONCE 递增栅栏 / 新栅栏被另一 worker 发出 / ABANDON 断链 /
+裁决必须处于 MANUAL_CHECK 且有凭证）。
 
 ## 本轮 F-058：j2 的 S1 硬鉴权闭环（2026-12-02 02:3x~02:4x）
 
@@ -142,3 +138,11 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 - **门禁**：新增 `harness/tools/s1_config_parity.py`（245 行），抽 Java 绑定点 ↔ 解析 yaml，判 MISSING / EXTRA / 非 ASCII 三类，退出码 0/1/2/3；15 例单测（含一条跑真实仓库的回归断言）。
 - **验证**：`python harness/tools/s1_config_parity.py --java-root wms-java --yaml nacos-config/system.yaml` → `MISSING=0 EXTRA=0`（exit 0）；`pytest harness/tools/tests` → **66 passed**（改造前 51）。
 - **证据**：`harness/evidence/F-059.md`（含 5 条未验证边界：未接进 `init.sh` 自动门禁、未验证真实 Nacos 加载、只覆盖 kebab-case、非 ASCII 判定是文件级、非 `s1` 前缀不覆盖）。
+
+## 本轮 F-060：状态机与 SLA 表的文档一致性校准（2026-12-02 02:5x~03:0x）
+
+- **问题**：§6.4 的两张表（23 条迁移、9 类卡片 SLA）各存两份（文档给人看、代码给调度器用），任何单侧修改都不会让现有测试变红；症状是某条路径永远进不去、某类卡片从不升级，而每条单测都绿。
+- **做法**：新增 `tests/test_s1_state_machine_conformance.py`（**61 条断言**），**直接正则解析设计文档**的表格现取 `(来源, 目标)` 与 SLA 分钟数，与 `state_machine.RULES` / `card_service.SLA_MINUTES` / `axis4.shadow_sla_minutes` 逐行比对；触发方因文档写的是"主责/上级/替补岗"这类描述，改为逐行硬编码。
+- **结果**：两张表**全部对齐，无实质偏差**；`TTL_NOTICE` 确认走绝对到期时刻（不进相对分钟表，影子返回 `(0, 0)`）。
+- **一处口径待会签**：第 6 条接管文档只写"上级/替补岗"，代码允许 `s1_sup/ckjl/gly`；若"替补岗"仅指仓经理，则 `gly` 偏宽——本片按现状记录，不擅自收窄（属行为变更）。
+- **未验证**：条件与副作用列未逐条断言（靠既有用例）、角色串未与权限种子表交叉验证、文档改名即失败（有意）。
