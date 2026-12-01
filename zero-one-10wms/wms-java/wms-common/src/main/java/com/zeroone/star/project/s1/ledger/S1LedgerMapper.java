@@ -1,4 +1,4 @@
-package com.zeroone.star.stockln.s1.ledger;
+package com.zeroone.star.project.s1.ledger;
 
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;

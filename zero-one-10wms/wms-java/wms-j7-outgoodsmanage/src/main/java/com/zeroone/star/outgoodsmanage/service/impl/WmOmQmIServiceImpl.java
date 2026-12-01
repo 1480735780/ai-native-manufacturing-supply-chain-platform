@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.zeroone.star.outgoodsmanage.entity.WmOmQmI;
 import com.zeroone.star.outgoodsmanage.mapper.WmOmQmIMapper;
+import com.zeroone.star.outgoodsmanage.s1.ledger.S1AllocateLedgerHook;
 import com.zeroone.star.outgoodsmanage.service.IWmOmQmIService;
 import com.zeroone.star.project.components.easyexcel.EasyExcelComponent;
 import com.zeroone.star.project.components.user.UserDTO;
@@ -16,8 +17,11 @@ import com.zeroone.star.project.dto.j7.taskconfirm.WaveGenDTO;
 import com.zeroone.star.project.query.j7.taskconfirm.OutboundTaskQuery;
 import lombok.SneakyThrows;
 import org.mapstruct.Mapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -35,6 +39,9 @@ import java.util.List;
  */
 @Service
 public class WmOmQmIServiceImpl extends ServiceImpl<WmOmQmIMapper, WmOmQmI> implements IWmOmQmIService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(WmOmQmIServiceImpl.class);
+
     @Autowired
     WmOmQmIMapper wmOmQmIMapper;
     @Autowired
@@ -44,13 +51,32 @@ public class WmOmQmIServiceImpl extends ServiceImpl<WmOmQmIMapper, WmOmQmI> impl
 
     @Autowired
     UserHolder userHolder;
+
+    /** M2 账本：分波次即占用（ALLOCATE）。开关默认关闭时钩子静默跳过，主流程不受影响。 */
+    @Autowired
+    S1AllocateLedgerHook s1AllocateLedgerHook;
+
     /**
      * 描述:这里没有插入用户信息和更新信息,用户信息需要验证,时间的插入可以用切面注解
      *
-     * @param ids
+     * <p>
+     * <b>M2 改动（F-042）：</b>加 {@code @Transactional}，让「置 {@code bin_sta='N'}」与
+     * 「账本 {@code allocated_outbound_qty += qty}」落在同一个 MySQL 本地事务里。
+     * 账本记不上，任务行就不许进入待下架态；反过来说，任务行改成功了账本却没记，
+     * 就会出现「占用在业务侧生效、账本看不见」的幽灵占用——这正是对账作业要抓的漂移。
+     * </p>
+     *
+     * <p>
+     * <b>顺序不能反：</b>先 {@code waveGen} 落库、再回查、最后记账。原因是
+     * {@code waveGen} 的 UPDATE 会把 {@code bin_sta} 一起改掉，回查拿到的是**占用生效后的行**；
+     * 若先记账再更新，一旦 UPDATE 因为并发或条件不满足而影响 0 行，账本就多记了一笔占用。
+     * </p>
+     *
+     * @param ids 勾选的出库任务主键集合（逗号分隔）
      */
     @Override
     @SneakyThrows
+    @Transactional(rollbackFor = Exception.class)
     public void genWave(WaveGenDTO ids) {
         //通过当前时间生成波次ID
         String waveId;
@@ -73,6 +99,42 @@ public class WmOmQmIServiceImpl extends ServiceImpl<WmOmQmIMapper, WmOmQmI> impl
 //        String username="caiwu001";
             String realname = wmOmQmIMapper.getRealName(username);
             wmOmQmIMapper.waveGen(list, waveId,realname,username,updateTime);
+            allocateForLedger(list, username);
+        }
+    }
+
+    /**
+     * 分波次成功后，把本次涉及的出库任务逐行记 ALLOCATE 占用。
+     *
+     * <p>
+     * 逐行记而不是批量：账本按 8 列批次主键加锁、逐行做守恒校验，
+     * 批量会让「哪一行违规」变得不可定位，也无法在回滚时给出准确原因。
+     * </p>
+     *
+     * <p>
+     * 回查用 {@code selectBatchIds} 而不是直接用入参 id：账本要的是**占用生效后的行**，
+     * 包括 {@code bin_sta='N'}、{@code wave_id}、以及数量单位等列；入参只有 id。
+     * 查不到的行（并发删除）直接跳过——没有行就没有占用可言。
+     * </p>
+     */
+    private void allocateForLedger(List<String> ids, String operatorId) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        List<WmOmQmI> tasks;
+        try {
+            tasks = wmOmQmIMapper.selectBatchIds(ids);
+        } catch (RuntimeException ex) {
+            // 回查失败必须让整个分波次回滚：账本记不上就不许占用生效。
+            LOG.warn("分波次后回查出库任务失败，整笔分波次回滚：ids={}，原因：{}", ids, ex.getMessage(), ex);
+            throw ex;
+        }
+        if (tasks == null || tasks.isEmpty()) {
+            LOG.warn("分波次后未回查到任何出库任务行，跳过账本占用：ids={}", ids);
+            return;
+        }
+        for (WmOmQmI task : tasks) {
+            s1AllocateLedgerHook.afterWaveGenerated(task, operatorId);
         }
     }
 

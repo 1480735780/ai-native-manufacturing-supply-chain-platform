@@ -1,4 +1,4 @@
-package com.zeroone.star.stockln.s1.ledger;
+package com.zeroone.star.project.s1.ledger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

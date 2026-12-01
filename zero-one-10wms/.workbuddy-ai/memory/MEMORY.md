@@ -404,6 +404,20 @@
 - 基线：模块单测 44 passed（含钩子 5）、真库 IT 9 passed。
 - 改 `ToShelvesServiceImpl.java` 这类既有文件时先用 Python 探 `CRLF/LF` 与编码再按原样打补丁（该文件是 CRLF/UTF-8）。
 
+### M2 账本上移 wms-common + ALLOCATE 钩子（F-042，2026-12-01 12:0x~13:0x）
+
+- **依赖图硬事实（决定账本归属）**：本仓是 `wms-common ← wms-apis ← j1..j8`，**业务模块之间零依赖**。`wms-j7-outgoodsmanage` / `wms-j8-exportmana` / `wms-j8-othermana` 都只依赖 `wms-common` + `wms-apis`，**不依赖 `wms-j6-stockln`**。六类钩子里五类的落点在 j7/j8（ALLOCATE 在 j7 `genWave`、RELEASE 载体在 j7、TRANSFER_OUT/IN 在 j7、DEDUCT 在 j8-exportmana），所以账本类放 j6 是死路。
+- **落位变更（对冻结文档 `M2-interface-contract-draft.md:6`「账本归属 wms-j6」的显式偏离）**：账本 13 类上移到 `wms-java/wms-common/src/main/java/com/zeroone/star/project/s1/ledger/`，包名 `com.zeroone.star.project.s1.ledger`；`S1PutawayLedgerHook` 因绑定业务实体 `WmToUpGoods` 留在 j6。表名与库不变。
+- **MyBatis 扫描机制（javap 实证，最容易踩的坑）**：`MybatisPlusAutoConfiguration$MapperScannerRegistrarNotFoundConfiguration` 带 `@ConditionalOnMissingBean({MapperFactoryBean.class, MapperScannerConfigurer.class})`。① 不加 `@MapperScan` 时，自动扫描**只覆盖 `@SpringBootApplication` 所在包**，扫不到 `com.zeroone.star.project`；② 一旦加 `@MapperScan`，`MapperScannerConfigurer` 存在 → **自动扫描整体失效**，必须把该模块原有 Mapper 包一并列出，漏列会丢掉全部既有 Mapper。已改：`StocklnApplication` 扫 4 包、`OutGoodsManageApplication` 扫 3 包。
+- **@Component 注册**：wms-common 无 `META-INF/spring.factories`，其中 `@Component` 不自动注册。j7 与 j8-exportmana 的 `config/ComponentInit.java` 本已扫 `com.zeroone.star.project.s1`，j6 **原本没有**，已补。
+- **`genWave` 原无 `@Transactional`**（`@SneakyThrows` 只包 checked 异常），F-042 才加上 `rollbackFor = Exception.class`；`waveGen` UPDATE 之后必须用 `selectBatchIds` 回查再记账——顺序反过来一旦 UPDATE 影响 0 行就多记占用。
+- **`wm_om_qm_i` 口径**：`location_code ← bin_id`、`pallet_id ← tin_id`（**与 PUTAWAY 的 `kuWeiBianMa`/`binId` 不同，别照抄**）、幂等键 `ALLOCATE:wm_om_qm_i:<id>`。数量**只认 `base_goodscount`，绝不回退 `om_quat`**（`om_quat` 是出货数量、可能按 `goods_unit` 箱计，会搅混 `base_unit` 口径）；PUTAWAY 回退 `goods_qua` 是入库侧的另一语义。
+- **既有缺陷（未修，只由账本侧守住）**：`WmOmQmIMapper.xml:5-12` 的 `waveGen` UPDATE **没有 `bin_sta` 过滤**，会把 `bin_sta='Y'`（已确认下架）的行改回 `'N'`。`S1AllocateLedgerHook.isAllocatable` 排除 `Y`，故账本不会为它记账。
+- **测试坑**：`task()` 造实体必须 `setGoodsBatch(...)` 与上架时一致，否则 ALLOCATE 落到另一个 `physical=0` 的批次行被「占用量超过实物量」拦下（设计意图，不是缺陷）。
+- **PowerShell 传 Maven 参数**：每个 `-D` 必须单独加引号，否则 `-Dsurefire.failIfNoSpecifiedTests=false` 会被拆成 lifecycle phase 报 `Unknown lifecycle phase ".failIfNoSpecifiedTests=false"`。
+- 基线：`S1AllocateLedgerHookTest` 11、wms-common 账本 29、`S1PutawayLedgerHookTest` 5、`S1LedgerMySqlIT` 9、`S1AllocateLedgerMySqlIT` 5（临时 schema `s1_alloc_it`）；门禁 **39 类 76 tests**。
+- **真实 MySQL 可达**：`192.168.89.128:3306`（root/123456，MySQL 8.0.20），本机 3306 无 MySQL。IT 类名以 `IT` 结尾，surefire 默认不选，**不进 `init.sh` 门禁**（Skipped>0 会被判假通过）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

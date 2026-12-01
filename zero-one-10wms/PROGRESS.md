@@ -5,9 +5,9 @@
 
 ## 当前已验证状态
 
-- 日期：2026-11-30
-- 登记队列：**38 条全部 passing**，0 blocked / 0 in_progress；F-004 运行时基线已于 2026-11-30 闭环，F-036 渠道映射工程片、F-037 未映射占比观测、F-038 影子期每日观测取证已收口。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` 34 类 263 tests、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN、权限 baseline 349/349 + 2 端点；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 日期：2026-12-01
+- 登记队列：**42 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **39 类 76 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1150, endpoints=353, baseline=349, newDeclared=4, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -119,3 +119,16 @@
 - **证据**：`harness/evidence/F-041.md`；`feature_list.json` 新增 **F-041 `passing`**（41 条功能）。
 - **仍未验证**：未在 `zo_wms` 业务表跑真实上架单据（只构造 `WmToUpGoods` 喂钩子）、未起完整服务、多仓未支持、批量上架中途失败未构造用例、其余四条路径未接——**开关继续 false**。
 - 下一步：接 `genWave`（ALLOCATE），把"分波次即占用"也纳入同事务。
+
+## 本轮 M2 切片 4：分波次（ALLOCATE）钩子接入 + 账本上移 wms-common（2026-12-01 12:0x~13:0x）
+
+- **前置架构调整（本片的核心）**：账本 13 类原在 `wms-j6-stockln` 的 `com.zeroone.star.stockln.s1.ledger`，但本仓依赖图是 `wms-common ← wms-apis ← j1..j8`（**业务模块之间零依赖**）。`wms-j7-outgoodsmanage/pom.xml` 不依赖 `wms-j6-stockln`，而六类钩子里有五类的落点在 j7/j8（ALLOCATE 在 j7 `genWave`、RELEASE 载体在 j7、TRANSFER_OUT/IN 在 j7、DEDUCT 在 j8-exportmana）——**账本必须上移到 `wms-common`（`com.zeroone.star.project.s1.ledger`）才能让它们与业务同事务记账**。`S1PutawayLedgerHook` 因绑定 `WmToUpGoods` 留在 j6。
+- **上移带出的两个配置问题（都已处理）**：① wms-common 无启动类、无 `@MapperScan`，`@Mapper` 不被扫 → j6/j7 启动类加 `@MapperScan` 并**把原包一并列出**（一旦存在 `MapperScannerConfigurer`，mybatis-plus 的自动扫描会整体失效，漏列会丢掉该模块全部既有 Mapper）；② wms-common 无 `META-INF/spring.factories`，`@Component` 不自动注册 → j6 `config/ComponentInit.java` 补扫 `com.zeroone.star.project.s1`（j7 与 j8-exportmana 本已扫）。
+- **落点**：`WmOmQmIServiceImpl.genWave`（原**没有** `@Transactional`，本片加上 `rollbackFor = Exception.class`）；`waveGen`（`:101`）之后 `allocateForLedger`（`:102`，定义 `:120-138`）用 `selectBatchIds` 回查**占用生效后的行**再逐行记账。顺序不能反：先记账再 UPDATE，一旦 UPDATE 影响 0 行就多记一笔占用。
+- **四条契约**（都配了用例）：开关关闭静默跳过；口径违规**上抛**让分波次整体回滚；幂等键 `ALLOCATE:wm_om_qm_i:<id>` 重放不二次加量；`bin_sta='Y'`（已确认下架）的行**不产生占用**。
+- **数量只认 `base_goodscount`，绝不回退 `om_quat`**：出库侧 `om_quat` 是出货数量、可能按 `goods_unit`（箱）计，直接记到 `base_unit` 的账上会搅混单位口径（PUTAWAY 回退 `goods_qua` 是入库侧的另一种语义）。缺失即拒绝。
+- **验证**：`S1AllocateLedgerHookTest` **11 passed**；上移后账本单测（wms-common）**29 passed**；`S1PutawayLedgerHookTest` 回归 **5 passed**；真库 `S1LedgerMySqlIT` **9 passed**、`S1AllocateLedgerMySqlIT`（临时 schema `s1_alloc_it`）**5 passed**（MySQL 8.0.20）；`./init.sh --java-test` **39 类 76 tests 全绿**（门禁新增 5 类并登记 surefire 报告存在性校验）；`./init.sh --quick` **PASS**。
+- **真库取样**（随后 DROP）：`physical=20.000` 不动、`allocated=12.000`，流水 `ALLOCATE 12.000 KG`；同 id 换新 `wave_id` 再跑仍 12.000 / 1 条流水。**分波次是占用不是出库**，这是账本口径的关键区分。
+- **证据**：`harness/evidence/F-042.md`（含「与冻结文档『账本归属 wms-j6』的显式偏离」说明）；`feature_list.json` 新增 **F-042 `passing`**（42 条）。
+- **仍未验证**：未走 `POST /task-confirm/wave` 真实 HTTP 链路（只构造 `WmOmQmI` 喂钩子）；**未起完整 Spring Boot 服务**——`@MapperScan` 漏列会导致 j7 启动即失败，这是本片最大未验证点；并发分波次未压测；`waveGen` 的既有缺陷（UPDATE 无 `bin_sta` 过滤，会把 `Y` 改回 `N`）未修，只由账本侧守住；多仓未支持；其余五条路径仍未接——**开关继续 false**。
+- 下一步：接 RELEASE（W2/W3/W4 载体）与 TRANSFER_OUT/IN（`WmToDownGoodsServiceImpl:422/439`），同一套模板；随后是期初回填 + 小时级三方对账。
