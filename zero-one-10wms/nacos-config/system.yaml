@@ -58,3 +58,60 @@ sn:
 # wms-agent (python service, no nacos registration, static gateway route)
 agent:
   url: http://127.0.0.1:11200
+
+# ============================================================
+# S1 (daily inspection agent) feature switches.
+#
+# Every value below equals the code default, so adding this block
+# does NOT change runtime behaviour; it only gives operators one
+# visible place to flip switches. The authoritative binding is:
+#   s1.event.*         S1EventProperties        (wms-common)
+#   s1.ledger.*        S1LedgerProperties       (wms-common)
+#   s1.reconcile.*     S1ReconcileProperties    (wms-j6-stockln)
+#   s1.notice.worker.* S1OutboxProperties       (wms-j2-msgmw)
+#   s1.m3.*            S1M3Properties           (wms-j7-outgoodsmanage)
+#   s1.service-token.* / s1.snapshot.*          S1ServiceTokenGuard (wms-j7)
+#
+# Hard rules before flipping any of these to true:
+#   - s1.m3.write-enabled=true is an M3 RELEASE action, not a config tweak:
+#     every action code must pass its own security review, and
+#     CHECK(live => ready) from migrate_s1_m3_exec_safety.sql must hold.
+#   - s1.notice.worker.enabled=true starts sending for real: confirm the
+#     real S1NoticeSender is wired (default is Noop), otherwise rows get
+#     marked SENT while nothing was sent.
+#   - s1.ledger.enabled=true makes every stock write post to the ledger:
+#     run the F-045 opening backfill first, otherwise balances start at 0.
+# ============================================================
+s1:
+  event:
+    enabled: true
+    fail-open: true
+    warehouse: W01
+    default-shift: DAY
+  ledger:
+    enabled: false
+    max-optimistic-retries: 3
+    default-operator: system
+    warehouse: W01
+  reconcile:
+    enabled: false
+    warehouse: W01
+    cron: "0 5 * * * ?"
+  notice:
+    worker:
+      enabled: false
+      interval-ms: 5000
+      batch-size: 20
+      lease-seconds: 60
+      max-attempts: 5
+      jitter-ratio: 0.1
+      owner-prefix: s1-outbox
+  m3:
+    write-enabled: false
+    max-headcount: 200
+    max-duration-hours: 12.00
+    max-unit-price: 500.00
+  service-token:
+    token-use: agent_service
+  snapshot:
+    human-roles: insp_read

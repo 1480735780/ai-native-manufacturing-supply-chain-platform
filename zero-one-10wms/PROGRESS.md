@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**58 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **52 类 512 tests**、Python 带真实 PG **1019 passed / 12 skipped**、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**59 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **52 类 512 tests**、Python 带真实 PG **1019 passed / 12 skipped**、harness 工具 **66 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -111,15 +111,9 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 执行状态推导，19 例）；F-055 落 `app/s1/saga.py`（按序推进、失败即停、逆序补偿，11 例），并修掉
 "正向键会伪造收敛"与"无可逆动作却置 COMPENSATING"两个缺陷。
 
-## 本轮协议测试 3：跨库补偿的端到端取证（F-056，2026-12-02 02:0x~02:1x）
+## 本轮协议测试 3：跨库补偿的端到端取证（F-056，已外置）
 
-- **为什么**：协议 3 的每一段（对账器 F-051、步骤事实 F-054、键语义）都有测试，**唯独整条链没有**。而这条链最危险的失效是假收敛——状态写成 `COMPENSATED`、实际一步都没补偿，且是终态，`/resume` 会拒绝，运维看到「已补偿」就不再查。
-- **交付**：`tests/test_s1_protocol_compensation.py`（218 行 / 5 例），**未改生产代码**——这一片是取证。真 PG（`PostgresCompensationStore`+`PostgresExecutionStepStore`）+ 真对账器 + 真 `GatewayClient`（`httpx.MockTransport` 承载 Java 响应契约，替身只顶掉端点这一层）。
-- **锁住的不变量**：① 只有每一步都拿到 `comp:` 键的落地回答才收敛；② 只提交一半、或键未命中（补偿事务还没提交）都保持 `COMPENSATING` 继续等；③ 网关异常计入 `lookup_failures`，**绝不算落地**（「还没落地」与「不知道」必须分开，后者当落地就是伪造成功）；④ 只有正向记录 `SUCCEEDED` 不得据此判收敛（F-054 的缺陷）；⑤ 已收敛再对账是空操作（`scanned==0`）。
-- **验证**：`tests/test_s1_protocol_compensation.py` **5 passed**（3.04 s）；全量 **`1019 passed / 12 skipped`**（234.90 s，PostgreSQL 16.15 @ 127.0.0.1:5432 库 `wms_agent_scan_test`）。
-- **未验证**：Java 端点仍是替身（未与 Java 侧联调）、60 s 节拍未计时、多实例并发对账未压测、`COMPENSATING` 的产生方未接真实补偿端点、`VERDICT_STUCK→ESCALATE` 真库未断言、响应体字段名是契约假设。
-- **证据**：`harness/evidence/F-056.md`；`feature_list.json` 新增 **F-056 `passing`**（56 条 / 20612 字节；同时把 55 条功能的 `user_visible_behavior` 正文外置到 `harness/feature-list-behaviors.md`，JSON 由 30557 降到 20307 字节）。
-- **下一步**：协议测试 4（Outbox 租约过期 → `MANUAL_CHECK` → `/resolve-manual`），`S1OutboxWorker` 已在 F-050 落地，缺的是崩溃/人工恢复的取证。
+正文已归档至 `harness/progress-archive/2026-12-02.md`：四个用例（收敛/查补偿键不查正向键/部分补偿不收敛/网关失败不算收敛）
 
 ## 本轮协议测试 4：Outbox 崩溃与人工恢复（F-057，2026-12-02 02:2x~02:4x）
 
@@ -139,3 +133,12 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 - **踩坑**：`UserHolder` 自带 `@Resource JwtComponent`，给 mock 也得补一个 `JwtComponent` bean，否则上下文起不来（首跑 8 个用例全 ERROR）。
 - **验证**：`wms-j2-msgmw` 全模块 **52 tests**（44 → +8）全绿；`./init.sh --java-test` **52 类 512 tests**。
 - **证据**：`harness/evidence/F-058.md`（含 5 条未验证边界：真实 HTTP 链未跑、`s1_exec_grant_used` 不在 j2 库、网关白名单与注解是两份配置、`desc` 未国际化、j2 其余端点未普查）。
+
+## 本轮 F-059：S1 配置登记与一致性门禁（2026-12-02 02:4x~02:5x）
+
+- **问题**：代码里有 5 组 `s1.*` 绑定（`s1.event`/`s1.ledger`/`s1.reconcile`/`s1.notice.worker`/`s1.m3`）加两个 `@Value` 开关，而 `nacos-config/system.yaml` **一个 s1 键都没有** —— `s1.m3.write-enabled`（放行总闸）、`s1.ledger.enabled`、`s1.notice.worker.enabled` 只能去源码里找。
+- **改**：`system.yaml` +57 行、24 个键，值全等于代码默认值（加块不改变行为），注释写明三条硬规则（write-enabled 是放行动作 / 发信前必须装配真实 sender / 记账前必须跑期初回填）。
+- **硬约束**：该文件必须 **ASCII-only** —— Nacos 客户端在 Windows 按 GBK 解码，非 ASCII 会让整个配置源静默变空。
+- **门禁**：新增 `harness/tools/s1_config_parity.py`（245 行），抽 Java 绑定点 ↔ 解析 yaml，判 MISSING / EXTRA / 非 ASCII 三类，退出码 0/1/2/3；15 例单测（含一条跑真实仓库的回归断言）。
+- **验证**：`python harness/tools/s1_config_parity.py --java-root wms-java --yaml nacos-config/system.yaml` → `MISSING=0 EXTRA=0`（exit 0）；`pytest harness/tools/tests` → **66 passed**（改造前 51）。
+- **证据**：`harness/evidence/F-059.md`（含 5 条未验证边界：未接进 `init.sh` 自动门禁、未验证真实 Nacos 加载、只覆盖 kebab-case、非 ASCII 判定是文件级、非 `s1` 前缀不覆盖）。

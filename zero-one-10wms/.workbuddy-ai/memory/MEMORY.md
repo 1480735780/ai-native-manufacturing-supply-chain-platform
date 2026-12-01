@@ -609,6 +609,15 @@
 - 坑：`UserHolder` 自带 `@Resource JwtComponent`，即使 `mock(UserHolder.class)` 也会被 `CommonAnnotationBeanPostProcessor` 注入字段；缺 `JwtComponent` bean 时上下文直接起不来（症状是 8 个用例全 ERROR）。
 - `zero-one-10wms/wms-j2-msgmw` 全模块测试 **52 tests**（原 44，+8）；`./init.sh --java-test` 基线改为 **52 类 512 tests**。
 
+
+### S1 配置登记与一致性门禁（F-059，2026-12-02 02:4x~02:5x）
+
+- `nacos-config/system.yaml` 现在有完整的 `s1:` 块（24 个键，值=代码默认值），文件必须 **ASCII-only**：Nacos 客户端在 Windows 按 GBK 解码，非 ASCII 会让 Spring Cloud Alibaba 的 YAML 解析抛 `MalformedInputException`，整个配置源静默变空。
+- 5 组 `s1.*` 绑定的归属：`s1.event`/`s1.ledger` → `wms-common` 的 `S1EventProperties`/`S1LedgerProperties`；`s1.reconcile` → `wms-j6-stockln` 的 `S1ReconcileProperties`；`s1.notice.worker` → `wms-j2-msgmw` 的 `S1OutboxProperties`；`s1.m3` → `wms-j7-outgoodsmanage` 的 `S1M3Properties`。另有两个 `@Value`：`s1.service-token.token-use`（`S1ServiceTokenGuard`）、`s1.snapshot.human-roles`（`S1OutboxController`？不，是 snapshot 端点），以及 `s1.reconcile.cron`（`S1ReconcileScheduler` 的 `@Scheduled`）。
+- `harness/tools/s1_config_parity.py` 是只读门禁：`MISSING`（代码读、配置没写）=exit 1，`EXTRA`（配置写、没人读）=exit 2，`NON_ASCII`=exit 3。它由 `harness/tools/tests/test_s1_config_parity.py` 里的 `RepositoryStateTest` 在每次跑 harness 工具单测时对真实仓库断言，不靠人记得同步。
+- 教训：Python 3.14 里手工 `importlib` 载入含 `@dataclass` 的模块，必须先 `sys.modules[name] = module` 再 `exec_module`，否则 `AttributeError: 'NoneType' object has no attribute '__dict__'`。
+- 教训：PowerShell 双引号字符串会展开 `$` 与反引号；用 `$s.Replace($old,$new)` 改含正则 `\$\{...\}` 的行会把内容毁掉。含 `$`、花括号、中文的内容一律用 `edit` 工具或单引号 here-string。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
