@@ -6,7 +6,7 @@
 ## 当前已验证状态
 
 - 日期：2026-12-01
-- 登记队列：**52 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）。
+- 登记队列：**53 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）。
 - 门禁基线：全绿 —— Java `./init.sh --java-test` **51 类 504 tests**、Python 带真实 PG **982 passed / 12 skipped**、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
@@ -134,3 +134,13 @@
 - **验证**：`S1OutsourceCallServiceTest` **23 passed**；真库 `S1OutsourceCallMySqlIT`（临时 schema `s1_m3_outsource_it`，MySQL 8.0.20）**6 passed**，证明新加建表语句在真库可执行、唯一键真在库层挡重复、`cancel` 条件更新只影响 `DISPATCHED`；`./init.sh --java-test` **51 类 504 tests 全绿**；`./init.sh --quick` **PASS**。
 - **踩坑**：`wms-java/pom.xml:59` 的 `<skipTests>true</skipTests>` 让 `mvn test` 打印 `Tests are skipped.` 仍 BUILD SUCCESS —— 必须显式 `-DskipTests=false`；`*IT` 不在 surefire 默认 includes 内，要 `-Dtest=` 点名。
 - **证据**：`harness/evidence/F-052.md`（含 8 条未验证边界：write-enabled 未放行、未接 `agent_s1_execution_steps`、并发撞键未压测、`COMPLETED` 无正向路径、金额只入台账、网关白名单未对齐、前端未接、角色串未与种子表交叉验证）；`feature_list.json` 新增 **F-052 `passing`**（52 条 / 29308 字节）。
+
+## 本轮协议测试 1/2 账本侧取证（F-053，2026-12-02 00:2x~00:4x）
+
+- **为什么先做它**：§4.4 的 7 项协议测试只做了 5/6/7；而 `S1IdempotencyGate` 此前没有任何直接测试——F-052 的单测把门闩 mock 掉了，只验了切面调用顺序，可这条协议的全部难点都在数据库里（唯一键什么时候冲突、败者在 RR 下读不读得到冠军、锁等待是 1205 还是 1213、`FOR UPDATE` 是不是必需）。
+- **交付**：`S1IdempotencyConcurrencyMySqlIT`（549 行 / 9 例），驱动真 MySQL，**未改任何生产代码**——这一片是取证，不是实现。
+- **锁住的关键实现**：`SQL_SELECT_LATCH` 的 `FOR UPDATE` 不能删。REPEATABLE READ 下普通 SELECT 用事务开始时的快照，败者的第一次读早于冠军提交，快照里没有那行，于是「撞到唯一键却查不到记录」只能报 503 `RECORD_VANISHED`，把一次本该回放的调用打成失败。并发用例就是这条的回归网。
+- **确认的两条语义**：锁等待超时确实是 1205 且映射成 409（不是 500），调用方据此知道可原键重试；`NOT_FOUND` 的物理来源就是「未提交事务的行对别的事务不可见」，因此它同时意味着「已回滚」和「仍在途」，唯一正确动作是原键退避重试。第 9 例连同「重试不产生第二次业务写」一起验了。
+- **验证**：`Tests run: 9, Failures: 0, Errors: 0`（3.905 s），MySQL 8.0.20，临时 schema `s1_idem_conc_it`，结束 DROP 并断言 `zo_wms` 未被创建 `s1_idempotency_record`。`./init.sh --quick` **PASS**（Java files=1216, endpoints=363, newDeclared=14）。
+- **未验证**：HTTP 层没跑（无容器）、Python 退避重试编排未实现、死锁 1213 与 `RECORD_VANISHED` 未构造、并发只 2 线程、大响应未测、网关与令牌未参与。
+- **证据**：`harness/evidence/F-053.md`；`feature_list.json` 新增 **F-053 `passing`**（53 条 / 30165 字节）。

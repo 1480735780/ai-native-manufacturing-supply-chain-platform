@@ -554,6 +554,15 @@
 - `s1_outsource_dispatch` 在真库是 **11 列**（dispatch_id/execution_id/warehouse_code/wave_id/headcount/duration_hours/unit_price/estimated_cost/status/created_by/created_at），断言列数时不要写 12。
 - 真库集成验证用临时 schema（如 `s1_m3_outsource_it`），DDL 直接读仓库迁移件并按行尾 `;` 切句，别在测试里手抄一份建表语句（抄的那份迟早和迁移件漂移）。
 
+### 协议测试 1/2 账本侧（F-053，2026-12-02 00:2x~00:4x）
+
+- `S1IdempotencyGate.acquire` 开头强校验 `TransactionSynchronizationManager.isActualTransactionActive()`：门闩插入与业务写**必须同一事务**，否则抛 `IllegalStateException("S1 幂等门闩必须在业务事务内抢占")`。
+- `S1IdempotencyGate` 的 `SQL_SELECT_LATCH` **必须带 `FOR UPDATE`**：REPEATABLE READ 下普通 SELECT 用事务起始快照，败者首读早于冠军提交 → 看不到已提交行 → 误报 503 `IDEMPOTENCY_RECORD_VANISHED`，把本该回放的调用打成失败。`S1IdempotencyConcurrencyMySqlIT` 的并发用例是这条的回归网，删 `FOR UPDATE` 必红。
+- MySQL 锁等待超时错误码 **1205**（死锁 **1213**），门闩把它映射成 **409 `IDEMPOTENCY_LOCK_TIMEOUT`** 而不是 500 —— 调用方据此判断「可原键 + 新 jti 重试」。
+- `NOT_FOUND`（`S1CompensationReconciler` 与幂等查询会遇到的）物理来源 = **未提交事务的门闩行对别的事务不可见**，它同时意味着「已回滚」与「仍在途」，唯一正确动作是原键退避重试；同键同哈希重试只会回放，不产生第二次业务写。
+- 真库 IT 不进 `./init.sh --java-test` 门禁清单（与 F-052 的 IT 一致）；跑法固定为 `mvn -o -pl wms-j7-outgoodsmanage -am -DskipTests=false -Dtest=<IT类名> -DfailIfNoTests=false test`。
+- `S1IdempotencyGate` 是**首个被测的门闩类**：F-052 的单测把门闩 mock 掉只验切面顺序，任何「门闩语义正确」的结论此前都无直接测试支撑。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
