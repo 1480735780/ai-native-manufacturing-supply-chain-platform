@@ -70,3 +70,11 @@
 
 **E.1 与 E.2 的接线属于 M3 放行前置（B 区）的一部分**：在逐动作安全评审里必须写明
 「该动作的执行入口调用了 F-073 复核」；否则放行即为在无策略变更保护的情况下开写。
+## E. 2026-12-02 新增未决（真库取证后）
+
+1. **灰区/清货区桶口径（阻塞 A1）**：`S1LedgerPosting` 强校验 `TRANSFER_IN` 只接受 `IN_TRANSIT`，
+   「灰区 → 清货区」（均 `ON_HAND`）用现有 op 表达不出来 → F-074 记 `in_progress`。
+   放行前必须先定：新增同桶转移 op，或改桶划分。证据 `harness/evidence/F-074.md`。
+2. **`execution_mode` 无人读（B2）**：DB 层 `CHECK (execution_mode <> 'live' OR maturity_stage = 'ready')`
+   已生效并有真库测试（F-071），但 Java 侧没有任何代码读该列；当前放行仍只由
+   `s1.m3.write-enabled` 决定。切 `live` 前需先接上这个读取点，否则「按动作放行」只是数据库里的约束。
