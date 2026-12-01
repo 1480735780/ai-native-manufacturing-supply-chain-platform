@@ -601,6 +601,14 @@
 - 已确认语义：① 崩溃租约**只会**转 `MANUAL_CHECK`（证据 `LEASE_EXPIRED:<provider_req_id>:<lease_owner>`），任何 worker 都不会自动重发；② 旧 token 的迟到写回 `markSent` 落 0 行；③ `RETRY_ONCE` 置 token=2、`provider_req_id=O1:f2`、`retry_count=0`，随后 worker **抢占时再加 1 → 3**（栅栏号连续递增，审计按最后一次抢占值对齐）；④ `sweepExpiredLeases` 是**全局**扫描，一轮可能转多条，别当单行操作用。
 - **重要缺口（下一片）**：`wms-j2-msgmw` 的 `@ComponentScan` 只有 `com.zeroone.star.project.components.user`、`...components.jwt`、`com.zeroone.star.msgmw`，**不含 `com.zeroone.star.project.s1.authorize`** ⇒ `@S1HardAuthorize` 在该模块不生效（切面未装配），Outbox 写端点目前只有类级 `@ResourcePermission`。
 
+### j2 的 S1 硬鉴权装配（F-058，2026-12-02 02:3x~02:4x）
+
+- `wms-j2-msgmw` 的 `MsgmwApplication` 原先**没扫** `com.zeroone.star.project.s1.authorize` ⇒ `@S1HardAuthorize` 在 j2 是空注解（切面未装配，编译启动都不报错）。已补进 `@ComponentScan`，并在启动类写注释「注解≠拦截」。
+- `S1OutboxController` 的 `cancel` / `resolve-manual` 已加 `@S1HardAuthorize(roles={"s1_sup","s1_cs"})`；只读的 `detail` 不加。
+- 证明方式（可复用）：`AnnotationConfigApplicationContext` + `@EnableAspectJAutoProxy` + 真 `@ComponentScan("com.zeroone.star.project.s1.authorize")`，手工 `@Bean` 注册 `S1OutboxController` 实例 —— **AOP 只对容器 bean 生效，手工 new 不被代理**。
+- 坑：`UserHolder` 自带 `@Resource JwtComponent`，即使 `mock(UserHolder.class)` 也会被 `CommonAnnotationBeanPostProcessor` 注入字段；缺 `JwtComponent` bean 时上下文直接起不来（症状是 8 个用例全 ERROR）。
+- `zero-one-10wms/wms-j2-msgmw` 全模块测试 **52 tests**（原 44，+8）；`./init.sh --java-test` 基线改为 **52 类 512 tests**。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

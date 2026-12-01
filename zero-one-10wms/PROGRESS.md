@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**57 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **51 类 504 tests**、Python 带真实 PG **1019 passed / 12 skipped**、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**58 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **52 类 512 tests**、Python 带真实 PG **1019 passed / 12 skipped**、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -105,25 +105,11 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 > 全文已归档：`harness/progress-archive/2026-12-01.md`。要点：`SQL_SELECT_LATCH` 的 `FOR UPDATE` 不能删
 > （RR 快照会读不到冠军已提交行）；锁等待 1205 映射为 409；`NOT_FOUND` 同时意味着「已回滚」与「在途」。
 
-## 本轮 M3 Saga 步骤写入路径（F-054，2026-12-02 00:4x~01:3x）
+## 本轮 M3 Saga 写入与调度器（F-054 / F-055，已外置）
 
-- **为什么**：`S1CompensationReconciler` 唯一能做对事的前提是「有步骤事实」，而 `agent_s1_execution_steps` 从来没有写入方——对账器只能给出 `ESCALATE NO_STEP_FACTS`。协议测试 3（PG 置 `COMPENSATING` → 60 s 收敛）也卡在同一个缺件上。
-- **落点**：新模块 `wms-agent/app/s1/execution_steps.py`（387 行）提供 `begin/succeed/fail/mark_partial_failed/mark_compensating/steps`；键形状、单向状态、执行状态推导三条硬规则写进契约并用真 PG 锁死。
-- **执行状态由事实推导**：`PARTIAL_FAILED` 要求「既有成步又有败步」，`COMPENSATING` 要求「至少一步成过」——只有败步就没有可补偿的东西，外部不得直接置状态。
-- **修掉的缺陷（比写入本身更值钱）**：对账器原来「先信存储的键」，而步骤行按语义存的是正向键 `{exec}:{seq}`；于是它去问正向记录、读到 `SUCCEEDED`，而 `CONVERGED_STATES` 含 `SUCCEEDED` ⇒ **把一步都没补偿的执行判成 `COMPENSATED`**（终态、`/resume` 会拒绝，人工只会以为补偿跑过了）。改为 `step_lookup_key`：只采信 `comp:` 前缀，其余按步骤号重新推导。
-- **验证**：新增 19 例真 PG 契约、对账文件 44 例、**全量 `1003 passed / 12 skipped`**（PostgreSQL 16.15 @ 127.0.0.1:5432 库 `wms_agent_scan_test`）。
-- **未验证**：没有调用方（Saga 调度器未写）、没有端点、`mark_compensating` 的触发方未接、并发未压测、`request_hash` 未与 Java 侧交叉验证。
-- **证据**：`harness/evidence/F-054.md`；`feature_list.json` 新增 **F-054 `passing`**（54 条 / 30293 字节，另把 `_template` 与 `priority_rule` 长文本外置到 `harness/feature-list-rules.md` 以避免撞 30720 上限）。
-
-## 本轮 M3 Saga 调度器（F-055，2026-12-02 01:4x~02:1x）
-
-- **为什么**：F-054 只给了「写一行步骤」的能力，没人调用；而落实 Saga 真正容易写反的是三件事——顺序、失败即停、补偿方向，散在各 handler 里每加一个动作就要重写一遍。
-- **落点**：`wms-agent/app/s1/saga.py`（216 行）——`SagaStep`（正向 + 可逆）+ `SagaRunner.run()`：每步先 `begin` 落库再调下游、再落结果；失败即停；已成的步**逆序**补偿；补偿失败记进 `compensation_errors` 交对账器，不上抛。
-- **不越界**：不置 `COMPENSATED`（要等幂等账本收敛）、不置 `VERIFYING`（卡状态机规则 18 的事）、不重试（靠幂等端点同键回放）。
-- **写测试时修掉的缺陷**：第一版无条件 `mark_compensating`，但「至少一步成过」不等于「有可逆动作」——一个没有任何可逆动作的执行会被推进到 `COMPENSATING`，从此每 60 秒被扫一次、永远 `NOT_FOUND`，既不收敛也不升级。改为先算 `compensable`，为空则停在 `PARTIAL_FAILED` 交人工。
-- **验证**：11 例真 PG 契约全绿；**全量 `1014 passed / 12 skipped`**（229.44 s，PostgreSQL 16.15 @ 127.0.0.1:5432 库 `wms_agent_scan_test`）。
-- **未验证**：未接 HTTP/tick、补偿未真正打到 Java 端点、无并发保护（同执行双调度会重复调用下游）、补偿本身不可续跑、不推进最终状态、未写 `request_hash`、单步无超时。
-- **证据**：`harness/evidence/F-055.md`；`feature_list.json` 新增 **F-055 `passing`**（55 条 / 30557 字节；`source_of_truth` 也外置到 `harness/feature-list-rules.md`，余量只剩 163 字节，下一片必须先做结构瘦身）。
+正文见 `harness/progress-archive/2026-12-02.md`。摘要：F-054 落 `app/s1/execution_steps.py`（步骤生命周期 +
+执行状态推导，19 例）；F-055 落 `app/s1/saga.py`（按序推进、失败即停、逆序补偿，11 例），并修掉
+"正向键会伪造收敛"与"无可逆动作却置 COMPENSATING"两个缺陷。
 
 ## 本轮协议测试 3：跨库补偿的端到端取证（F-056，2026-12-02 02:0x~02:1x）
 
@@ -144,3 +130,12 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 - **验证**：`Tests run: 6, Failures: 0, Errors: 0`（1.665 s，MySQL 8.0.20 临时 schema `s1_outbox_crash_it`，DDL 现读迁移件）。
 - **未验证**：HTTP 层角色校验没跑；**`wms-j2-msgmw` 的 `@ComponentScan` 不含 `com.zeroone.star.project.s1.authorize`，`@S1HardAuthorize` 在该模块即使写上也不生效**（Outbox 写端点只有 `@ResourcePermission`）；多实例竞态未压测；跨进程重启未验。
 - **证据**：`harness/evidence/F-057.md`；`feature_list.json` 新增 **F-057 `passing`**。
+
+## 本轮 F-058：j2 的 S1 硬鉴权闭环（2026-12-02 02:3x~02:4x）
+
+- **发现**：`MsgmwApplication` 的 `@ComponentScan` 漏了 `com.zeroone.star.project.s1.authorize` ⇒ j2 里写 `@S1HardAuthorize` 是**空注解**（切面未装配，不报错也不生效）。j7 早扫了，j2 一直没扫。
+- **改动**：启动类补扫该包并留注释说明「注解≠拦截」；`S1OutboxController` 的 `cancel` 与 `resolve-manual` 补 `@S1HardAuthorize(roles={"s1_sup","s1_cs"})`，只读的 `detail` 不加。
+- **证明方式**：`S1OutboxAuthorizationWiringTest`（8 例）用手工最小上下文 `@EnableAspectJAutoProxy` + 真 `@ComponentScan` 装配真切面，断言 401/403/放行三条路径、只读端点不被拦、以及**启动类扫描范围的结构性断言**（防日后删回去导致保护静默消失）。
+- **踩坑**：`UserHolder` 自带 `@Resource JwtComponent`，给 mock 也得补一个 `JwtComponent` bean，否则上下文起不来（首跑 8 个用例全 ERROR）。
+- **验证**：`wms-j2-msgmw` 全模块 **52 tests**（44 → +8）全绿；`./init.sh --java-test` **52 类 512 tests**。
+- **证据**：`harness/evidence/F-058.md`（含 5 条未验证边界：真实 HTTP 链未跑、`s1_exec_grant_used` 不在 j2 库、网关白名单与注解是两份配置、`desc` 未国际化、j2 其余端点未普查）。

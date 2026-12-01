@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.zeroone.star.project.security.ResourcePermission;
+import com.zeroone.star.project.s1.authorize.S1HardAuthorize;
 import com.zeroone.star.project.vo.JsonVO;
 
 import io.swagger.annotations.Api;
@@ -36,12 +37,14 @@ public class S1OutboxController {
         return JsonVO.create(S1OutboxVO.from(s1OutboxService.detail(outboxId)), 0, "操作成功");
     }
 
+    @S1HardAuthorize(roles = {"s1_sup", "s1_cs"}, desc = "取消一条尚未发出的 S1 通知：只有 PENDING 可取消，取消不等于客户没收到")
     @ApiOperation("取消一条尚未发出的通知（只有 PENDING 可取消，否则 409）")
     @PostMapping("/{outboxId}/cancel")
     public JsonVO<S1OutboxVO> cancel(@PathVariable("outboxId") String outboxId) {
         return JsonVO.create(S1OutboxVO.from(s1OutboxService.cancel(outboxId)), 0, "操作成功");
     }
 
+    @S1HardAuthorize(roles = {"s1_sup", "s1_cs"}, desc = "人工裁决 MANUAL_CHECK 通知：RETRY_ONCE 会强制递增 fencing_token，ABANDON 终止投递链")
     @ApiOperation("人工裁决 MANUAL_CHECK 的通知：RETRY_ONCE 再发一次 / ABANDON 放弃")
     @PostMapping("/{outboxId}/resolve-manual")
     public JsonVO<S1OutboxVO> resolveManual(@PathVariable("outboxId") String outboxId,
