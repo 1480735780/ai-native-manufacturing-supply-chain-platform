@@ -708,6 +708,12 @@
 - j2 `s1/notice` 包现有：`S1CustomerNoticeRequest/VO/Service/Controller` + `S1OwnerClearanceNoticeService/Controller` + `S1NoticeAdvice`。
 - `S1CanonicalJson` 在 `com.zeroone.star.project.s1.event`（**第二次踩同一个 import**）。
 
+### 促销锁守恒（F-070，2026-12-02）
+
+- `S1LedgerCommand.qty` **恒为正**，方向由 `S1LedgerOp` 决定（`S1LedgerPosting.apply` 里加或减）；写替身/对账脚本时必须自己判方向。
+- 增量 op：`PUTAWAY`（physical/available）、`RESERVE_HIGH`/`RESERVE_MID`、`TTL_LOCK`/`LOCK`；减量 op：`RESERVE_RELEASE`、`TTL_RESTORE`/`UNLOCK`、`ALLOCATE`、`TRANSFER_OUT`、`DEDUCT`。
+- 促销锁配对用例：`wms-j6-stockln/src/test/.../s1/m3/S1PromoLockConservationTest.java`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
