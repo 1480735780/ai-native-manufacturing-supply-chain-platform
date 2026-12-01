@@ -118,3 +118,12 @@
 - **证据**：`harness/evidence/F-039.md`（含完整 PASS 列表、与草案的三处收敛差异、未验证边界）；`feature_list.json` 中 **F-039 置 `passing`**（39/39 passing，`in_progress` 为空）。
 - **明确未做**：未对 `zo_wms` 执行 DDL；Java 侧无 Mapper/Service 接线，`s1.ledger.enabled=false`；落位方式（Flyway / 手工 SQL / 启动 DDL）仍待评审，`wms-j6-stockln` 无迁移目录这一事实未改；期初回填未做。
 - 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（缺 cmake，既有）；`smoke_m2_ddl.py` **34 PASS**；`verify_m2_claims.py` **29 PASS**。下一步：M2 切片 2（7 类操作服务 + 同事务记账），仍受"默认开关关闭 + 逐片证据"约束。
+
+## 本轮 M2 切片 2：账本记账核心（2026-12-01 09:2x~09:5x）
+
+- **新增包** `wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/s1/ledger/`（13 个类、约 1.4k 行）：`S1LedgerProperties`（`s1.ledger.enabled` **默认 false**）、`S1LotKey`（8 列主键）、`S1LotBalanceRow`、`S1LedgerCounter`、`S1LedgerOp`（15 值，含 `isOnHandOnly`/`isInTransitOnly`/`requiresChannel`）、`S1LedgerCommand`、`S1LedgerPosting`（纯函数）、`S1LedgerMapper`（`FOR UPDATE` + version CAS + 幂等查询 + 流水只追加）、`S1LedgerService`（事务编排）、`S1LedgerRecord`、`S1LedgerResult`、两个异常。
+- **口径落地**：数量 3 位小数（多一位拒绝、不四舍五入）、单位必须与行一致、在途桶只记物理量且 `TRANSFER_IN/TRANSFER_REVERT/DEDUCT` 只许记在在途桶、高门槛预留禁 `UNKNOWN`（I-5）、五项计数非负、占用合计 ≤ 实物量（D3 0 容忍）；`biz_idem_key` 命中即重放、不二次记账；建行遇主键冲突重试、流水唯一键冲突**整体回滚**并抛违规异常。
+- **验证**：`mvn -o -pl wms-j6-stockln -am test '-DskipTests=false'` → 本模块 **35 passed / 0 failed**（新增 18 + 7，既有 10），`wms-common` 回归 **53 passed**；`test-compile` BUILD SUCCESS。父 pom 默认 `skipTests=true`，复跑必须显式 `-DskipTests=false`，单模块必须带 `-am`（否则 `${revision}` 解析不到）。
+- **证据**：`harness/evidence/F-040.md`（含口径→用例对照表与 6 条未验证边界）；`feature_list.json` **F-040 置 `passing`**（40/40，`in_progress` 为空）。
+- **明确未做**：未连真实 MySQL（`FOR UPDATE`/`DECIMAL` 未实测）、未起 Spring 容器（`@ConfigurationProperties`/`@Mapper` 扫描/事务代理未验）、未做并发压测、**业务钩子未接**（上架、分波次、出库确认都还没调用 `S1LedgerService.post`）、首次建账/对账与 `om_sta` 白名单/渠道规则装载未做——因此**开关不得打开**。
+- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（缺 cmake，既有）。下一步：把三条主路径钩子接到记账服务（各自单独切片 + 独立证据），再谈开关与实测。

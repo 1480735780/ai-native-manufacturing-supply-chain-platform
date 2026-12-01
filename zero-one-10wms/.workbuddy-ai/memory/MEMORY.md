@@ -380,6 +380,15 @@
 - 三个易踩坑：① `information_schema.COLUMNS` 的秒精度在 `DATETIME_PRECISION`，`NUMERIC_PRECISION` 对 DATETIME 为 NULL；② pymysql 带参数时 SQL 里的 `%` 会被当占位符 → `not enough arguments for format string`，`LIKE 'x%'` 一律改 Python 侧过滤；③ PowerShell 不支持 `python - <<'PY'` heredoc，也不要用 `python -c` 传含反引号的文本（反引号会被吃掉）。
 - 与草案差异（已记入证据）：未建 `uk_ledger_idem`（文档无此列，不臆造）；不在 DDL 拦 `channel_code='UNKNOWN'`（会误伤 `RECONCILE_FIX` 审计行，按草案留应用层）；不建 `reconcile_run` 表。
 
+### M2 账本记账核心（F-040，2026-12-01 交付）
+
+- 代码位置 `wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/s1/ledger/`；入口唯一 = `S1LedgerService.post(S1LedgerCommand)`。
+- `s1.ledger.enabled` **默认 false**（冻结会签硬条件）：false 时 `post` 首行抛 `S1LedgerDisabledException`，**不查库**；钩子只应捕获这一个异常降级记日志，`S1LedgerViolationException` 必须照常上抛回滚业务事务。
+- 记账顺序即锁协议：查幂等键 → `SELECT ... FOR UPDATE` → 再查幂等键 → 建行/带 `version` 的 CAS 更新 → 插流水；流水唯一键冲突必须整体回滚（否则余额会脏）。
+- 口径：数量 3 位小数严格（`RoundingMode.UNNECESSARY`）、单位必须与行一致、在途桶零占用、`TRANSFER_IN/TRANSFER_REVERT/DEDUCT` 只许在途桶、高门槛禁 `UNKNOWN`、五计数非负、占用合计 ≤ 实物量。
+- **复跑命令**：`cd zero-one-10wms/wms-java && mvn -o -pl wms-j6-stockln -am test '-DskipTests=false'`。父 pom `skipTests=true` 是默认值，**不显式覆盖就跑不到测试**；只跑本片加 `-Dtest=S1LedgerPostingTest,S1LedgerServiceTest -Dsurefire.failIfNoSpecifiedTests=false`。
+- 当前边界：无真实 MySQL、无 Spring 容器、无并发压测、**业务钩子未接**。不要因为 25 条单测绿就宣称"账本可用"或把开关打开。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
