@@ -594,6 +594,13 @@
 - 全量 Python 套件基线 **1019 passed / 12 skipped**（234.90 s，需 `WMS_AGENT_TEST_DB_URL=postgresql://postgres:123456@127.0.0.1:5432/wms_agent_scan_test`）。
 - `./init.sh --agent` 在没导出上面的 DSN 时会 FAIL：`tests/test_s1_audit_pg.py`（8）与 `tests/test_s1_guard_runtime.py`（3）用 `pytest.fail` 而不是 skip，共 11 个 ERROR。这是**有意的护栏**（PG 测试不许静默跳过），不要改成 skip。
 
+### 协议测试 4：Outbox 崩溃与人工恢复（F-057，2026-12-02 02:2x~02:4x）
+
+- 新文件 `wms-java/wms-j2-msgmw/src/test/java/com/zeroone/star/msgmw/s1/outbox/S1OutboxCrashRecoveryMySqlIT.java`（6 例，1.665 s）：临时 schema `s1_outbox_crash_it`，DDL 现读迁移件，用例前后断言 `zo_wms` 无 `s1_notice_outbox`。
+- 崩溃模拟方法：`service.claimBatch("owner-A", 20, -5)`（**负租约秒数**）→ 行立刻是 `SENDING` + `lease_until` 过期 + `lease_owner=owner-A`；之后让第二个 worker `runOnce()`。
+- 已确认语义：① 崩溃租约**只会**转 `MANUAL_CHECK`（证据 `LEASE_EXPIRED:<provider_req_id>:<lease_owner>`），任何 worker 都不会自动重发；② 旧 token 的迟到写回 `markSent` 落 0 行；③ `RETRY_ONCE` 置 token=2、`provider_req_id=O1:f2`、`retry_count=0`，随后 worker **抢占时再加 1 → 3**（栅栏号连续递增，审计按最后一次抢占值对齐）；④ `sweepExpiredLeases` 是**全局**扫描，一轮可能转多条，别当单行操作用。
+- **重要缺口（下一片）**：`wms-j2-msgmw` 的 `@ComponentScan` 只有 `com.zeroone.star.project.components.user`、`...components.jwt`、`com.zeroone.star.msgmw`，**不含 `com.zeroone.star.project.s1.authorize`** ⇒ `@S1HardAuthorize` 在该模块不生效（切面未装配），Outbox 写端点目前只有类级 `@ResourcePermission`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

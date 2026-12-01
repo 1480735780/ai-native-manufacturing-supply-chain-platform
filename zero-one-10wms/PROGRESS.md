@@ -6,7 +6,7 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**56 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）。
+- 登记队列：**57 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）。
 - 门禁基线：全绿 —— Java `./init.sh --java-test` **51 类 504 tests**、Python 带真实 PG **1019 passed / 12 skipped**、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
@@ -95,26 +95,15 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 > 要点：对账器只在**全部**步骤收敛时才把执行推到 `COMPENSATED`；无步骤事实给 `ESCALATE NO_STEP_FACTS`；
 > `/resume` 按状态白名单只放 `PARTIAL_FAILED`。
 
-## 本轮 M3 首个真实写端点：外包派工（F-052，2026-12-01 23:4x~2026-12-02 00:1x）
+## 本轮 M3 首个真实写端点：外包派工（F-052）
 
-- **为什么是它**：F-049~F-051 落的是基础设施，仓库里到那一刻**没有任何端点同时具备**「一次性 ExecGrant 票据 + 幂等门闩 + 业务表写 + 可逆补偿」。协议测试 1（并发撞键）与 2（`NOT_FOUND` 在途重试）需要真实靶子才能开跑。选 `OUTSOURCE_CALL` 的硬理由来自设计文档 §6.5：归属 `wms-j7`、**本侧新表**、不动 C++ 计费，补偿只是 `DISPATCHED → CANCELLED` 一条可逆迁移。
-- **落点**：`migrate_s1_m3_exec_safety.sql` 追加第 4 表 `s1_outsource_dispatch`（`uk_outsource_exec` 是「一次执行只能派一次工」的数据库级落点）+ j7 新包 `s1/exec`（Service / Row / Properties）+ `s1/dto`、`s1/vo`、`s1/mapper` 各若干 + `POST /outbound/s1/outsource-dispatch` 与 `.../compensate`。
-- **补偿复用同一动作码**：动作码 = 「这份授权允许干什么」，补偿与正向改的是同一张派工单，区别只在方向与幂等键（`comp:{exec_id}:{step_seq}`）；给补偿新造动作码等于要签发方多学一个码。
-- **默认 dry_run**：`s1.m3.write-enabled=false`。两个端点能被打穿、被演练，但一行业务表都不写，且照常算费用与单号——只读演练要能看到「真写会写成什么」。改成 true 属 M3 逐动作评审的放行动作，不是代码动作。
-- **本片修掉的两个真缺陷**（测试先发现）：① 补偿把 `executed` 硬编码成 `true`，「已撤销过、本次什么都没做」的回执也报执行了；② `markForwardCompensated` 因 `S1IdempotencyContext.current()==null` 早退，非 HTTP 上下文永远不把正向记录置 `COMPENSATED`。
-- **验证**：`S1OutsourceCallServiceTest` **23 passed**；真库 `S1OutsourceCallMySqlIT`（临时 schema `s1_m3_outsource_it`，MySQL 8.0.20）**6 passed**，证明新加建表语句在真库可执行、唯一键真在库层挡重复、`cancel` 条件更新只影响 `DISPATCHED`；`./init.sh --java-test` **51 类 504 tests 全绿**；`./init.sh --quick` **PASS**。
-- **踩坑**：`wms-java/pom.xml:59` 的 `<skipTests>true</skipTests>` 让 `mvn test` 打印 `Tests are skipped.` 仍 BUILD SUCCESS —— 必须显式 `-DskipTests=false`；`*IT` 不在 surefire 默认 includes 内，要 `-Dtest=` 点名。
-- **证据**：`harness/evidence/F-052.md`（含 8 条未验证边界：write-enabled 未放行、未接 `agent_s1_execution_steps`、并发撞键未压测、`COMPLETED` 无正向路径、金额只入台账、网关白名单未对齐、前端未接、角色串未与种子表交叉验证）；`feature_list.json` 新增 **F-052 `passing`**（52 条 / 29308 字节）。
+> 全文已归档：`harness/progress-archive/2026-12-01.md`。要点：动作码 = 「授权允许干什么」，
+> 补偿复用 `OUTSOURCE_CALL` 靠 `comp:` 键区分方向；默认 `s1.m3.write-enabled=false` 只算不写。
 
-## 本轮协议测试 1/2 账本侧取证（F-053，2026-12-02 00:2x~00:4x）
+## 本轮协议测试 1/2 账本侧取证（F-053）
 
-- **为什么先做它**：§4.4 的 7 项协议测试只做了 5/6/7；而 `S1IdempotencyGate` 此前没有任何直接测试——F-052 的单测把门闩 mock 掉了，只验了切面调用顺序，可这条协议的全部难点都在数据库里（唯一键什么时候冲突、败者在 RR 下读不读得到冠军、锁等待是 1205 还是 1213、`FOR UPDATE` 是不是必需）。
-- **交付**：`S1IdempotencyConcurrencyMySqlIT`（549 行 / 9 例），驱动真 MySQL，**未改任何生产代码**——这一片是取证，不是实现。
-- **锁住的关键实现**：`SQL_SELECT_LATCH` 的 `FOR UPDATE` 不能删。REPEATABLE READ 下普通 SELECT 用事务开始时的快照，败者的第一次读早于冠军提交，快照里没有那行，于是「撞到唯一键却查不到记录」只能报 503 `RECORD_VANISHED`，把一次本该回放的调用打成失败。并发用例就是这条的回归网。
-- **确认的两条语义**：锁等待超时确实是 1205 且映射成 409（不是 500），调用方据此知道可原键重试；`NOT_FOUND` 的物理来源就是「未提交事务的行对别的事务不可见」，因此它同时意味着「已回滚」和「仍在途」，唯一正确动作是原键退避重试。第 9 例连同「重试不产生第二次业务写」一起验了。
-- **验证**：`Tests run: 9, Failures: 0, Errors: 0`（3.905 s），MySQL 8.0.20，临时 schema `s1_idem_conc_it`，结束 DROP 并断言 `zo_wms` 未被创建 `s1_idempotency_record`。`./init.sh --quick` **PASS**（Java files=1216, endpoints=363, newDeclared=14）。
-- **未验证**：HTTP 层没跑（无容器）、Python 退避重试编排未实现、死锁 1213 与 `RECORD_VANISHED` 未构造、并发只 2 线程、大响应未测、网关与令牌未参与。
-- **证据**：`harness/evidence/F-053.md`；`feature_list.json` 新增 **F-053 `passing`**（53 条 / 30165 字节）。
+> 全文已归档：`harness/progress-archive/2026-12-01.md`。要点：`SQL_SELECT_LATCH` 的 `FOR UPDATE` 不能删
+> （RR 快照会读不到冠军已提交行）；锁等待 1205 映射为 409；`NOT_FOUND` 同时意味着「已回滚」与「在途」。
 
 ## 本轮 M3 Saga 步骤写入路径（F-054，2026-12-02 00:4x~01:3x）
 
@@ -145,3 +134,13 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 - **未验证**：Java 端点仍是替身（未与 Java 侧联调）、60 s 节拍未计时、多实例并发对账未压测、`COMPENSATING` 的产生方未接真实补偿端点、`VERDICT_STUCK→ESCALATE` 真库未断言、响应体字段名是契约假设。
 - **证据**：`harness/evidence/F-056.md`；`feature_list.json` 新增 **F-056 `passing`**（56 条 / 20612 字节；同时把 55 条功能的 `user_visible_behavior` 正文外置到 `harness/feature-list-behaviors.md`，JSON 由 30557 降到 20307 字节）。
 - **下一步**：协议测试 4（Outbox 租约过期 → `MANUAL_CHECK` → `/resolve-manual`），`S1OutboxWorker` 已在 F-050 落地，缺的是崩溃/人工恢复的取证。
+
+## 本轮协议测试 4：Outbox 崩溃与人工恢复（F-057，2026-12-02 02:2x~02:4x）
+
+- **为什么**：F-050 写完 Outbox 的 6 个状态与退避，单测验调用顺序、真库 IT 逐条验 SQL，**但没有一处把它们按生产顺序接起来跑**：一个 worker 抢到行后崩溃、另一个 worker 跑一轮。若这一轮替它把通知发出去，「不知道发没发出去」就变成了「可能发了两遍」。
+- **崩溃是真模拟**：用负租约秒数抢占（`claimBatch(owner, 20, -5)`），库里立刻出现 `SENDING` + `lease_until` 已过期 + `lease_owner=owner-A` 的行，等价于「抢到后掉电」；之后不修正任何状态，直接让 worker B 正常 `runOnce()`。
+- **6 例锁住**：崩溃行一条都不发且转 `MANUAL_CHECK`（证据 `LEASE_EXPIRED:<req>:<owner>`、租约清空）/ 迟到写回落 0 行 / `RETRY_ONCE` 换成新栅栏号与 `O1:f2` 且重试计数归零 / 放行后由另一个 worker 发出并落 `SENT` / `ABANDON` 转 `DEAD` 永不再发 / PENDING 行不可裁决、空白凭证与未知动作被拒。
+- **本片确认的怪事**：栅栏号是连续递增的——人工置 2、worker 抢占再加 1 变 3。审计要以**最后一次抢占值**对齐，而不是人工裁决时写下的值；另 `sweepExpiredLeases` 是**全局**扫描，别当单行操作用。
+- **验证**：`Tests run: 6, Failures: 0, Errors: 0`（1.665 s，MySQL 8.0.20 临时 schema `s1_outbox_crash_it`，DDL 现读迁移件）。
+- **未验证**：HTTP 层角色校验没跑；**`wms-j2-msgmw` 的 `@ComponentScan` 不含 `com.zeroone.star.project.s1.authorize`，`@S1HardAuthorize` 在该模块即使写上也不生效**（Outbox 写端点只有 `@ResourcePermission`）；多实例竞态未压测；跨进程重启未验。
+- **证据**：`harness/evidence/F-057.md`；`feature_list.json` 新增 **F-057 `passing`**。
