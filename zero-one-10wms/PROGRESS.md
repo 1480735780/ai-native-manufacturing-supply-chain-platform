@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**65 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **54 类 539 tests**、Python 带真实 PG **1080 passed / 12 skipped**、harness 工具 **120 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1222, endpoints=364, baseline=349, newDeclared=15, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**66 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **55 类 552 tests**、Python 带真实 PG **1080 passed / 12 skipped**、harness 工具 **120 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1222, endpoints=364, baseline=349, newDeclared=15, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -134,3 +134,11 @@
 - **两条真结论**：① `S1ExecGrantClaims` 与 `S1LedgerResult` 都是 final 类，单测只能造真对象；② `S1AuthorizationException` 没有 `getCode()`（只有幂等与终结性失败有），错误码在同一套 S1 异常里并不统一。
 - **验证**：`S1TtlReleaseServiceTest` **13 例**全绿；`./init.sh --java-test` **54 类 539 tests** 全绿。
 - **证据**：`harness/evidence/F-065.md`（6 条未验证边界：无真库用例、无 HTTP 层证据、j6 是否真装配切面未核实、网关白名单未核、无余额侧断言、并发未压测）。
+
+## 本轮 M3 动作入口：Outbox 入队与 CUSTOMER_NOTICE（F-066，2026-12-02 04:2x~04:4x）
+
+- **先补的是邮筒的投信口**：`s1_notice_outbox` 此前只有状态机更新（claim/markSent/sweep…），**没有任何 INSERT**，F-050/F-057 造的是一个永远收不到信件的邮筒；没有入队语句，`CUSTOMER_NOTICE` 在实现上无路可走。
+- **入队与发信分开**：端点只写 `PENDING` 行。通知不能因为短信网关超时而回滚一笔已成立的库存动作，所以 24h 去重必须落在入队侧——worker 只能看到已被允许入队的行。
+- **三个键各管一件事**：`{exec}:{step}` 管重试（门闩）、`S1MSG-` + 幂等键哈希管主键（40 字符对齐列宽）、`{cus}:{wave}:{tpl}:{yyyymmdd}` 管业务去重（唯一键兜底）。
+- **冲突不等于成功**：唯一键冲突后先按去重键找、再按主键找，都读不到就抛 `NOTICE_ENQUEUE_CONFLICT`(409)，不能把“写失败”报告成“已入队”。
+- **验证**：`S1CustomerNoticeServiceTest` **13 passed**；`./init.sh --java-test` 门禁类数 54→**55**。

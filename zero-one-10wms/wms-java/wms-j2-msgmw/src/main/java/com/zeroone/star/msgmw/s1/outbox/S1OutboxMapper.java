@@ -3,6 +3,7 @@ package com.zeroone.star.msgmw.s1.outbox;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -136,4 +137,24 @@ public interface S1OutboxMapper {
 
     @Select("SELECT " + COLUMNS + " FROM s1_notice_outbox WHERE outbox_id = #{outboxId}")
     S1OutboxEntry selectById(@Param("outboxId") String outboxId);
+
+    /**
+     * 入队一行通知。为什么插入语句要显式列出列：{@code s1_notice_outbox} 的
+     * {@code next_retry_at}/{@code created_at}/{@code updated_at} 都有默认值，
+     * 让数据库自己填比在 Java 里算时钟更稳（多实例不会因为机器时间差把
+     * 「到期」判得不一样）。{@code status} 显式写 'PENDING'，不依赖默认值。
+     */
+    @Insert("INSERT INTO s1_notice_outbox (outbox_id, idempotency_key, dedupe_window_key, "
+            + "execution_id, cus_code, channel, template_code, payload_json, status, "
+            + "fencing_token, retry_count) VALUES (#{outboxId}, #{idempotencyKey}, "
+            + "#{dedupeWindowKey}, #{executionId}, #{cusCode}, #{channel}, #{templateCode}, "
+            + "#{payloadJson}, 'PENDING', 0, 0)")
+    int insert(S1OutboxEntry entry);
+
+    /**
+     * 按 24h 去重键找已入队的那一行：唯一键冲突时用它把「重复」翻译成「已经排过队了」，
+     * 而不是让调用方收到 500。
+     */
+    @Select("SELECT " + COLUMNS + " FROM s1_notice_outbox WHERE dedupe_window_key = #{dedupeWindowKey}")
+    S1OutboxEntry selectByDedupeWindowKey(@Param("dedupeWindowKey") String dedupeWindowKey);
 }

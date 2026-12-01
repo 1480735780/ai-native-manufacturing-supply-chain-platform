@@ -677,6 +677,15 @@
 - 释放超过预留时账本抛 `S1LedgerViolationException`（消息含 `reserved_high_qty`），服务翻译成 `S1TerminalFailureException("TTL_RELEASE_EXCEEDS_RESERVED")` —— 重试不会让预留变多，属终结性失败。
 - 单测变量类型易错：`S1LedgerService ledger = ledgerServiceReturning(...)`（不是 `S1TtlReleaseService`）；文件是 LF 行尾，PowerShell 用 ``"`r`n"`` 拼的多行 Replace 会静默 MISS。
 - `init.sh --java-test` 已同步 4 处：注释块 + `test_filter` 尾加 `,S1TtlReleaseServiceTest` + 报告循环加 j6 的 `*S1TtlReleaseServiceTest.txt` + 计数 53→**54**。
+### M3 Outbox 入队侧（F-066，2026-12-02）
+
+- `s1_notice_outbox` 在 F-066 之前**只有状态机更新、没有 INSERT**：`S1OutboxMapper` 无任何插入语句，`S1OutboxService` 无 enqueue。
+- 入队键三件套：幂等键 `{exec_id}:{step_seq}`；主键 `S1MSG-` + `sha256(幂等键)` 前 34 位（合计 40 字符，对齐 `outbox_id VARCHAR(40)`）；24h 去重键 `{cus}:{wave}:{tpl}:{yyyymmdd}`。
+- 去重日期用 `LocalDate.now()`（JVM 时区），多时区部署需改成按仓库时区取日。
+- 唯一键冲突处理：先 `selectByDedupeWindowKey`、再 `selectById`，都读不到抛 `S1TerminalFailureException("NOTICE_ENQUEUE_CONFLICT")`。
+- 入队端点也受 `s1.m3.write-enabled` 控制，默认 dry_run（返回 `PLANNED`/`M3_DRY_RUN_NO_WRITE`，不写库）。
+- `S1CanonicalJson` 在 `com.zeroone.star.project.s1.event`，不在 `...s1.idempotency`（第一次编译踩过）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
