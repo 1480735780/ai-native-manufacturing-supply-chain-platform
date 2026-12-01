@@ -148,3 +148,4 @@
 - 测试抓到真缺陷：dry_run 分支把 `executed` 传成 `true`，演练回执显示「已执行」。
 - **真库 IT 3 例暴露阻塞**：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，「灰区→清货（ON_HAND→ON_HAND）」用现有 op 集合表达不出来 → F-074 记为 `in_progress`，待会签账本口径。
 - 真库另证明：第二笔失败时第一笔确实回滚（`@Transactional` 生效）；实物不足转 409 且余额不变。
+- **未决项/放行登记**：`harness/plans/s1-open-signoffs.md`（A 会签阻塞、B 明文未放行、C 未开工、D 已具备能力）。

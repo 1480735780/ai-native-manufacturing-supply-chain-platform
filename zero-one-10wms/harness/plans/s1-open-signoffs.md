@@ -1,0 +1,49 @@
+# S1 实施方案：未决项与放行登记（截至 2026-12-02）
+
+> 这份文件只登记**需要外部决策或尚未开工**的事项。已完成的实现证据在
+> `harness/evidence/F-0xx.md`，状态在 `feature_list.json`。
+> 原则：能由实现自行判断的，不进本表；进本表的一律**不得由代码单方面「解决」**。
+
+## A. 必须业务/技术会签才能继续（阻塞中）
+
+| # | 事项 | 现状 | 卡住什么 | 依据 |
+|---|---|---|---|---|
+| A1 | 「灰区」与「清货区」用哪个 `storage_bucket` | 两者当前都在 `ON_HAND` | F-074 `GRAY_CLEARANCE_TRANSFER` 无法落地：`S1LedgerPosting` 强校验 `TRANSFER_IN` **只接受 `IN_TRANSIT`** | `harness/evidence/F-074.md` |
+| A2 | RELEASE 的触发点是否只限「撤销出库通知单」 | 已实现（`removeNoticeH` 前释放 `bin_sta='N'` 行） | 若还有其他删单路径，占用会漏减 | `harness/evidence/F-063.md` |
+| A3 | `TRANSFER_REVERT` 是否要做 | 未实现 | 需要「转移撤销」的账本口径（冲销 vs 反向两笔） | 实施方案 §6.5 |
+| A4 | 渠道映射初版导入阈值（≥95% / UNMAPPED ≤10%） | 门禁工具已就绪但真库 `s1_channel_mapping` **不存在** | 轴四渠道判定只能吃 `UNKNOWN` | `harness/evidence/F-048.md` |
+| A5 | `wm_om_notice_h.channel_code`、`md_goods.unit_cost_ref` 缺列 | 共享表，本仓不 ALTER | 上游渠道轨、货值口径 | `harness/plans/M2-data-source-remediation-tracking.md` |
+| A6 | `md_om_sta_whitelist` 的 4 个业务问题 | 表已建、常量兜底已改为读表 | 需要业务回答「复核完成≡出库确认完成？」等 | `harness/plans/M2-om-sta-whitelist-draft.md` §5 |
+| A7 | TBD-1/TBD-3/TBD-4 退出证据 | 未采集 | M2 冻结前置 | 实施方案 §5 |
+| A8 | 7 天影子观察满窗 | 当前 2/7（2026-11-30、12-01） | 需等到 2026-12-06 之后 | `harness/evidence/F-061.md` |
+
+## B. 明文未放行（实现已完成但不得开）
+
+| # | 事项 | 现状 |
+|---|---|---|
+| B1 | M3 逐动作 `execution_mode` 切 `live` | `s1.m3.write-enabled=false` 为**全局总闸**；单动作放行需逐动作安全评审（`harness/plans/M3-live-gate-checklist.md`） |
+| B2 | `agent_s1_capability_switches` 的 live 约束 | 数据库层 `CHECK (execution_mode <> 'live' OR maturity_stage = 'ready')` 已生效并有真库测试（F-071）；**Java 侧目前无代码读 `execution_mode`**，放行仍取决于 B1 |
+
+## C. 尚未开工
+
+| # | 事项 | 备注 |
+|---|---|---|
+| C1 | 前端 M3 执行态（审核台 / 执行台 / 恢复台） | 前端栈规则：资金/库存/权限改动须有浏览器 e2e 证据，否则记 `runtime_unverified` |
+| C2 | j6 `LOW_TRUST_CREATE_CHECK`、`LOW_TRUST_TEMP_LOCK` | 依赖 M2 冻结账本 |
+| C3 | j7 `TASK_REASSIGN`、`WAVE_DEFER`、`GRAY_SPECIAL_RELEASE` | 前两者需业务表口径；`GRAY_SPECIAL_RELEASE` 明文禁自动/兜底，只允许人工 |
+| C4 | 底座 B（`GatewayPolicyProvider` 切换） | 文档明写「独立立项」，本仓只有 `YamlPolicyProvider` 的说法**不成立**——全仓 0 命中 |
+| C5 | 底座 C（平台 ASN 三段 P90/P95）、工位硬心跳 TBD-2、物理急停旁路、Supervisor-Worker 编排、被动问数复用快照 | 文档明确不在当前路线 |
+
+## D. 本仓已具备、但相关方需要知道的能力
+
+- **动作端点模板**（4 个已落地，均默认 dry_run、票据+幂等+范围三件套）：
+  `POST /outbound/s1/outsource-dispatch`（j7）、`POST /stock/s1/ttl-release`、
+  `POST /stock/s1/ttl-promo-lock`、`POST /stock/s1/ttl-restore`、
+  `POST /msgmw/s1/customer-notice`、`POST /msgmw/s1/owner-clearance-notice`、
+  `POST /stock/s1/gray-clearance-transfer`（F-074，阻塞见 A1）。
+- **门禁**：`./init.sh --quick`（含 S1 配置绑定校验）、`./init.sh --java-test`
+  （60 个测试类）、`./init.sh --s1-gates`（配置/渠道/影子三闸）、
+  `harness/tools/s1_config_parity.py`、`shadow_coverage.py`、`channel_mapping_gate.py`。
+- **账本口径**：`qty` 恒为正，方向由 `S1LedgerOp` 决定；增量 `PUTAWAY/RESERVE_HIGH/
+  RESERVE_MID/TTL_LOCK/LOCK`，减量 `RESERVE_RELEASE/TTL_RESTORE/UNLOCK/ALLOCATE/
+  TRANSFER_OUT/DEDUCT`；冻结闸只在 `S1LedgerService.post` 一处。
