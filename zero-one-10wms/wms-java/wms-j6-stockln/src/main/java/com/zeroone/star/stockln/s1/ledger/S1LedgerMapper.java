@@ -54,13 +54,22 @@ public interface S1LedgerMapper {
             + "AND goods_batch = #{k.goodsBatch} AND pro_data = #{k.proData}";
 
     /**
+     * 同一组主键条件，但绑定的是行对象参数 {@code r}（更新语句的参数名与查询不同，
+     * 混用会让 MyBatis 直接抛 {@code Parameter 'k' not found}——这是真库集成测试才暴露过的坑）。
+     */
+    String LOT_WHERE_ROW = "warehouse_code = #{r.warehouseCode} AND storage_bucket = #{r.storageBucket} "
+            + "AND location_code = #{r.locationCode} AND pallet_id = #{r.palletId} "
+            + "AND cus_code = #{r.cusCode} AND goods_id = #{r.goodsId} "
+            + "AND goods_batch = #{r.goodsBatch} AND pro_data = #{r.proData}";
+
+    /**
      * 加锁读余额行。行不存在返回 null（调用方据此决定建行）。
      */
     @Select("SELECT " + BALANCE_COLUMNS + " FROM s1_stock_lot_balance WHERE " + LOT_WHERE + " FOR UPDATE")
     S1LotBalanceRow selectForUpdate(@Param("k") S1LotKey key);
 
     /**
-     * 建行（version 固定 0）。并发建行时后到者会拿到主键冲突，service 转成重试。
+     * 建行（version 取 {@link S1LotBalanceRow#DEFAULT_VERSION}，与 DDL 默认值 1 一致）。并发建行时后到者会拿到主键冲突，service 转成重试。
      */
     @Insert("INSERT INTO s1_stock_lot_balance (warehouse_code, storage_bucket, location_code, pallet_id, "
             + "cus_code, goods_id, goods_batch, pro_data, base_unit, lot_trust_level, "
@@ -68,7 +77,7 @@ public interface S1LedgerMapper {
             + "reconcile_status, version, updated_at) VALUES (#{r.warehouseCode}, #{r.storageBucket}, "
             + "#{r.locationCode}, #{r.palletId}, #{r.cusCode}, #{r.goodsId}, #{r.goodsBatch}, #{r.proData}, "
             + "#{r.baseUnit}, #{r.lotTrustLevel}, #{r.physicalQty}, #{r.reservedHighQty}, #{r.reservedMidQty}, "
-            + "#{r.lockedTempQty}, #{r.allocatedOutboundQty}, #{r.reconcileStatus}, 0, CURRENT_TIMESTAMP(3))")
+            + "#{r.lockedTempQty}, #{r.allocatedOutboundQty}, #{r.reconcileStatus}, #{r.version}, CURRENT_TIMESTAMP(3))")
     int insertBalance(@Param("r") S1LotBalanceRow row);
 
     /**
@@ -78,7 +87,7 @@ public interface S1LedgerMapper {
             + "reserved_high_qty = #{r.reservedHighQty}, reserved_mid_qty = #{r.reservedMidQty}, "
             + "locked_temp_qty = #{r.lockedTempQty}, allocated_outbound_qty = #{r.allocatedOutboundQty}, "
             + "lot_trust_level = #{r.lotTrustLevel}, reconcile_status = #{r.reconcileStatus}, "
-            + "version = #{r.version}, updated_at = CURRENT_TIMESTAMP(3) WHERE " + LOT_WHERE
+            + "version = #{r.version}, updated_at = CURRENT_TIMESTAMP(3) WHERE " + LOT_WHERE_ROW
             + " AND version = #{prevVersion}")
     int updateByVersion(@Param("r") S1LotBalanceRow row, @Param("prevVersion") long prevVersion);
 

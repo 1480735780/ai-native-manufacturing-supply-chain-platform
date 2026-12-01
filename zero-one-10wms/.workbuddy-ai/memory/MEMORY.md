@@ -389,6 +389,13 @@
 - **复跑命令**：`cd zero-one-10wms/wms-java && mvn -o -pl wms-j6-stockln -am test '-DskipTests=false'`。父 pom `skipTests=true` 是默认值，**不显式覆盖就跑不到测试**；只跑本片加 `-Dtest=S1LedgerPostingTest,S1LedgerServiceTest -Dsurefire.failIfNoSpecifiedTests=false`。
 - 当前边界：无真实 MySQL、无 Spring 容器、无并发压测、**业务钩子未接**。不要因为 25 条单测绿就宣称"账本可用"或把开关打开。
 
+### 真库集成测试可复跑（F-040，2026-12-01 10:3x）
+
+- 命令：`cd zero-one-10wms/wms-java && mvn -o -pl wms-j6-stockln -am test '-DskipTests=false' '-Dtest=S1LedgerMySqlIT' '-Dsurefire.failIfNoSpecifiedTests=false'`；追加 `-Ds1.it.keepSchema=true` 可保留临时 schema 手查（看完手工 DROP）。
+- 边界：只在临时 schema `s1_ledger_it` 建表（DDL 直接读 `documents/02、项目需求/数据库/migrate_s1_stock_lot_balance.sql` 与 `migrate_s1_stock_reservation_ledger.sql`），跑完 DROP；`zo_wms` 中 `s1_stock*` 表前后都必须是 0 张。
+- 三条真库专属坑（单测抓不到）：① `lot_trust_level`/`reconcile_status`/`version` 是 NOT NULL 且 DDL 有默认值，**显式传 null 会覆盖默认** → `zeroOf` 必须填 `LEGACY`/`OK`/`1`；② 同一段 WHERE 片段不能跨方法复用（查询绑 `#{k.*}`、更新绑 `#{r.*}`，混用报 `Parameter 'k' not found`）→ `LOT_WHERE` 与 `LOT_WHERE_ROW` 分开，`S1LedgerMapperSqlTest` 反射守卫；③ 迁移脚本的 `USE` 带反引号，替换正则必须兼容，替换后仍含 `zo_wms` 要拒绝执行。
+- 结果基线：真库 **7 passed**；本模块单测 **39 passed**（18 口径 + 7 编排 + 4 SQL 守卫 + 10 既有 `S1LotTrustAggregatorTest`）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

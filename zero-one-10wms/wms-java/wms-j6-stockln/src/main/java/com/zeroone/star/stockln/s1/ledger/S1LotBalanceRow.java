@@ -26,6 +26,13 @@ import java.time.LocalDateTime;
  */
 public class S1LotBalanceRow {
 
+    /** {@code lot_trust_level} 的建行默认值，与迁移脚本 {@code DEFAULT 'LEGACY'} 一致。 */
+    public static final String DEFAULT_LOT_TRUST_LEVEL = "LEGACY";
+    /** {@code reconcile_status} 的建行默认值，与迁移脚本 {@code DEFAULT 'OK'} 一致。 */
+    public static final String DEFAULT_RECONCILE_STATUS = "OK";
+    /** 建行版本号，与迁移脚本 {@code version INT NOT NULL DEFAULT 1} 一致（乐观锁从 1 起）。 */
+    public static final long DEFAULT_VERSION = 1L;
+
     private String warehouseCode;
     private String storageBucket;
     private String locationCode;
@@ -52,6 +59,12 @@ public class S1LotBalanceRow {
 
     /**
      * 由主键 8 列造一行全零余额，用于"首次上架/首次入库"时新建行。
+     *
+     * <p>
+     * 三个非空列必须显式给值：{@code lot_trust_level} 取 DDL 默认的 {@code LEGACY}（老库存按最保守档起算，
+     * 由后续可信度聚合再升降档），{@code reconcile_status} 取 {@code OK}，
+     * {@code version} 取 DDL 默认值 {@code 1}（D1 的乐观锁版本从 1 起，0 留给"未落库"的内存行语义）。
+     * </p>
      */
     public static S1LotBalanceRow zeroOf(S1LotKey key, String baseUnit) {
         S1LotBalanceRow row = new S1LotBalanceRow();
@@ -69,8 +82,9 @@ public class S1LotBalanceRow {
         row.setReservedMidQty(BigDecimal.ZERO);
         row.setLockedTempQty(BigDecimal.ZERO);
         row.setAllocatedOutboundQty(BigDecimal.ZERO);
-        row.setReconcileStatus("OK");
-        row.setVersion(0L);
+        row.setLotTrustLevel(DEFAULT_LOT_TRUST_LEVEL);
+        row.setReconcileStatus(DEFAULT_RECONCILE_STATUS);
+        row.setVersion(DEFAULT_VERSION);
         return row;
     }
 

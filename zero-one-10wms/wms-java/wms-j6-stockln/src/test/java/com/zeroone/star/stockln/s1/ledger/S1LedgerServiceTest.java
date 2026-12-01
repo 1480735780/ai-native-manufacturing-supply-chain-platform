@@ -81,7 +81,7 @@ class S1LedgerServiceTest {
     }
 
     @Test
-    @DisplayName("首次记账：行不存在则建行（version=0）并追加流水，返回新流水号")
+    @DisplayName("首次记账：行不存在则建行（version=1，与 DDL 默认一致）并追加流水，返回新流水号")
     void firstPostingCreatesBalanceRow() {
         when(mapper.selectForUpdate(any(S1LotKey.class))).thenReturn(null);
         when(mapper.selectLedgerByBizKey(anyString())).thenReturn(null);
@@ -96,7 +96,7 @@ class S1LedgerServiceTest {
         ArgumentCaptor<S1LotBalanceRow> rowCaptor = ArgumentCaptor.forClass(S1LotBalanceRow.class);
         verify(mapper).insertBalance(rowCaptor.capture());
         assertQty("10", rowCaptor.getValue().getPhysicalQty());
-        assertEquals(0L, rowCaptor.getValue().getVersion());
+        assertEquals(S1LotBalanceRow.DEFAULT_VERSION, rowCaptor.getValue().getVersion());
 
         ArgumentCaptor<S1LedgerRecord> recordCaptor = ArgumentCaptor.forClass(S1LedgerRecord.class);
         verify(mapper).insertLedger(recordCaptor.capture());

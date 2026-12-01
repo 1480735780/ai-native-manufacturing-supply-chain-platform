@@ -127,3 +127,16 @@
 - **证据**：`harness/evidence/F-040.md`（含口径→用例对照表与 6 条未验证边界）；`feature_list.json` **F-040 置 `passing`**（40/40，`in_progress` 为空）。
 - **明确未做**：未连真实 MySQL（`FOR UPDATE`/`DECIMAL` 未实测）、未起 Spring 容器（`@ConfigurationProperties`/`@Mapper` 扫描/事务代理未验）、未做并发压测、**业务钩子未接**（上架、分波次、出库确认都还没调用 `S1LedgerService.post`）、首次建账/对账与 `om_sta` 白名单/渠道规则装载未做——因此**开关不得打开**。
 - 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（缺 cmake，既有）。下一步：把三条主路径钩子接到记账服务（各自单独切片 + 独立证据），再谈开关与实测。
+## 本轮补：M2 切片 2 的真实 MySQL 集成验证（2026-12-01 10:1x~10:3x）
+
+- **为什么补**：上一轮 F-040 的证据等级只有 `unit_pass`，`FOR UPDATE`、`DECIMAL` 精度、事务回滚都没在库上验过；评审会的放行条件要求"证据来自真实执行"。
+- **怎么跑**：新增 `wms-java/wms-j6-stockln/src/test/java/com/zeroone/star/stockln/s1/ledger/S1LedgerMySqlIT.java`（540 行、7 用例）。类名以 `IT` 结尾，surefire 默认不选它 → 离线 `mvn test` 不受影响；连不上库时 `assumeTrue` 整类跳过。命令：`mvn -o -pl wms-j6-stockln -am test '-DskipTests=false' '-Dtest=S1LedgerMySqlIT' '-Dsurefire.failIfNoSpecifiedTests=false'`。
+- **安全边界**：只在临时 schema `s1_ledger_it` 建表（DDL 直接读仓库两份迁移脚本，只换 `USE` 目标），跑完 DROP；`zo_wms` 中 `s1_stock*` 表**前后都是 0 张**，`@AfterAll` 用 `assertEquals` 断言。
+- **真库暴露 3 个单测抓不到的缺陷**（全部已修，证据 `harness/evidence/F-040.md` §7.2）：
+  1. `lot_trust_level` 被显式传 null → `Column 'lot_trust_level' cannot be null`；修法：`zeroOf` 显式填 `LEGACY`/`OK`/`version=1` 并提成常量，mapper 建行改插 `#{r.version}`。
+  2. `updateByVersion` 复用查询用的 `LOT_WHERE`（绑 `#{k.*}`）→ `Parameter 'k' not found`，即**任何"给已有余额行记账"的操作都会炸**；修法：新增 `LOT_WHERE_ROW`（绑 `#{r.*}`）。
+  3. 迁移脚本写的是 `USE ` + 反引号包裹的 `zo_wms`，第一版替换正则没匹配 → 两张表建进了 `zo_wms`（当场 DROP，0 行数据，并复核归零）；修法：正则兼容反引号 + 替换后仍含 `zo_wms` 即拒绝执行 + 建表前后快照比对。
+- **验证**：真库 7 passed / 0 failed（MySQL 8.0.20）；新增 `S1LedgerMapperSqlTest` 4 条 SQL 静态守卫（占位符↔`@Param` 对齐、`FOR UPDATE`/`version` 条件不可省、不跨 schema、流水只追加）→ 本片单测 **29 passed**，本模块全量 **39 passed**，`wms-common` **53 passed**。
+- **保留取样**：`-Ds1.it.keepSchema=true` 跑完手查，落库为 `physical_qty=0.001`、`lot_trust_level=LEGACY`、`version=1`、流水 `PUTAWAY 0.001 it-runner`，`DATETIME(3)` 毫秒齐；随后 DROP。
+- **仍未验证**：完整 Spring Boot 服务（Nacos/profile）、死锁与 LockWaitTimeout、业务钩子接入、首次建账/对账、`om_sta` 白名单与渠道规则装载——**开关继续保持 false**。
+- 门禁：`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（缺 cmake，既有）。下一步：接第一条业务钩子（`ToShelvesServiceImpl.batchShelf` 的 PUTAWAY），在真库上跑通一次"真实单据 → 账本"。

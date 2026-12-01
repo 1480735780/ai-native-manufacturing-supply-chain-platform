@@ -43,7 +43,10 @@ class S1LedgerPostingTest {
         assertQty("0", row.getReservedMidQty());
         assertQty("0", row.getLockedTempQty());
         assertQty("0", row.getAllocatedOutboundQty());
-        assertEquals(0L, row.getVersion());
+        assertEquals(S1LotBalanceRow.DEFAULT_VERSION, row.getVersion());
+        assertEquals(S1LotBalanceRow.DEFAULT_LOT_TRUST_LEVEL, row.getLotTrustLevel(),
+                "建行必须给非空可信度档，否则真库会报 Column 'lot_trust_level' cannot be null");
+        assertEquals(S1LotBalanceRow.DEFAULT_RECONCILE_STATUS, row.getReconcileStatus());
     }
 
     @Test
