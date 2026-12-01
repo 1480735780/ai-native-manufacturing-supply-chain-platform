@@ -284,3 +284,7 @@ Outbox 的取消与人工裁决是写动作（RETRY_ONCE 会把已停止的通�
 ## F-066 M3 动作入口：Outbox 入队 + CUSTOMER_NOTICE
 
 客户通知不再“发一条试试”，而是先进 `s1_notice_outbox` 再由带租约的 worker 发：同一执行步骤重试只入队一次，同一客户同一波次同一模板 24 小时内只入队一次，入队冲突且读不到既有行直接判终结性失败。默认 dry_run，开关关闭时端点只算出“本该落成什么”，一行也不写。
+
+## F-067 M3 动作入口：TTL_PROMO_LOCK（促销锁）
+
+促销锁借的是可用量（`locked_temp_qty`），不是高门槛预留（`reserved_high_qty`），所以它与 TTL_RELEASE 是两个动作码、两个端点。可用量不足直接判终结性失败而不是让调用方重试；默认 dry_run，开关关闭时一行不写。

@@ -686,6 +686,14 @@
 - 入队端点也受 `s1.m3.write-enabled` 控制，默认 dry_run（返回 `PLANNED`/`M3_DRY_RUN_NO_WRITE`，不写库）。
 - `S1CanonicalJson` 在 `com.zeroone.star.project.s1.event`，不在 `...s1.idempotency`（第一次编译踩过）。
 
+### M3 促销锁（F-067，2026-12-02）
+
+- `TTL_PROMO_LOCK` = `S1LedgerOp.LOCK` + `S1LedgerCounter.LOCKED_TEMP`；`TTL_RELEASE` = `RESERVE_RELEASE` + `RESERVED_HIGH`。两者不可合并。
+- 冻结仓拒记只写在 `S1LedgerService.post` 一处；任何动作服务都不要再判一次。
+- 违规消息含 `available_unallocated_qty` ⇒ 翻译成 `TTL_PROMO_LOCK_EXCEEDS_AVAILABLE`(409 终结)；其它违规原样上抛。
+- `S1M3ExceptionAdvice` 的 `assignableTypes` 用数组挂多个控制器，错误映射不复制第二份。
+- j6 缺 `TTL_RESTORE`/`UNLOCK` 端点：促销锁目前只有加法，释放要靠对账或人工。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
