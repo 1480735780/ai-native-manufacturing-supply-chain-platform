@@ -714,6 +714,12 @@
 - 增量 op：`PUTAWAY`（physical/available）、`RESERVE_HIGH`/`RESERVE_MID`、`TTL_LOCK`/`LOCK`；减量 op：`RESERVE_RELEASE`、`TTL_RESTORE`/`UNLOCK`、`ALLOCATE`、`TRANSFER_OUT`、`DEDUCT`。
 - 促销锁配对用例：`wms-j6-stockln/src/test/.../s1/m3/S1PromoLockConservationTest.java`。
 
+### 能力开关 live 守卫（F-071，2026-12-02）
+
+- `wms_agent.agent_s1_capability_switches` 有约束 `chk_s1_live_requires_ready`（`V019__s1_capability_switches.up.sql:17`）：`execution_mode='live'` 必须 `maturity_stage='ready'`。
+- 真库（`wms_agent_scan_test`）已验证：插入与 UPDATE 都被拦，`dry_run`/`disabled` 不受限。
+- **Java 侧没有任何代码读 `execution_mode`**：真实放行仍由 `s1.m3.write-enabled` 决定，PG 约束只守 PG 侧表。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

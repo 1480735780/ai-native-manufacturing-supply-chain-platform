@@ -10,7 +10,7 @@
     "agent_track_order_ref": "harness/feature-list-order.json",
     "priority_rule_ref": "harness/feature-list-rules.md"
   },
-  "next_candidate": "F-071",
+  "next_candidate": "F-072",
   "evidence_policy": "已结项功能（passing/blocked）的验证步骤、验证证据与长备注全文外置到 harness/evidence/<ID>.md；feature_list.json 只保留状态字段与一行摘要，evidence 数组的唯一元素就是该文件的指针，不再重复写同值的 verification / notes。in_progress 功能与 next_candidate 功能的验证步骤保留在 feature_list.json 内。",
   "features": [
     {"id":"F-001","priority":1,"area":"harness","title":"建立可执行的初始化、状态与验证入口","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-001.md"],"evidence_file":"harness/evidence/F-001.md","behavior_ref":"harness/feature-list-behaviors.md#f-001"},
@@ -82,7 +82,8 @@
     {"id":"F-067","priority":67,"area":"ai-agent","title":"M3 动作入口：TTL_PROMO_LOCK（促销锁）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-067.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-067","updated_at":"2026-12-02"},
     {"id":"F-068","priority":68,"area":"ai-agent","title":"M3 动作入口：TTL_RESTORE（归还促销锁）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-068.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-068","updated_at":"2026-12-02"},
     {"id":"F-069","priority":69,"area":"ai-agent","title":"M3 动作入口：OWNER_CLEARANCE_NOTICE（货主放行通知）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-069.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-069","updated_at":"2026-12-02"},
-    {"id":"F-070","priority":70,"area":"ai-agent","title":"促销锁的配对守恒（性质用例）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-070.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-070","updated_at":"2026-12-02"}
+    {"id":"F-070","priority":70,"area":"ai-agent","title":"促销锁的配对守恒（性质用例）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-070.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-070","updated_at":"2026-12-02"},
+    {"id":"F-071","priority":71,"area":"ai-agent","title":"M3 放行闸门：能力开关的 live 守卫真库验证","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-071.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-071","updated_at":"2026-12-02"}
   ],
   "template_ref": "harness/feature-list-rules.md",
   "source_of_truth_ref": "harness/feature-list-rules.md"

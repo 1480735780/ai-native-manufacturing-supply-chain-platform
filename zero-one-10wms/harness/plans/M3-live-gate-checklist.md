@@ -21,9 +21,10 @@
 
 ## B. 放行前缺失（必须补齐，属阻塞）
 
-1. **PG 侧 `CHECK(live ⇒ ready)` 尚未建**：`migrate_s1_m3_exec_safety.sql:16` 明写「切 live 前必须先补齐
-   PG 侧 CHECK(live ⇒ ready) 与逐动作安全评审记录」。当前 `agent_s1_capability_switches.execution_mode`
-   可被改成任意值而不受约束。
+1. **约束已存在，但从未验证过它在库里生效**：`app/scan/migrations/V019__s1_capability_switches.up.sql:17`
+   有 `chk_s1_live_requires_ready CHECK (execution_mode <> 'live' OR maturity_stage = 'ready')`。
+   F-071 用真库测试证明它确实拦住了 `cold_start/shadow + live`（含 UPDATE 路径）。
+   仍缺的是：**Java 侧没有任何代码读 `execution_mode`**——放行状态只体现在 `s1.m3.write-enabled` 这个全局开关上。
 2. **逐动作安全评审记录不存在**：本文档只列事实，**不是评审结论**。每个动作需要：
    - 影响面（改哪张表、可否逆、逆操作是什么）
    - 幂等键与去重键
