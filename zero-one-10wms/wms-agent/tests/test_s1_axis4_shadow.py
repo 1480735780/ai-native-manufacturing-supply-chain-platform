@@ -328,6 +328,8 @@ class TestNoWriteEndpointGuard:
             "/stock/expiry-warning/query-all",
             "/stock/expiry-trust/query-lot-trust",
             "/outbound/s1/ops-snapshot",
+            # F-051：M3 前置的统一幂等查询是只读对账口（NOT_FOUND 即在途），不含写入。
+            "/stock/s1/idempotency",
         }
         found: set[str] = set()
         for path in S1_DIR.glob("*.py"):

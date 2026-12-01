@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.s1 import audit, axis4, channel_rules, backtest, metrics
+from app.s1.compensation import resume_block_reason
 from app.s1.expiry_source import ExpiryShadowSource, apply_lot_trust
 from app.s1.guard import GuardThresholds
 from app.s1.repository import PostgresS1CardStore
@@ -741,3 +742,96 @@ async def backtest_exit_evidence(
     except backtest.BacktestError as exc:
         return _bad_request(f"回测样本不可用：{exc}")
     return {"code": CODE_SUCCESS, "message": "ok", "data": evidence.as_dict()}
+
+# ---------------------------------------------------------------------------
+# M3 前置 3（F-051）：跨库补偿对账。
+# 只读端点与「手动跑一轮」放在这里，方便影子期在没有常驻调度的情况下演练；
+# 真正的状态推进（PG 收敛 / 步骤卡死标记）由 S1CompensationReconciler 完成。
+# ---------------------------------------------------------------------------
+
+
+def _compensation_store_of(request: Request):
+    return getattr(request.app.state, "s1_compensation_store", None)
+
+
+def _compensation_reconciler_of(request: Request):
+    return getattr(request.app.state, "s1_compensation_reconciler", None)
+
+
+@router.post("/executions/compensation/reconcile", response_model=None)
+async def reconcile_compensation(
+    request: Request,
+    principal: Principal = Depends(require_principal),
+) -> dict[str, Any] | JSONResponse:
+    """手动跑一轮补偿对账（运维演练用）；常驻调度开启时同样逻辑每 60s 跑一次。"""
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可触发补偿对账")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可触发补偿对账")
+    reconciler = _compensation_reconciler_of(request)
+    if reconciler is None:
+        return _unavailable("补偿对账未装配（需要 PG 存储后端与网关客户端）")
+
+    try:
+        report = await reconciler.run_once()
+    except Exception as exc:  # noqa: BLE001 - 对账失败要如实回 5xx，不吞
+        return JSONResponse(
+            status_code=503,
+            content={"code": CODE_UNAVAILABLE, "message": f"补偿对账失败：{type(exc).__name__}", "data": None},
+        )
+    return {"code": CODE_SUCCESS, "message": "ok", "data": report.as_dict()}
+
+
+@router.get("/executions/{execution_id}/guard", response_model=None)
+async def execution_guard(
+    request: Request,
+    execution_id: str,
+    warehouse: str | None = Query(default=None),
+    principal: Principal = Depends(require_principal),
+) -> dict[str, Any] | JSONResponse:
+    """恢复台前置守卫（只读）：只有 PARTIAL_FAILED 放行 `/resume`。
+
+    这里不提供执行恢复本身：Saga 重放属于 M3 放行后的工作，先把「什么状态不许恢复」
+    做成可查询的事实，避免前端或运维凭印象续跑一笔已经 COMPENSATED 的执行。
+    """
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可访问执行守卫")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可查看执行守卫")
+    store = _compensation_store_of(request)
+    if store is None:
+        return _unavailable("补偿对账存储未装配（需要 PG 存储后端）")
+
+    settings = request.app.state.settings
+    try:
+        check_warehouse_scope(principal, warehouse, list(settings.scan_warehouses))
+    except Exception as exc:  # noqa: BLE001
+        return _forbidden(str(exc))
+
+    try:
+        execution = await store.get_execution(execution_id)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse(
+            status_code=503,
+            content={"code": CODE_UNAVAILABLE, "message": f"读取执行失败：{type(exc).__name__}", "data": None},
+        )
+    if execution is None:
+        return JSONResponse(
+            status_code=404,
+            content={"code": CODE_BAD_REQUEST, "message": "执行不存在", "data": None},
+        )
+
+    reason = resume_block_reason(execution.status)
+    return {
+        "code": CODE_SUCCESS,
+        "message": "ok",
+        "data": {
+            "executionId": execution.execution_id,
+            "cardId": execution.card_id,
+            "status": execution.status,
+            "resumable": reason is None,
+            "blockReason": reason,
+            "stepCount": len(execution.steps),
+            "updatedAt": execution.updated_at.isoformat() if execution.updated_at else None,
+        },
+    }

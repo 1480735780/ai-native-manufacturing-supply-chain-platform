@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-01
-- 登记队列：**50 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **50 类 481 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1198, endpoints=361, baseline=349, newDeclared=12, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**51 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **50 类 481 tests**、Python 带真实 PG **982 passed / 12 skipped**、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1198, endpoints=361, baseline=349, newDeclared=12, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -79,46 +79,11 @@
 - M2 切片 6（DEDUCT 钩子）正文已归档，见 `harness/progress-archive/2026-12-01.md` 与 `harness/evidence/F-044.md`
 - M2 切片 7（期初回填停窗作业）正文已归档，见 `harness/progress-archive/2026-12-01.md` 与 `harness/evidence/F-045.md`
 
-## 本轮 M2 切片 7：小时级三方对账与冻结熔断（2026-12-01 16:0x~16:3x）
+> 本轮 M2 切片 7：小时级三方对账与冻结熔断（2026-12-01 16:0x~16:3x） —— 正文已外置到 `harness/progress-archive/2026-12-01.md`。
 
-- **落点**：j6-stockln 新包 `com.zeroone.star.stockln.s1.reconcile`（14 个类）+ 端点 `POST /stock/s1/reconcile/run`（`@ResourcePermission(roles={"s1_sup"})` + `@S1HardAuthorize(roles={"s1_sup"})`）+ 小时级定时任务（cron `s1.reconcile.cron`，默认 `0 5 * * * ?`，`s1.reconcile.enabled` 默认 **false**）；**账本内核加冻结守卫**：`wms-common` 新增 `S1ReconcileStatus`（四态常量），`S1LedgerService.post` 在取到余额行后调 `assertNotFrozen` → 冻结行上的写入一律抛 `S1LedgerViolationException`（唯一例外 `RECONCILE_FIX`）。
-- **三方**：账本 `s1_stock_lot_balance` ↔ 业务真账视图 `wv_stock` ↔ 在途台账 `wm_to_down_goods` 未回单行。
-- **四项判定**：RECON_1 在库实物、RECON_2 单位换算旁路（只出人工修复单）、RECON_3 在途、RECON_4 改为**守恒自检**（占用 > 实物，或 IN_TRANSIT 桶出现占用）。
-- **RECON_1 主判定是「净可用量 vs 净量」**：账本侧 `SUM(physical_qty) − SUM(allocated_outbound_qty)`，业务侧 `SUM(wv_stock.base_goodscount) − SUM(待上架 wm_in_qm_i)`，按 (客户, 储位) 比。**这是会签项 Q5**（冻结清单写的是裸 `physical_qty`）—— 账本是毛量模型、视图是净量模型，直接比会系统性误判并把整仓冻死。比较粒度是 (客户, 储位)：托盘维度两侧都不唯一，lot 级对账不可行（F-045 已登记）。
-- **冻结与解冻**：任一漂移/在途漂移/守恒违规/单位换算不一致 → 该仓 `reconcile_status='DRIFT_FROZEN'` 且账本停写，**禁止自动抹平**（只改状态、不改数量、不写流水）；解冻须人工 `confirm=true` → `UNFREEZE_PENDING` → 再连续两次对账正常 → `OK`（滞回），解冻复核期间又漂移则打回冻结。**对账跑不起来时状态置 `FAILED`，不谎报「一致」、不冻结**（fail-closed）。
-- **本片发现并修掉一个真实缺陷**：`reconcile_status VARCHAR(16)` **装不下 `UNFREEZE_VERIFYING`（17 字符）** —— 真库 IT 第一次跑就报 `Data too long for column 'reconcile_status'`，单测 mock 掉 mapper 永远碰不到列宽；修法：迁移脚本 `migrate_s1_stock_lot_balance.sql` 改 `VARCHAR(24)` 并写明四态取值（账本表在任何环境都还没落库，改迁移脚本即可，不需要 ALTER）。
-- **验证**：`S1LedgerFrozenGuardTest` **6 passed**；`S1ReconcileServiceTest` **19 passed**；真库 `S1ReconcileMySqlIT`（临时 schema `s1_reconcile_it`）**12 passed**（MySQL 8.0.20）；`./init.sh --java-test` **45 类 403 tests 全绿**；`./init.sh --quick` **PASS**（Java files=1170, endpoints=356, newDeclared=7, newUndeclared=0, stale=0；权限自检 14/14）。
-- **真库取样**（随后 DROP）：账本 120（实物毛量）vs 业务真账 100 → 漂移 20 → 该仓余额行 `reconcile_status='DRIFT_FROZEN'`、`version` 1→2，**流水表 0 行**（对账绝不写流水、绝不改数量）。
-- **证据**：`harness/evidence/F-046.md`（含会签偏离 Q5 与「RECON_2 命中即冻结 vs D4『只记不熔断』」的提请裁定）；`feature_list.json` 新增 **F-046 `passing`**（46 条，JSON 30437 字节，逼近 30720 上限，下一片需再外置）。
-- **仍未验证**：未在 `zo_wms` 真实数据上跑过小时级作业；**账本两张表在 `zo_wms` 尚未建**（迁移脚本含本次列宽变更）；未起完整 Spring Boot 服务 → **定时任务实际触发未观测**；dev 的 `wm_in_qm_i.bin_id`/`base_goodscount` 全 NULL → **待上架扣减路径未在真实数据上验证**；冻结粒度是仓级不是行级；`RECONCILE_FIX` 只能落 `ON_HAND` 桶 → 在途桶漂移修正无算子；`chl_shl` 语义存疑 → RECON_2 误报率未知；RELEASE/TRANSFER_REVERT 待会签 Q3——**账本总开关继续 false**。
-- 下一步：RELEASE 与 TRANSFER_REVERT 语义裁定（Q3）→ 数据源整改（R4 `wm_om_notice_h.channel_code`、R6 `md_om_sta_whitelist` 建表、`md_goods.unit_cost_ref`、库存↔批次关联、`s1_channel_mapping` 装载）→ M3 前置三件套（幂等端点 → Outbox → 补偿对账器）。
+> 本轮 M2 切片 8：出库终态白名单落表（2026-12-01 16:4x~17:1x） —— 正文已外置到 `harness/progress-archive/2026-12-01.md`。
 
-## 本轮 M2 切片 8：出库终态白名单落表（2026-12-01 16:4x~17:1x）
-
-- **先做 R6 而不是 R4 的理由**：M2 六类钩子里只有 DEDUCT 拿「单据终态字符串」当闸门，`S1DeductLedgerHook` 的两个静态 Set 是全仓唯一「规则硬编码在 Java 里」的冻结决策点；R4 的落点是共享表 `wm_om_notice_h`，改动会外溢 C++ 与上游导入，本仓无权 ALTER。
-- **落点**：`documents/02、项目需求/数据库/migrate_s1_md_om_sta_whitelist.sql`（建表 + 7 行种子 + 幂等）+ j7 新包 `s1/whitelist`（`S1OmStaWhitelistRow` / `S1OmStaWhitelistResolver`）+ `s1/mapper/S1OmStaWhitelistMapper`（单方法 `selectEffective`，可作 lambda 脱库单测）+ `S1DeductLedgerHook` 改注入 resolver。j7 的 `s1.mapper` 包已在 `@MapperScan` 里，Mapper 放进去即注册。
-- **表** `md_om_sta_whitelist`：`PRIMARY KEY(warehouse_code, om_sta)`、`effect`（`DEDUCT_ALLOW|DEDUCT_DENY`）、`require_qty_src`、`effective_from/to`。种子 7 行 = 改造前常量桶逐字（1 条 `复核完成` ALLOW + 6 条作废词 DENY）⇒ **迁移跑完行为不变**，这是能切硬预留的前提。
-- **判定顺序（默认拒绝）**：空终态拒绝 → 硬拒绝集合（作废类）拒绝且**即使表里配成 ALLOW 也不放行** → 查表异常 / 表为空 WARN + 常量兜底（渐进上线，空表不改行为）→ `decide`：专属行 > 全局行、同层 DENY 优先、两层都没命中即拒绝。
-- **`require_qty_src` 是 ALLOW 行的必填项**（当前只 `base_goodscount`），空则整行跳过——不允许「允许扣减但说不清扣哪一列数量」的配置存在；跳过不等于反转为 DENY。
-- **验证**：`S1OmStaWhitelistResolverTest` **19 passed**（含 `isAllowedByFallback` 与旧常量桶逐项一致）；真库 `S1OmStaWhitelistMySqlIT`（临时 schema `s1_om_sta_it`，MySQL 8.0.20）**9 passed**；`wms-j7-outgoodsmanage` 全量 **146 passed**（改造前 127）；`./init.sh --java-test` **46 类 422 tests 全绿**；`./init.sh --quick` **PASS**。
-- **门禁同步**：`init.sh --java-test` 的硬编码测试清单加 `S1OmStaWhitelistResolverTest`（45 类 → 46 类），否则新单测不会被门禁覆盖。
-- **踩坑**：`require_qty_src` 是 `NOT NULL DEFAULT ''`，IT 显式传 `null` 会撞 `SQLIntegrityConstraintViolationException` → 传空串；`*MySqlIT` 不在 surefire 默认包含模式内，必须 `-Dtest=` 显式指定。
-- **证据**：`harness/evidence/F-047.md`（含 R4 为什么不在本仓 ALTER、6 条未验证边界）+ `harness/plans/M2-data-source-remediation-tracking.md`（四条整改项台账 + 渠道映射 5 段验收 SQL）；`feature_list.json` 新增 **F-047 `passing`**（47 条）。**JSON 体积治理**：`rules.agent_track_order`（全仓无读取点）外置到 `harness/feature-list-order.json` 并压排版，30437 → 29606 字节 / 118 → 66 行，为后续条目腾出预算。
-- **仍未验证**：生产库是否有该表、由谁跑迁移（本仓只交脚本）；`om_sta` 全量枚举未知（只证到 `复核完成` 与 6 个作废词）；已发运/已回单/已装车/已完成 无证据仍禁止；多仓未验证（dev 只有 `''` 全局行）；白名单变更无审批与操作人留痕；dev `wm_om_notice_h` 0 行 → 复核链路端到端仍无法验证——**账本总开关继续 false**。
-- 下一步：R4 `wm_om_notice_h.channel_code` 与 `md_goods.unit_cost_ref` 属共享表外部责任方，本仓只更台账；接着 `s1_channel_mapping` 装载验收（表 0 行、代码零引用）、库存↔批次关联，然后 M3 前置三件套（幂等端点 → Outbox → 补偿对账器）。
-
-## 本轮 M2 数据源整改：渠道映射初版导入门禁（F-048，2026-12-01 17:2x~17:4x）
-
-- **做的是"判据可执行"，不是"再写一份文档"**：台账 §3 的四条验收 SQL 原本只是文档字符串，要人肉贴进客户端、肉眼读百分比、没有退出码。本片把它固化成 `harness/tools/channel_mapping_gate.py`（只读），8 个检查、`exit 0/1/2`。
-- **BLOCKED 与 FAIL 必须分开**：`FAIL` = 数据已装载但不达标（业务/本仓要改数据）；`BLOCKED` = 无法给结论（缺表、未装载、缺上游 `channel_code`、连不上、分母为 0）。混成一个非零码，运维只看到"红"，分不清"没开始"还是"不合格"。
-- **短路设计**：表不存在 / 缺列 / 0 行 → 直接返回，不继续算比例（没有分母算比例就是骗自己）；`upstream.r4.channel_code` 缺失单独记 BLOCKED（P1 轨永久不可用，不得切硬预留）。
-- **判据**：P2 客户轨与 P4 仓库轨 `UNMAPPED ≤ 10%`（口径与会签 Q5 初版导入准入一致）；换版重复规则 → FAIL；高门槛规则为 0 默认 WARN、`--require-high-gate` 时 FAIL（切硬预留前的严格模式）；「人工抽样一致率 ≥95%」与 TBD-3 的 ≥98%/≥99% **本工具不判**，不越界宣称。
-- **结构**：纯判定函数 `evaluate(runner, schema, warehouse, ...)` + 最小执行面 `Runner.query(sql, args)`，单测用 `FakeRunner` 按 SQL 语义顶替，不 mock pymysql、不连库；SQL 以模块常量给出，与台账 §3 逐字同源。
-- **真库实测纠正了一条错误结论**：此前正文写"`s1_channel_mapping` 表已建但 0 行"，实测 **`zo_wms` 里 `s1%` 只有 `s1_exec_grant_used`，该表根本不存在**（迁移从未执行）；同批确认 `md_om_sta_whitelist`（F-047 只交脚本）、`wm_om_notice_h.channel_code`（R4）、`md_goods.unit_cost_ref` 全部不存在。台账已按实测订正。
-- **验证**：门禁单测 **21 passed**；harness 工具全量 **51 passed**（改造前 30）；真库运行 `BLOCKED` `exit=2`（理由：表不存在）；`./init.sh --quick` PASS（feature_list 48 条 / 30269 字节）。
-- **证据**：`harness/evidence/F-048.md`（含 6 条未验证边界：PASS/FAIL 分支只有单测覆盖、P2 的 30 天窗口无真实样本、P4 依赖尚未存在的账本表、`effective_from` 未参与过滤是已知口径缺陷需会签、高门槛识别率不可机器判）；台账 §7 记录实测与订正；`feature_list.json` 新增 **F-048 `passing`**（48 条）。
-- **仍未验证**：PASS 路径从未在真实数据上走过；生产库是否已建表未知；规则集格式未定 → **装载脚本刻意不写**（现在写只会写出一个猜的解析器）。
-- 下一步：第 3 项余下部分（R4/`unit_cost_ref` 只更台账，库存↔批次关联）已并入台账；**第 4 项 M3 前置三件套：① 幂等查询端点已完成（F-049）→ ② Outbox → ③ 跨库补偿对账器** → 协议测试 1~4（5/6/7 已在 F-034 做过）。
+> 本轮 M2 数据源整改：渠道映射初版导入门禁（F-048，2026-12-01 17:2x~17:4x） —— 正文已外置到 `harness/progress-archive/2026-12-01.md`。
 
 ## 本轮 M3 前置 1：统一幂等查询端点（F-049，2026-12-01 17:5x~18:2x）
 
@@ -145,3 +110,16 @@
 - **证据**：`harness/evidence/F-050.md`（含 8 条未验证边界：真实发信未接、HTTP 层未跑、worker 未真实运行、退避时间线未验、并发未压测、resolve-manual 角色集待会签、payload_json 未脱敏、`s1_outsource_dispatch` 未建）；`feature_list.json` 新增 **F-050 `passing`**（50 条 / 27800 字节）。
 - **仍未验证**：真实通道（`POST /message/s1/send`）不存在，所以「发出去」目前只到 MANUAL_CHECK 为止；msgmw 侧幂等对账端点未实现，附录 C 的三处对账还不齐；M3 仍不放行——账本总开关继续 false。
 - 下一步：M3 前置第 3 件 **跨库补偿对账器**（`S1CompensationReconciler` 60s 收敛、`/resume` 强守卫 `PARTIAL_FAILED`）；再之后协议测试 1~4。
+
+## 本轮 M3 前置 3：跨库补偿异步对账（F-051，2026-12-01 19:1x~19:4x）
+
+- **为什么现在做**：补偿做在 MySQL、状态记在 PG，两边会错开（MySQL 补偿已提交、PG 的 `UPDATE` 失败）。没有对账器时执行会永久卡在 `COMPENSATING`，卡片回不到 `PENDING_ACTION`，恢复台看起来像"正在补偿"而实际早已补完。设计文档 §6.3 契约 3 的解法是让对账器做幂等查询的消费者：拿 `comp:{exec_id}:{step_seq}` 每 60 秒问一次。
+- **落点**：`wms-agent/app/s1/` 新增 `compensation.py`（367 行领域层：键工厂 / 视图分类 / 收敛计划 / `/resume` 守卫 / `S1CompensationReconciler`）、`compensation_store.py`（160 行 PG 端口）、`idempotency_source.py`（68 行网关端口）、`compensation_runner.py`（92 行 60 秒调度）；`config.py` 三条设置；`main.py` 装配；`router.py` 两个端点。
+- **判定契约**：`SUCCEEDED`/`COMPENSATED` → 收敛；`NOT_FOUND`/`COMMITTED_PENDING_RESP` → 在路上等下一轮；`FAILED_TERMINAL` → 写 `COMPENSATION_STUCK` 证据并升级、**不动执行状态**；认不出的状态一律按"卡死"升级（猜成已收敛是伪造，猜成在路上是拖延）。
+- **三条硬规则**：① 只在**全部**步骤收敛时才把执行推到 `COMPENSATED`（部分收敛只写步骤行）；② 没有步骤事实时给 `ESCALATE NO_STEP_FACTS`，既不动状态也不写卡死——把"缺件"与"事故"分开；③ `/resume` 守卫按**状态白名单**而非黑名单，只有 `PARTIAL_FAILED` 可恢复，`COMPENSATED` 被允许恢复就等于把已回滚的执行再跑一遍正向 Saga。
+- **端点**：`POST /s1/executions/compensation/reconcile`（手工触发一轮，管理层/主管）；`GET /s1/executions/{execution_id}/guard`（只读：状态 + 是否可恢复 + 不可恢复原因），明确不做 Saga 重放本身。
+- **修掉的缺陷**：`IdempotencyView` 三个字段原为必填（改成默认值，符合"缺失按不肯定处理"）；`config.py` 用 PowerShell `Insert` 时缺末尾换行导致 `)    service_warehouse` 粘连、42 个收集期 error。
+- **验证**：`tests/test_s1_compensation.py` **42 passed**；`tests/test_s1_axis4_shadow.py` 12 passed / 2 skipped（只读路径白名单补 `/stock/s1/idempotency`）；全量 **982 passed / 12 skipped**（带 `WMS_AGENT_TEST_DB_URL`，223s）。
+- **证据**：`harness/evidence/F-051.md`（8 条未验证边界：真 MySQL 补偿链路未跑、`COMPENSATING` 无产生者、步骤事实表无写入方、60s 无观测、无并发压测、`COMPENSATION_STUCK` 不在设计枚举需会签、`/guard` 无进度读模型、batch 串行无测量）；`feature_list.json` 新增 **F-051 `passing`**（51 条 / 28601 字节）。
+- **仍未验证**：`/compensate` 与 `/resume` 写端点未实现，`COMPENSATING` 目前是空集；M3 仍不放行——`live` 需逐动作安全评审。
+- 下一步：**协议测试 1~4**（幂等并发撞键 409、NOT_FOUND 在途重试、跨库补偿 60s 收敛 + `/resume` 409、Outbox 崩溃转 MANUAL_CHECK），三件套已到齐，可以先补 1~4 的验收脚本；之后才是 M3 逐动作 `live` 评审。

@@ -530,6 +530,19 @@
 - `init.sh --java-test` 有**四处**要同步：`local modules=`、`local test_filter=`、surefire 报告清单、计数文案；漏加会报「巡检前置 Java 测试执行记录不完整」。
 - 本机 Git Bash 执行 `cd /d/Learning/code/AIWSMSproject` 会报 No such file（`ls` 同路径成功，疑 ACL/AppContainer 条目干扰）；可行做法是 PowerShell `Push-Location` 到目录后 `bash -lc './init.sh …'`（bash 继承 cwd）。
 - PowerShell here-string 拼进 CRLF 文件会变成 LF 混排；写完必须 `Replace("\r\n","\n").Replace("\n","\r\n")` 归一化——但 `MEMORY.md` 本次实测是**纯 LF**（523 行 / 132094 字节），不要给它塞 CRLF。
+### M3 前置：跨库补偿对账（F-051，2026-12-01 19:1x~19:4x）
+
+- 判定只能来自 SQL 时间：PG 的租约/退避一律用 `now()` 比较，Java 侧 Outbox 用 `NOW(3)`；进程时钟不可信。
+- `comp:{exec_id}:{step_seq}` 是补偿键的唯一形状（`compensation_key()` 拒绝空执行号与非正 `step_seq`）；幂等查询走 **查询参数入口** `/stock/s1/idempotency?idempotencyKey=…`，因为花括号会被网关解码、破坏路径匹配。
+- 三态分类是硬契约：`SUCCEEDED`/`COMPENSATED`=收敛；`NOT_FOUND`/`COMMITTED_PENDING_RESP`=在路上；`FAILED_TERMINAL`=卡死；**认不出的状态一律按卡死升级**。
+- 收敛只认"全部步骤"：`plan_for()` 在没有步骤事实时给 `ESCALATE NO_STEP_FACTS`，不猜、不动执行状态——把缺件与事故分开。
+- `/resume` 守卫是白名单：`resume_block_reason(status)` 仅 `PARTIAL_FAILED` 返回 `None`；`COMPENSATED` 可恢复 == 把已回滚执行再跑一遍正向 Saga。
+- 常驻调度默认关闭（`WMS_AGENT_S1_COMPENSATION_ENABLED=false`，60 秒间隔）；对账不贴墙钟边界（漏一拍只晚收敛，不丢业务），这点与 `S1TickScheduler` 不同。
+- `agent_s1_execution_steps` 目前**无写入方**（Saga 未实现），`COMPENSATING` 也**无产生者**（`/compensate` 未实现）；本片对象在生产里是空集，属"前置件"的必然位置。
+- 新增只读上游路径必须登记进 `tests/test_s1_axis4_shadow.py` 的 `allowed` 白名单（该测试按正则扫 `app/s1/*.py` 的 `/stock|/outbound|/om|/zc-check` 路径）。
+- 改 `.py` 用 PowerShell `Insert` 必须显式补 `\n`：here-string 不含末尾换行，会把下一个字段粘成 `)    service_warehouse: …` 并让 pytest 收集期报 `SyntaxError`（本次 42 errors）。
+- 跑全量 Python 必须带 `WMS_AGENT_TEST_DB_URL=postgresql://postgres:123456@127.0.0.1:5432/wms_agent_scan_test`；不设会让 `test_s1_guard_runtime.py`/`test_s1_audit_pg.py` 的 fixture 直接 `pytest.fail`。取汇总用 `-o addopts='' -q`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

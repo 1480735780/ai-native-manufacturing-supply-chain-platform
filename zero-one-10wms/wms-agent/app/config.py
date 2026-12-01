@@ -214,6 +214,19 @@ class Settings(BaseSettings):
     s1_audit_channel_map: Annotated[dict[str, str], NoDecode] = Field(
         default_factory=dict, validation_alias="WMS_AGENT_S1_AUDIT_CHANNEL_MAP"
     )
+    # M3 前置 3（F-051）：跨库补偿异步对账。默认关闭——开启前要确认 j6 幂等端点已在
+    # 本环境可访问，否则每轮只会刷「查询失败」日志。
+    s1_compensation_enabled: bool = Field(
+        default=False, validation_alias="WMS_AGENT_S1_COMPENSATION_ENABLED"
+    )
+    # 对账周期（秒）：设计口径 60 秒收敛口径。
+    s1_compensation_interval_seconds: int = Field(
+        default=60, validation_alias="WMS_AGENT_S1_COMPENSATION_INTERVAL_SECONDS"
+    )
+    # 单轮最多处理多少条待收敛执行，避免一轮把 PG 拖住。
+    s1_compensation_batch_limit: int = Field(
+        default=50, validation_alias="WMS_AGENT_S1_COMPENSATION_BATCH_LIMIT"
+    )
     service_warehouse: str | None = Field(
         default=None, validation_alias="WMS_AGENT_SERVICE_WAREHOUSE"
     )

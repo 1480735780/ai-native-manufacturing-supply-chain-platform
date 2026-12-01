@@ -32,7 +32,11 @@ from app.scan.worker import ScanWorker
 from app.security import AuthError
 from app.service_token import ServiceTokenCache, reset_service_token_cache, set_service_token_cache
 from app.s1.card_service import S1CardService
+from app.s1.compensation import S1CompensationReconciler
+from app.s1.compensation_runner import S1CompensationScheduler
+from app.s1.compensation_store import PostgresCompensationStore
 from app.s1.expiry_source import ExpiryShadowSource
+from app.s1.idempotency_source import GatewayIdempotencyReader
 from app.s1.lifecycle import S1LifecycleScheduler, S1TimeoutWatcher
 from app.s1.ops_source import OpsSnapshotSource
 from app.s1.router import router as s1_router
@@ -137,6 +141,28 @@ def create_app() -> FastAPI:
             s1_tick_runner, interval_seconds=settings.s1_tick_interval_seconds
         )
 
+    # M3 前置 3（F-051）：跨库补偿对账。store 只在 PG 后端装配；对账器本身只是
+    # 端口组合，影子期也能用手动端点演练。常驻调度默认关闭（每 60s 一拍）。
+    s1_compensation_store = (
+        PostgresCompensationStore(settings.db_url)
+        if settings.store_backend == "postgres" and settings.db_url
+        else None
+    )
+    s1_compensation_reconciler = None
+    if s1_compensation_store is not None and s1_gateway_client is not None:
+        s1_compensation_reconciler = S1CompensationReconciler(
+            s1_compensation_store,
+            GatewayIdempotencyReader(s1_gateway_client, settings, warehouse=s1_warehouse),
+            s1_compensation_store,
+            limit=settings.s1_compensation_batch_limit,
+        )
+    s1_compensation_scheduler = None
+    if s1_compensation_reconciler is not None and settings.s1_compensation_enabled:
+        s1_compensation_scheduler = S1CompensationScheduler(
+            s1_compensation_reconciler,
+            interval_seconds=settings.s1_compensation_interval_seconds,
+        )
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         """启动时确保 PG schema 存在；巡检 store 故障则拒绝启动。"""
@@ -187,11 +213,15 @@ def create_app() -> FastAPI:
             await app.state.s1_lifecycle.start()
         if app.state.s1_tick_scheduler is not None:
             await app.state.s1_tick_scheduler.start()
+        if app.state.s1_compensation_scheduler is not None:
+            await app.state.s1_compensation_scheduler.start()
         try:
             yield
         finally:
             if app.state.s1_tick_scheduler is not None:
                 await app.state.s1_tick_scheduler.stop()
+            if app.state.s1_compensation_scheduler is not None:
+                await app.state.s1_compensation_scheduler.stop()
             if app.state.s1_lifecycle is not None:
                 await app.state.s1_lifecycle.stop()
             await retention.stop()
@@ -212,6 +242,9 @@ def create_app() -> FastAPI:
     app.state.s1_tick_scheduler = s1_tick_scheduler
     app.state.s1_expiry_source = s1_expiry_source
     app.state.s1_trust_source = s1_trust_source
+    app.state.s1_compensation_store = s1_compensation_store
+    app.state.s1_compensation_reconciler = s1_compensation_reconciler
+    app.state.s1_compensation_scheduler = s1_compensation_scheduler
     app.state.s1_audit_target = settings.s1_audit_sample_target
     app.include_router(health.router, prefix="/agent")
     app.include_router(tools.router, prefix="/agent")
