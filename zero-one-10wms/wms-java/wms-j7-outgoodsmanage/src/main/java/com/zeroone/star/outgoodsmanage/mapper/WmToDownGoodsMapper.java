@@ -33,6 +33,23 @@ public interface WmToDownGoodsMapper extends BaseMapper<WmToDownGoods> {
     WmToDownGoods selectByIdForUpdate(@Param("id") String id);
 
     /**
+     * M2 复核扣减记账：按主键批量加锁读取下架明细。
+     *
+     * <p>为什么必须加锁读 before：{@code updateBatchCheck} 是一条 JOIN UPDATE，
+     * 影响行数只能说明「写了几行」，不能说明「这一行的基本单位数量到底是多少」。
+     * 账本要按 {@code base_goodscount} 扣减在途实物，必须先把它读出来，
+     * 且必须在同一事务里先于那条 UPDATE 拿锁，否则并发复核会读到别人改过的值。</p>
+     *
+     * <p>锁序：按 {@code id ASC FOR UPDATE} 取行锁，与 {@code selectByIdForUpdate}、
+     * {@code selectByGoodsAndOrderForUpdate}、{@code LoadCheckMapper.selectNoticeForUpdate}
+     * 保持同一「业务主表按主键升序」口径，避免与 S1 全局锁序冲突。</p>
+     *
+     * @param ids 下架明细主键（{@code wm_to_down_goods.id}）
+     * @return 命中的下架明细行（未命中返回空列表，不返回 null）
+     */
+    List<WmToDownGoods> selectByIdsForUpdate(@Param("ids") List<String> ids);
+
+    /**
      * 更新拣货单
      * @param adPickModifyDTO 修改DTO列表
      * @return 影响的总行数

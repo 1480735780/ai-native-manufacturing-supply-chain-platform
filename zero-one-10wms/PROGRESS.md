@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-01
-- 登记队列：**43 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **40 类 97 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1151, endpoints=353, baseline=349, newDeclared=4, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**44 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **42 类 127 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1152, endpoints=353, baseline=349, newDeclared=4, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -66,49 +66,13 @@
 - F-037 渠道未映射占比观测、M2 跨栈写入点核查、`bin_sta` 分表写死、`file:line` 断言机器复核
   → 正文见 `harness/progress-archive/2026-11-30.md`。
 
-## 本轮 M2 冻结会签（D1~D6 + Q1~Q5）与 F-039 开工（2026-11-30 22:44）
+- M2 冻结会签（D1~D6 + Q1~Q5）与 F-039 开工小节已归档，见 `harness/progress-archive/2026-12-01.md` 与 `harness/evidence/M2-freeze-signoff-2026-11-30.md`。
 
-- **会签完成**：评审会主任在会话中直接授权（「可以，开始评审会签 D1~D6 + Q1~Q5。再开始 F-039。」），记录 `harness/evidence/M2-freeze-signoff-2026-11-30.md`。
-- **结论**：D1~D6 **全部通过**；Q1/Q3/Q4/Q5 **通过**；**Q2 带条件通过**（默认拒绝 + `md_om_sta_whitelist` 配置化，`复核完成` 为白名单首项，条件 = 上游出具 `om_sta` 完整枚举）。
-- **二段结论**：**架构可冻结 = 是；运行态可放行 = 否**（TBD-1 NO-GO / TBD-3 1/7 天 / TBD-4 未开始 / `channel_code` 列不存在）。
-- **整改项 R1~R6**：R1 `om_sta` 枚举（Q2 条件）、R2 渠道映射规则集（≥95% 准入线）、R3 `md_goods.unit_cost_ref`（`cost_missing_ratio < 5%`）、R4 `wm_om_notice_h.channel_code` 列、R5 TBD-1 生产 14 天窗口、R6 TBD-3 连续 7 天影子——验收口径见 signoff §4，**未满足的项一律不让运行态"变绿"**。
-- **放行边界**：仅放开「按附录 F 拆片实施代码」（账本 DDL → 7 类操作服务 → 冲销与对账 → PolicyProvider 接入 → 影子回归）；**默认开关 `s1.ledger.enabled=false`**；`md_goods` 不 ALTER；对账 0 容忍不得自动抹平；M3 live 继续禁止。
-- **登记 F-039**（`feature_list.json`，`in_progress`）：M2 第一片 = 三份可执行 MySQL 迁移（`s1_stock_lot_balance` / `s1_stock_reservation_ledger` / `s1_channel_mapping`）+ 独立 schema 建表冒烟（断言主键列序、唯一键、字段类型，跑完销毁临时 schema，不触碰 `zo_wms`）。
-- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**；断言复核 `verify_m2_claims.py` **29 PASS / 0 FAIL**。未覆盖：DDL 尚未在 dev `zo_wms` 落库（本期只做独立 schema 冒烟）；F-039 之后各片未开工；M3 live 仍禁止。
+- F-039 交付（M2 切片 1：三份 MySQL 迁移 + 独立 schema 冒烟）小节已归档，见 `harness/progress-archive/2026-12-01.md` 与 `harness/evidence/F-039.md`。
 
-## 本轮 F-039 交付（M2 切片 1：三份 MySQL 迁移 + 独立 schema 冒烟）（2026-11-30 23:0x~23:1x）
+- M2 切片 2：账本记账核心小节已归档，见 `harness/progress-archive/2026-12-01.md` 与 `harness/evidence/F-040.md`。
+- M2 切片 2 补验：真实 MySQL 集成验证小节已归档，见 `harness/progress-archive/2026-12-01.md` 与 `harness/evidence/F-040.md`。
 
-- **三份迁移落地**（`documents/02、项目需求/数据库/`，与既有 `migrate_s1_*.sql` 同风格：`USE zo_wms;` + `CREATE TABLE IF NOT EXISTS` + 尾部注释式回滚）：
-  - `migrate_s1_stock_lot_balance.sql`：8 列组合主键（D1，无 `um_id`/`balance_id` 代理键）+ `version` 乐观锁 + `storage_bucket`(ON_HAND/IN_TRANSIT) + 五个 `DECIMAL(14,3)` 数量列 + `chk_lot_qty_non_neg` / `chk_lot_qty_conserve` 两条 CHECK。
-  - `migrate_s1_stock_reservation_ledger.sql`：只追加流水，`uk_ledger_biz_idem(biz_idem_key)` 幂等键 + `op_type` 13 类 + 带符号 `delta_qty`；**不建 `reconcile_run` 表**（对账结论写回余额表 `reconcile_status`，明细以 `RECONCILE_FIX` 追加）。
-  - `migrate_s1_channel_mapping.sql`：D5 双轨的业务轨，`uk_channel_mapping(priority, warehouse_code, match_key)` + `is_high_gate`；P1（`wm_om_notice_h.channel_code`）仍缺列，属整改项 R4。
-- **冒烟器** `harness/tools/smoke_m2_ddl.py`：把迁移里的 `USE zo_wms;` 改写成一次性 schema 后执行（仓库文件保持"原样可上线"），断言 **主键列序 / 唯一键列序 / 类型（`DECIMAL(14,3)`、`DATETIME(3)` 走 `DATETIME_PRECISION` 列）/ CHECK 存在且真的生效（违规插入必须报 3819）/ 幂等键重复报 1062**，收尾 DROP 并复核 `zo_wms` 的 `s1_stock*` 表前后一致。
-- **实测**：MySQL 8.0.20（`sql_mode=STRICT_TRANS_TABLES,...`），**34 PASS / 0 FAIL / exit 0**；临时 schema `s1_m2_ddl_smoke_<stamp>` 已销毁，`zo_wms` 未被触碰。
-- **证据**：`harness/evidence/F-039.md`（含完整 PASS 列表、与草案的三处收敛差异、未验证边界）；`feature_list.json` 中 **F-039 置 `passing`**（39/39 passing，`in_progress` 为空）。
-- **明确未做**：未对 `zo_wms` 执行 DDL；Java 侧无 Mapper/Service 接线，`s1.ledger.enabled=false`；落位方式（Flyway / 手工 SQL / 启动 DDL）仍待评审，`wms-j6-stockln` 无迁移目录这一事实未改；期初回填未做。
-- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（缺 cmake，既有）；`smoke_m2_ddl.py` **34 PASS**；`verify_m2_claims.py` **29 PASS**。下一步：M2 切片 2（7 类操作服务 + 同事务记账），仍受"默认开关关闭 + 逐片证据"约束。
-
-## 本轮 M2 切片 2：账本记账核心（2026-12-01 09:2x~09:5x）
-
-- **新增包** `wms-java/wms-j6-stockln/src/main/java/com/zeroone/star/stockln/s1/ledger/`（13 个类、约 1.4k 行）：`S1LedgerProperties`（`s1.ledger.enabled` **默认 false**）、`S1LotKey`（8 列主键）、`S1LotBalanceRow`、`S1LedgerCounter`、`S1LedgerOp`（15 值，含 `isOnHandOnly`/`isInTransitOnly`/`requiresChannel`）、`S1LedgerCommand`、`S1LedgerPosting`（纯函数）、`S1LedgerMapper`（`FOR UPDATE` + version CAS + 幂等查询 + 流水只追加）、`S1LedgerService`（事务编排）、`S1LedgerRecord`、`S1LedgerResult`、两个异常。
-- **口径落地**：数量 3 位小数（多一位拒绝、不四舍五入）、单位必须与行一致、在途桶只记物理量且 `TRANSFER_IN/TRANSFER_REVERT/DEDUCT` 只许记在在途桶、高门槛预留禁 `UNKNOWN`（I-5）、五项计数非负、占用合计 ≤ 实物量（D3 0 容忍）；`biz_idem_key` 命中即重放、不二次记账；建行遇主键冲突重试、流水唯一键冲突**整体回滚**并抛违规异常。
-- **验证**：`mvn -o -pl wms-j6-stockln -am test '-DskipTests=false'` → 本模块 **35 passed / 0 failed**（新增 18 + 7，既有 10），`wms-common` 回归 **53 passed**；`test-compile` BUILD SUCCESS。父 pom 默认 `skipTests=true`，复跑必须显式 `-DskipTests=false`，单模块必须带 `-am`（否则 `${revision}` 解析不到）。
-- **证据**：`harness/evidence/F-040.md`（含口径→用例对照表与 6 条未验证边界）；`feature_list.json` **F-040 置 `passing`**（40/40，`in_progress` 为空）。
-- **明确未做**：未连真实 MySQL（`FOR UPDATE`/`DECIMAL` 未实测）、未起 Spring 容器（`@ConfigurationProperties`/`@Mapper` 扫描/事务代理未验）、未做并发压测、**业务钩子未接**（上架、分波次、出库确认都还没调用 `S1LedgerService.post`）、首次建账/对账与 `om_sta` 白名单/渠道规则装载未做——因此**开关不得打开**。
-- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（缺 cmake，既有）。下一步：把三条主路径钩子接到记账服务（各自单独切片 + 独立证据），再谈开关与实测。
-## 本轮补：M2 切片 2 的真实 MySQL 集成验证（2026-12-01 10:1x~10:3x）
-
-- **为什么补**：上一轮 F-040 的证据等级只有 `unit_pass`，`FOR UPDATE`、`DECIMAL` 精度、事务回滚都没在库上验过；评审会的放行条件要求"证据来自真实执行"。
-- **怎么跑**：新增 `wms-java/wms-j6-stockln/src/test/java/com/zeroone/star/stockln/s1/ledger/S1LedgerMySqlIT.java`（540 行、7 用例）。类名以 `IT` 结尾，surefire 默认不选它 → 离线 `mvn test` 不受影响；连不上库时 `assumeTrue` 整类跳过。命令：`mvn -o -pl wms-j6-stockln -am test '-DskipTests=false' '-Dtest=S1LedgerMySqlIT' '-Dsurefire.failIfNoSpecifiedTests=false'`。
-- **安全边界**：只在临时 schema `s1_ledger_it` 建表（DDL 直接读仓库两份迁移脚本，只换 `USE` 目标），跑完 DROP；`zo_wms` 中 `s1_stock*` 表**前后都是 0 张**，`@AfterAll` 用 `assertEquals` 断言。
-- **真库暴露 3 个单测抓不到的缺陷**（全部已修，证据 `harness/evidence/F-040.md` §7.2）：
-  1. `lot_trust_level` 被显式传 null → `Column 'lot_trust_level' cannot be null`；修法：`zeroOf` 显式填 `LEGACY`/`OK`/`version=1` 并提成常量，mapper 建行改插 `#{r.version}`。
-  2. `updateByVersion` 复用查询用的 `LOT_WHERE`（绑 `#{k.*}`）→ `Parameter 'k' not found`，即**任何"给已有余额行记账"的操作都会炸**；修法：新增 `LOT_WHERE_ROW`（绑 `#{r.*}`）。
-  3. 迁移脚本写的是 `USE ` + 反引号包裹的 `zo_wms`，第一版替换正则没匹配 → 两张表建进了 `zo_wms`（当场 DROP，0 行数据，并复核归零）；修法：正则兼容反引号 + 替换后仍含 `zo_wms` 即拒绝执行 + 建表前后快照比对。
-- **验证**：真库 7 passed / 0 failed（MySQL 8.0.20）；新增 `S1LedgerMapperSqlTest` 4 条 SQL 静态守卫（占位符↔`@Param` 对齐、`FOR UPDATE`/`version` 条件不可省、不跨 schema、流水只追加）→ 本片单测 **29 passed**，本模块全量 **39 passed**，`wms-common` **53 passed**。
-- **保留取样**：`-Ds1.it.keepSchema=true` 跑完手查，落库为 `physical_qty=0.001`、`lot_trust_level=LEGACY`、`version=1`、流水 `PUTAWAY 0.001 it-runner`，`DATETIME(3)` 毫秒齐；随后 DROP。
-- **仍未验证**：完整 Spring Boot 服务（Nacos/profile）、死锁与 LockWaitTimeout、业务钩子接入、首次建账/对账、`om_sta` 白名单与渠道规则装载——**开关继续保持 false**。
-- 门禁：`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（缺 cmake，既有）。下一步：接第一条业务钩子（`ToShelvesServiceImpl.batchShelf` 的 PUTAWAY），在真库上跑通一次"真实单据 → 账本"。
 ## 本轮 M2 切片 3：上架（PUTAWAY）钩子接入（2026-12-01 11:1x~11:4x）
 
 - **落点**：`ToShelvesServiceImpl.batchShelf` 里 `wmToUpGoodsMapper.insert(up)`（`:301`）之后、`bin_sta="Y"`（`:307`）之前，调用新增的 `S1PutawayLedgerHook.afterUpGoodsInserted(up)`（`:302-303`），与业务同事务。
@@ -144,4 +108,18 @@
 - **证据**：`harness/evidence/F-043.md`（含「与冻结清单 1.2 的偏离」——`IN_TRANSIT` 的 `location_code`/`pallet_id` 沿用 j6 既有实现而非按字面分叉，**需会签裁定**）；`feature_list.json` 新增 **F-043 `passing`**（43 条）。
 - **仍未验证**：未走真实 HTTP 链路（只构造 `WmToDownGoods` 喂钩子）；未起完整服务；并发下架未压测（P-4 零死锁未采集）；`down_sta` 完成态无定义，与既有事件口径一致「只认跃迁不认完成」，Q2 白名单落地后需补「非完成态不搬运」用例；**dev 库无可用真实单据**（`wm_to_down_goods` 46 行 `base_goodscount` 全空、`down_sta` 全 null、42 行缺关键列）——这正是 m00001 所列「数据源缺列/缺量」的直接体现。
 - 下一步：接 RELEASE（W2/W3/W4 载体，语义未闭合需先定 Q3）或 DEDUCT（`LoadCheckMapper.xml:5-16` 一键复核 + j8 回单白名单）；随后是期初回填 + 小时级三方对账。
+
+## 本轮 M2 切片 6：复核扣减（DEDUCT）钩子接入（2026-12-01 14:0x~14:3x）
+
+- **落点**：契约 §2.6 **路 A** —— `LoadCheckServiceImpl.updateBatchCheck`（装车复核批量），与 `LoadCheckMapper.xml:5-16` 的 JOIN UPDATE 同一事务；`oneClickReview` 只改状态不写数量 → **不记账**。
+- **本片发现并修掉两个真实缺陷**：① 空入参会拼出 `WHERE a.id = ` 的必然失败 SQL → 开头早退；② 既有 `updateBatchCheck` **没有事务**（foreach 多语句逐条自动提交）→ 本片加 `@Transactional(rollbackFor = Exception.class)`。
+- **顺序固定**：「加锁读 before → UPDATE → 确认影响行 > 0 → 逐行记账」；先记账后 UPDATE 会在 UPDATE 影响 0 行时凭空扣库存。
+- **四条契约**：开关关闭静默跳过；口径违规**上抛**让复核整体回滚；幂等键 `DEDUCT:wm_to_down_goods:<id>` 命中即重放；终态不在白名单 / 缺数量或单位一律不扣，**作废类终态禁止先扣后冲正**。
+- **映射口径**：扣的是 **`IN_TRANSIT` 桶 `physical_qty`**（DEDUCT 是在途专属操作）；数量只认 `base_goodscount`，绝不拿 `goods_quaok`（那是 `goods_unit` 口径）；`location_code<-ku_wei_bian_ma`、`pallet_id<-bin_id_from`，与切片 5 的 TRANSFER_IN 保持同一批次键。
+- **白名单**：`md_om_sta_whitelist` 表尚未建（整改项 R6）→ 常量兜底：允许 `{复核完成}`，拒绝 `{已删除,作废,已作废,取消,已取消,已驳回}`，**拒绝优先**。
+- **验证**：`S1DeductLedgerHookTest` **21 passed**、`LoadCheckServiceImplDeductTest` **9 passed**、真库 `S1DeductLedgerMySqlIT`（临时 schema `s1_deduct_it`）**10 passed**（MySQL 8.0.20）；`./init.sh --java-test` **42 类 127 tests 全绿**；`./init.sh --quick` **PASS**。
+- **真库取样**（随后 DROP）：在途 `physical 20.000→0.000`、流水 `DEDUCT 20.000 IN_TRANSIT`；重放同幂等键不再扣、超扣被拒且余额不动、占用四列保持 0。
+- **证据**：`harness/evidence/F-044.md`（含「与冻结契约的两处偏离」——幂等键改用 `DEDUCT:wm_to_down_goods:<id>`（该表无 `om_notice_item`/`om_notice_id` 列）、**路 B（j8 回单 `wm_notice_conf`）判为不可行**（13 列无任何数量列且 0 行），**均需会签裁定**）；`feature_list.json` 新增 **F-044 `passing`**（44 条）。
+- **仍未验证**：未走真实 HTTP 链路（只构造 `WmToDownGoods` 喂钩子）；未起完整服务；`wm_to_down_goods` 46 行 `base_goodscount` 全空 → 真库无真实单据；并发复核未压测；既有 `selectByIdForUpdate` 仍未 select `goods_batch`（本片新增的批量 select 已补上，既有未回头改）——**开关继续 false**。
+- 下一步：RELEASE 与 TRANSFER_REVERT 语义未闭合（需会签 Q3），先做期初回填 + 小时级三方对账；随后数据源整改（R4 `channel_code`、R6 白名单表、`unit_cost_ref`）；最后 M3 前置三件套。
 

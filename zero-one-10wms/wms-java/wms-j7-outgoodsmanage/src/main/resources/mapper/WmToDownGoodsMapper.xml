@@ -132,6 +132,42 @@
     </select>
 
     <!--
+      M2 复核扣减记账（DEDUCT，契约 §2.6 路 A）：按主键批量加锁读下架明细。
+      必须先于 LoadCheckMapper.updateBatchCheck 执行：那条 JOIN UPDATE 只回影响行数，
+      读不出 base_goodscount，账本无法据此扣减在途实物。
+      显式列别名，不依赖 map-underscore-to-camel-case 全局开关。
+      按 id ASC 取锁，与 S1 全局锁序「业务主表按主键升序」一致。
+    -->
+    <select id="selectByIdsForUpdate"
+            resultType="com.zeroone.star.outgoodsmanage.entity.WmToDownGoods">
+        SELECT
+            id,
+            order_id AS orderId,
+            order_type AS orderType,
+            cus_code AS cusCode,
+            goods_id AS goodsId,
+            goods_name AS goodsName,
+            im_cus_code AS imCusCode,
+            goods_qua AS goodsQua,
+            goods_quaok AS goodsQuaok,
+            base_goodscount AS baseGoodscount,
+            base_unit AS baseUnit,
+            down_sta AS downSta,
+            goods_batch AS goodsBatch,
+            goods_pro_data AS goodsProData,
+            bin_id_from AS binIdFrom,
+            bin_id_to AS binIdTo,
+            ku_wei_bian_ma AS kuWeiBianMa
+        FROM wm_to_down_goods
+        WHERE id IN
+        <foreach collection="ids" item="it" open="(" separator="," close=")">
+            #{it}
+        </foreach>
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
+
+    <!--
       S1 Day 0 流水埋点（DOWN_PICK 工序）：按 (goods_name, im_cus_code) 定位并加行锁读下架明细。
       显式列别名，不依赖 map-underscore-to-camel-case 全局开关。
       按 id ASC 取锁，与 S1 全局锁序「业务主表按主键升序」一致。

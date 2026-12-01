@@ -433,6 +433,20 @@
 - 基线：`S1TransferLedgerHookTest` 17、`WmToDownGoodsServiceImplDownPickTest` 13、`S1TransferLedgerMySqlIT` 6（临时 schema `s1_transfer_it`）；门禁 **40 类 97 tests**。
 - **dev 库无可用真实单据**：`wm_to_down_goods` 46 行中 `base_goodscount` 全空、`down_sta` 全 null、42 行缺 `ku_wei_bian_ma`/`base_unit`/`goods_id`/`cus_code`/`bin_id_from`；`wm_om_qm_i` 4 行的对应列也全空。真实链路验证只能靠 IT 自造数据。
 
+### M2 DEDUCT 钩子（F-044，2026-12-01 14:0x~14:3x）
+
+- **落点**：契约 §2.6 路 A —— `LoadCheckServiceImpl.updateBatchCheck`（j7 `LoadCheckController:86` → POST `batch-check`）。`oneClickReview`（`modify-review-by-list`）只改 `om_sta` 不写数量 → **不记账**。
+- **既有缺陷（本片修掉）**：① `updateBatchCheck` **原本没有 `@Transactional`**（foreach 拼多语句逐条自动提交）；② 空入参会拼出 `WHERE a.id = ` 的必然失败 SQL → 开头早退 `return null`。
+- **记账顺序固定**：加锁读 before（`selectByIdsForUpdate`，`ORDER BY id ASC FOR UPDATE`）→ UPDATE → 确认影响行 > 0 → 逐行记账。反过来（先记账后 UPDATE）会在 UPDATE 影响 0 行时凭空扣库存。
+- **映射口径**：DEDUCT 是**在途专属**（`S1LedgerOp.isInTransitOnly()` 含 DEDUCT），扣 `IN_TRANSIT` 桶 `physical_qty`；`location_code ← ku_wei_bian_ma`、`pallet_id ← bin_id_from`（与 TRANSFER_IN 同一批次键）；数量只认 `base_goodscount`，绝不拿 `goods_quaok`（后者是 `goods_unit` 箱口径）。
+- **幂等键 `DEDUCT:wm_to_down_goods:<id>`**（**对冻结契约 `DEDUCT:<wm_notice_id>:<om_notice_item>` 的偏离**）：`wm_to_down_goods` 真库 29 列里既无 `om_notice_item` 也无 `om_notice_id`（只有 `order_id`）。
+- **路 B（j8 回单）判为不可行**：`wm_notice_conf` 13 列、**无任何数量列**、当前 0 行；要记账必须回查 `wm_om_notice_i`（40 列）按 `wm_notice_id → om_notice_id` 关联取量并分摊 = 一次独立接口改造。
+- **白名单表未建**（整改项 R6）：`md_om_sta_whitelist` 在 dev 库 `SHOW TABLES LIKE 'md_om_sta%'` 为空。本仓唯一可证据化的终态是 `复核完成`（`LoadCheckServiceImpl:56` `OM_STA_REVIEWED`）；「已发运/已回单」无任何代码或数据证据，不得写死。兜底常量：允许 `{复核完成}`，拒绝 `{已删除,作废,已作废,取消,已取消,已驳回}`，**拒绝优先**。
+- **既有 SQL 缺口**：`WmToDownGoodsMapper.xml:110-132` 的 `selectByIdForUpdate` **没 select `goods_batch`**；本片新增的 `selectByIdsForUpdate` 补上了（17 列显式别名），既有方法未回头改。
+- **dev 库事实**：`wm_to_down_goods` 46 行、`goods_quaok` 非空仅 4 行（YC-DOWN-001~004）、`base_goodscount` 与 `down_sta` 全空、`goods_unit` 全空、`base_unit` 是乱码中文；`wm_om_notice_h` 35 列 0 行；`wm_om_notice_i` 40 列 0 行；`s1%` 表只有 `s1_exec_grant_used`（账本两张表尚未在 zo_wms 建）。
+- **热路径体积门禁**：`init.sh` 限 `feature_list.json ≤ 30720` 字节（超限只 warn，但要求同轮把正文外置到 `harness/evidence/`）。本轮把 F-002 的 5 条 verification 数组与 F-009 的 `tool_endpoints`（6 个 L0 工具）无损外置到 `harness/evidence/F-002.md` / `F-009.md`，文件回到 29042 字节。仓库内无脚本读 `tool_endpoints`。
+- 基线：`S1DeductLedgerHookTest` 21、`LoadCheckServiceImplDeductTest` 9、`S1DeductLedgerMySqlIT` 10（临时 schema `s1_deduct_it`）；门禁 **42 类 127 tests**。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
