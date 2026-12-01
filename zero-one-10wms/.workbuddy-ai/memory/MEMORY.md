@@ -574,6 +574,16 @@
 - `feature_list.json` 有 30720 字节上限（`init.sh:210`）：已把 `_template` 与 `rules.priority_rule` 原文外置到 `harness/feature-list-rules.md`，JSON 内留 `template_ref`/`priority_rule_ref`；当前 54 条 / 30293 字节。
 - `PROGRESS.md` 有 150 行上限：本轮把 F-049/F-050 两节归档进 `harness/progress-archive/2026-12-01.md`；当前 135 行 / 26573 字节。
 
+### M3 Saga 调度器（F-055，2026-12-02 01:4x~02:1x）
+
+- `wms-agent/app/s1/saga.py`：`SagaStep(step_seq, action_code, invoke, compensate)` + `SagaRunner(store).run(execution_id, steps, *, compensate_on_failure=True)`；每步先 `store.begin` 落库、再调下游、再 `succeed/fail`；失败即停；已成的步**逆序**补偿。
+- **只有存在可逆动作时才 `mark_compensating`**：`agent_s1_execution_steps.mark_compensating` 只要求「至少一步成过」，一个没有任何 `compensate` 的执行若被推进到 `COMPENSATING`，会被对账器每 60 秒扫一次、永远 `NOT_FOUND`，既不收敛也不升级。无补偿动作时停在 `PARTIAL_FAILED`。
+- 调度器边界：不置 `COMPENSATED`、不置 `VERIFYING`、不重试、不写 `request_hash`、单步无超时。
+- 续跑语义：库里的 `SUCCEEDED` 步跳过不重复调；库里的 `FAILED` 步**不会被翻成成功**（失败是事实，重跑不能改写）。
+- 已知并发缺陷（未修）：同一执行被两个调度器同时跑时，`begin` 会并入同一行但下游会被调用两次；需要 advisory lock 或所有权令牌。
+- 验证：11 例真 PG 契约；全量 **1014 passed / 12 skipped**（229.44 s）。
+- `feature_list.json` 体积：55 条 / 30557 字节（上限 30720，**余 163 字节**）；`source_of_truth` 已随 `_template`/`priority_rule` 外置到 `harness/feature-list-rules.md`。下一片动 feature_list 前必须先做结构瘦身（建议把 `user_visible_behavior` 正文迁进各 `harness/evidence/<ID>.md`，JSON 只留短标题）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

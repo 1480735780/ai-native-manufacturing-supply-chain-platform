@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**54 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **51 类 504 tests**、Python 带真实 PG **1003 passed / 12 skipped**、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**55 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **51 类 504 tests**、Python 带真实 PG **1014 passed / 12 skipped**、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -132,3 +132,13 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 - **验证**：新增 19 例真 PG 契约、对账文件 44 例、**全量 `1003 passed / 12 skipped`**（PostgreSQL 16.15 @ 127.0.0.1:5432 库 `wms_agent_scan_test`）。
 - **未验证**：没有调用方（Saga 调度器未写）、没有端点、`mark_compensating` 的触发方未接、并发未压测、`request_hash` 未与 Java 侧交叉验证。
 - **证据**：`harness/evidence/F-054.md`；`feature_list.json` 新增 **F-054 `passing`**（54 条 / 30293 字节，另把 `_template` 与 `priority_rule` 长文本外置到 `harness/feature-list-rules.md` 以避免撞 30720 上限）。
+
+## 本轮 M3 Saga 调度器（F-055，2026-12-02 01:4x~02:1x）
+
+- **为什么**：F-054 只给了「写一行步骤」的能力，没人调用；而落实 Saga 真正容易写反的是三件事——顺序、失败即停、补偿方向，散在各 handler 里每加一个动作就要重写一遍。
+- **落点**：`wms-agent/app/s1/saga.py`（216 行）——`SagaStep`（正向 + 可逆）+ `SagaRunner.run()`：每步先 `begin` 落库再调下游、再落结果；失败即停；已成的步**逆序**补偿；补偿失败记进 `compensation_errors` 交对账器，不上抛。
+- **不越界**：不置 `COMPENSATED`（要等幂等账本收敛）、不置 `VERIFYING`（卡状态机规则 18 的事）、不重试（靠幂等端点同键回放）。
+- **写测试时修掉的缺陷**：第一版无条件 `mark_compensating`，但「至少一步成过」不等于「有可逆动作」——一个没有任何可逆动作的执行会被推进到 `COMPENSATING`，从此每 60 秒被扫一次、永远 `NOT_FOUND`，既不收敛也不升级。改为先算 `compensable`，为空则停在 `PARTIAL_FAILED` 交人工。
+- **验证**：11 例真 PG 契约全绿；**全量 `1014 passed / 12 skipped`**（229.44 s，PostgreSQL 16.15 @ 127.0.0.1:5432 库 `wms_agent_scan_test`）。
+- **未验证**：未接 HTTP/tick、补偿未真正打到 Java 端点、无并发保护（同执行双调度会重复调用下游）、补偿本身不可续跑、不推进最终状态、未写 `request_hash`、单步无超时。
+- **证据**：`harness/evidence/F-055.md`；`feature_list.json` 新增 **F-055 `passing`**（55 条 / 30557 字节；`source_of_truth` 也外置到 `harness/feature-list-rules.md`，余量只剩 163 字节，下一片必须先做结构瘦身）。

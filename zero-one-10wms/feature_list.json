@@ -10,7 +10,6 @@
     "agent_track_order_ref": "harness/feature-list-order.json",
     "priority_rule_ref": "harness/feature-list-rules.md"
   },
-  "source_of_truth": ["zero-one-10wms/documents/01、项目计划/版本计划.emmx","父仓库《差距分析与补齐规划》报告","zero-one-10wms/documents/07、AI-Agent化/技术选型ADR.md","zero-one-10wms/documents/07、AI-Agent化/工具清单.md","zero-one-10wms/PROGRESS.md","zero-one-10wms/.workbuddy-ai/memory/MEMORY.md"],
   "next_candidate": "",
   "evidence_policy": "已结项功能（passing/blocked）的验证步骤、验证证据与长备注全文外置到 harness/evidence/<ID>.md；feature_list.json 只保留状态字段与一行摘要，evidence 数组的唯一元素就是该文件的指针，不再重复写同值的 verification / notes。in_progress 功能与 next_candidate 功能的验证步骤保留在 feature_list.json 内。",
   "features": [
@@ -67,7 +66,9 @@
     {"id":"F-051","priority":51,"area":"ai-agent","title":"S1 M3 前置 3：跨库补偿异步对账（S1CompensationReconciler，60s 收敛）","user_visible_behavior":"补偿做在 MySQL、状态记在 PG，两边会错开：对账器每 60 秒拿 comp:{exec_id}:{step_seq} 去问幂等端点，全部步骤都收敛才把执行从 COMPENSATING 推到 COMPENSATED；NOT_FOUND 与 COMMITTED_PENDING_RESP 只等待，终态失败与认不出的状态写卡死证据并升级、绝不动执行状态；没有步骤事实时不猜。另给只读守卫 GET /s1/executions/{id}/guard，只有 PARTIAL_FAILED 可恢复，COMPENSATED 等一律给出不可恢复原因。详见 F-051.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-051.md"],"updated_at":"2026-12-01"},
     {"id":"F-052","priority":52,"area":"ai-agent","title":"S1 M3 首个真实写端点：外包派工 OUTSOURCE_CALL（票据 + 幂等门闩 + 可逆补偿）","user_visible_behavior":"外包派工第一次把「一次性票据 → 幂等门闩 → 业务表写 → 可逆补偿」串成一条链：同一执行重复派工被 uk_outsource_exec 在数据库层拒绝、重试回放首次响应、补偿只影响 DISPATCHED 行且已撤销按幂等成功返回 executed=false；默认 s1.m3.write-enabled=false，两个端点都能演练但一行业务数据都不写。详见 F-052.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-052.md"],"updated_at":"2026-12-01"},
     {"id":"F-053","priority":53,"area":"ai-agent","title":"S1 协议测试 1/2（账本侧）：并发撞键、锁等待超时与 NOT_FOUND 在途重试","user_visible_behavior":"两个线程同时用同一个幂等键打进来时，只有一条业务记录落库、败者拿到与首次逐字节相同的响应；账本行被别的事务锁住超过等待时间返回 409 而不是 500，调用方据此知道可以原键重试；首事务未提交时对账看不到门闩行（这就是 NOT_FOUND），按原键重试只会回放、不会产生第二次业务写；已补偿、终态失败、请求指纹不一致三种情况一律拒绝重放。详见 F-053.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-053.md"],"updated_at":"2026-12-02"},
-    {"id":"F-054","priority":54,"area":"ai-agent","title":"S1 M3 Saga 步骤写入路径：agent_s1_execution_steps 生命周期","user_visible_behavior":"外包派工第一次把「一次性票据 → 幂等门闩 → 业务表写 → 可逆补偿」串成一条链：同一执行重复派工被 uk_outsource_exec 在数据库层拒绝、重试回放首次响应、补偿只影响 DISPATCHED 行且已撤销按幂等成功返回 executed=false；默认 s1.m3.write-enabled=false，两个端点都能演练但一行业务数据都不写。详见 F-054.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-054.md"],"updated_at":"2026-12-02"}
+    {"id":"F-054","priority":54,"area":"ai-agent","title":"S1 M3 Saga 步骤写入路径：agent_s1_execution_steps 生命周期","user_visible_behavior":"外包派工第一次把「一次性票据 → 幂等门闩 → 业务表写 → 可逆补偿」串成一条链：同一执行重复派工被 uk_outsource_exec 在数据库层拒绝、重试回放首次响应、补偿只影响 DISPATCHED 行且已撤销按幂等成功返回 executed=false；默认 s1.m3.write-enabled=false，两个端点都能演练但一行业务数据都不写。详见 F-054.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-054.md"],"updated_at":"2026-12-02"},
+    {"id":"F-055","priority":55,"area":"ai-agent","title":"S1 M3 Saga 调度器：按序推进、失败即停、逆序补偿","user_visible_behavior":"一次执行的多步下游调用按序推进并逐步落库；某步失败后不再调后续步骤，已成功的步骤逆序撤销，补偿失败不抛给调用方而是留给对账器；重跑时已成功步跳过、已失败步不会被翻成成功。详见 F-055.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-055.md"],"updated_at":"2026-12-02"}
   ],
-  "template_ref": "harness/feature-list-rules.md"
+  "template_ref": "harness/feature-list-rules.md",
+  "source_of_truth_ref": "harness/feature-list-rules.md"
 }

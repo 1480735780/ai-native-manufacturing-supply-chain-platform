@@ -25,3 +25,12 @@ priority 为唯一连续执行序号，数值小者先做；features 数组按 i
   "evidence_file": "harness/evidence/F-XXX.md"
 }
 ```
+
+## source_of_truth
+
+- zero-one-10wms/documents/01、项目计划/版本计划.emmx
+- 父仓库《差距分析与补齐规划》报告
+- zero-one-10wms/documents/07、AI-Agent化/技术选型ADR.md
+- zero-one-10wms/documents/07、AI-Agent化/工具清单.md
+- zero-one-10wms/PROGRESS.md
+- zero-one-10wms/.workbuddy-ai/memory/MEMORY.md
