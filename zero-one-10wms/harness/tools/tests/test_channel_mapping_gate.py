@@ -248,5 +248,45 @@ class _FakeConn:
         pass
 
 
+class EmitBlockedTest(unittest.TestCase):
+    """BLOCKED 是一种结论，``--json`` 模式下必须能被机器读到。
+
+    以前这两条前置失败路径只往 stderr 打一行中文就 return 2，汇总器
+    ``s1_gates.py`` 拿到的 stdout 是空的，只能判成「崩溃」——一个正常的
+    「缺依赖/连不上库」被报成了「工具坏了」。
+    """
+
+    def test_json_mode_emits_parsable_object(self) -> None:
+        import io
+        import json
+        from contextlib import redirect_stdout, redirect_stderr
+
+        out, err = io.StringIO(), io.StringIO()
+        args = type("Args", (), {"json": True})()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = gate.emit_blocked(args, "pymysql 未安装")
+
+        self.assertEqual(code, 2)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["verdict"], "BLOCKED")
+        self.assertEqual(payload["exit_code"], 2)
+        self.assertEqual(payload["checks"], [])
+        self.assertIn("pymysql", payload["reason"])
+        self.assertIn("pymysql", err.getvalue())
+
+    def test_text_mode_keeps_stdout_clean(self) -> None:
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+
+        out, err = io.StringIO(), io.StringIO()
+        args = type("Args", (), {"json": False})()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = gate.emit_blocked(args, "连不上 MySQL")
+
+        self.assertEqual(code, 2)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("[BLOCKED]", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,7 @@ DO_FRONTEND=0
 DO_JAVA=0
 DO_AGENT=0
 DO_JAVA_TEST=0
+DO_S1_GATES=0
 FAILED=0
 
 usage() {
@@ -33,10 +34,13 @@ usage() {
   --cpp              C++ 静态检查（模块注册、词条重复键）
   --agent            问数 Agent（wms-agent）依赖同步 + pytest
   --java-test        巡检前置 Java 测试（wms-login / wms-j3-daycheck / wms-oauth2 跑 test）
+  --s1-gates         S1 证据门禁：配置一致性必过，渠道映射/影子窗口只报告（S1_GATES_STRICT=1 时也判失败）
   --help             显示帮助
 
 环境变量:
   WMS_STATE_DIR      状态目录，默认 $PARENT_ROOT/.wms-harness-state（已忽略）
+  S1_GATES_PYTHON    S1 证据门禁使用的 Python 解释器（默认依次试 wms-agent/.venv、python、python3、py -3）
+  S1_GATES_STRICT    置 1 时 --s1-gates 把只报告项（渠道映射/影子窗口）也判失败
   WMS_AGENT_PYTHON   问数 Agent 使用的解释器（路径或版本，如 3.14）；缺省由 uv 自行选择
   WMS_AGENT_STORE_BACKEND / WMS_AGENT_DB_URL
                       trace 持久化配置，默认在 wms-agent/.env 中为 postgres（库 ragent）；
@@ -85,6 +89,9 @@ while [ "$#" -gt 0 ]; do
 			;;
 		--java-test)
 			DO_JAVA_TEST=1
+			;;
+		--s1-gates)
+			DO_S1_GATES=1
 			;;
 		--frontend)
 			DO_FRONTEND=1
@@ -782,14 +789,81 @@ write_snapshot() {
 	ok "快照已追加: $history"
 }
 
+# S1 证据门禁统一入口（harness/tools/s1_gates.py）。
+# 配置一致性是纯静态、秒级、无需数据库，所以每次 init.sh 都跑，缺键/多键直接 FAIL；
+# 渠道映射依赖 DBA 建表、影子窗口依赖等满七天自然时间，二者当前注定 BLOCKED /
+# INCOMPLETE —— 放进默认路径只会逼人绕过门禁，因此只在 --s1-gates 里报告。
+s1_python() {
+	# Python 解释器的探测顺序（每一档都要**试跑**，因为 Windows 上 PATH 里的
+	# python/python3 常是 Microsoft Store 存根：`command -v` 成功、真正执行却只打
+	# 一行提示就退出；本机 Git Bash 里既没有真 python 也没有 py 启动器）：
+	#   1. $S1_GATES_PYTHON（显式指定，CI 用）
+	#   2. 仓库内 uv 建的 wms-agent/.venv（跨机器可复现，不依赖用户 PATH）
+	#   3. python / python3 / py -3
+	local -a candidates=()
+	if [ -n "${S1_GATES_PYTHON:-}" ]; then
+		candidates+=("$S1_GATES_PYTHON")
+	fi
+	for venv_python in "$ROOT/wms-agent/.venv/Scripts/python.exe" "$ROOT/wms-agent/.venv/bin/python"; do
+		if [ -x "$venv_python" ]; then
+			candidates+=("$venv_python")
+		fi
+	done
+	candidates+=(python python3 "py -3")
+
+	local candidate
+	for candidate in "${candidates[@]}"; do
+		# shellcheck disable=SC2086 # candidate 可能是 "py -3"，需要按词拆分
+		if $candidate -c 'import sys' >/dev/null 2>&1; then
+			printf '%s' "$candidate"
+			return 0
+		fi
+	done
+	return 1
+}
+
+check_s1_config_binding() {
+	say "检查 S1 配置绑定与 nacos-config/system.yaml 一致性"
+	local interpreter
+	if ! interpreter="$(s1_python)"; then
+		skip "没有 python，跳过 S1 配置绑定校验"
+		return
+	fi
+	# shellcheck disable=SC2086 # interpreter 可能是 "py -3"，需要按词拆分
+	if $interpreter "$ROOT/harness/tools/s1_gates.py" --only config >/dev/null 2>&1; then
+		ok "S1 配置绑定与 system.yaml 一致"
+	else
+		fail "S1 配置绑定与 system.yaml 不一致：运行 $interpreter harness/tools/s1_gates.py --only config 看缺失/多余的键"
+	fi
+}
+
+check_s1_gates() {
+	say "运行 S1 证据门禁"
+	local interpreter
+	if ! interpreter="$(s1_python)"; then
+		skip "没有 python，跳过 S1 证据门禁"
+		return
+	fi
+	local strict_args=()
+	if [ "${S1_GATES_STRICT:-0}" = "1" ]; then
+		strict_args=(--strict)
+	fi
+	# shellcheck disable=SC2086 # 同上
+	if $interpreter "$ROOT/harness/tools/s1_gates.py" "${strict_args[@]+"${strict_args[@]}"}"; then
+		ok "S1 证据门禁通过（只报告项见上方 [WARN]）"
+	else
+		fail "S1 证据门禁未通过"
+	fi
+}
+
 say "root: $ROOT"
-check_tools
-check_key_files
+check_toolscheck_key_files
 check_harness_size
 check_credentials
 check_json
 check_git
 check_resource_permissions
+check_s1_config_binding
 
 if [ "$DO_CPP" = 1 ]; then
 	check_cpp
@@ -809,6 +883,10 @@ fi
 
 if [ "$DO_JAVA_TEST" = 1 ]; then
 	check_java_test
+fi
+
+if [ "$DO_S1_GATES" = 1 ]; then
+	check_s1_gates
 fi
 
 if [ "$DO_SNAPSHOT" = 1 ]; then

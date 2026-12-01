@@ -10,7 +10,7 @@
     "agent_track_order_ref": "harness/feature-list-order.json",
     "priority_rule_ref": "harness/feature-list-rules.md"
   },
-  "next_candidate": "F-062",
+  "next_candidate": "F-063",
   "evidence_policy": "已结项功能（passing/blocked）的验证步骤、验证证据与长备注全文外置到 harness/evidence/<ID>.md；feature_list.json 只保留状态字段与一行摘要，evidence 数组的唯一元素就是该文件的指针，不再重复写同值的 verification / notes。in_progress 功能与 next_candidate 功能的验证步骤保留在 feature_list.json 内。",
   "features": [
     {"id":"F-001","priority":1,"area":"harness","title":"建立可执行的初始化、状态与验证入口","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-001.md"],"evidence_file":"harness/evidence/F-001.md","behavior_ref":"harness/feature-list-behaviors.md#f-001"},
@@ -73,7 +73,8 @@
     {"id":"F-058","priority":58,"area":"ai-agent","title":"S1 硬鉴权装配进 j2，Outbox 写端点补 @S1HardAuthorize","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-058.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-058","updated_at":"2026-12-02"},
     {"id":"F-059","priority":59,"area":"harness","title":"S1 配置登记：system.yaml 的 s1 开关块与一致性门禁","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-059.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-059","updated_at":"2026-12-02"},
     {"id":"F-060","priority":60,"area":"ai-agent","title":"状态机与 SLA 表的设计文档一致性校准","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-060.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-060","updated_at":"2026-12-02"},
-    {"id":"F-061","priority":61,"area":"harness","title":"影子观察窗口覆盖门禁：连续 7 天与抽样充分性","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-061.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-061","updated_at":"2026-12-02"}
+    {"id":"F-061","priority":61,"area":"harness","title":"影子观察窗口覆盖门禁：连续 7 天与抽样充分性","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-061.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-061","updated_at":"2026-12-02"},
+    {"id":"F-062","priority":62,"area":"harness","title":"三条 S1 证据门禁接进 init.sh（必过项与只报告项分流）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-062.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-062","updated_at":"2026-12-02"}
   ],
   "template_ref": "harness/feature-list-rules.md",
   "source_of_truth_ref": "harness/feature-list-rules.md"

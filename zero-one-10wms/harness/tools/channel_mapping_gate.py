@@ -271,14 +271,28 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def emit_blocked(args, reason: str) -> int:
+    """前置条件不满足时的统一出口。
+
+    以前这两条路径只往 stderr 打一行中文就返回 2 —— ``--json`` 模式下 stdout 是空的，
+    汇总器（``harness/tools/s1_gates.py``）只能判成「退出码正常但没有可解析的 JSON」= 崩溃。
+    但 BLOCKED 本身就是一种结论（缺表/连不上库），它必须能被机器读到。
+    """
+    print(f"[BLOCKED] {reason}", file=sys.stderr)
+    if args.json:
+        print(json.dumps(
+            {"verdict": "BLOCKED", "exit_code": 2, "checks": [], "reason": reason},
+            ensure_ascii=False, indent=2))
+    return 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     try:
         import pymysql
     except ImportError:
-        print("[BLOCKED] pymysql 未安装：pip install pymysql", file=sys.stderr)
-        return 2
+        return emit_blocked(args, "pymysql 未安装（pip install pymysql）")
 
     try:
         conn = pymysql.connect(
@@ -292,8 +306,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             connect_timeout=8,
         )
     except Exception as exc:  # noqa: BLE001 - 连不上就是 BLOCKED，不静默
-        print(f"[BLOCKED] 连不上 MySQL {args.host}:{args.port}/{args.schema}: {exc}", file=sys.stderr)
-        return 2
+        return emit_blocked(args, f"连不上 MySQL {args.host}:{args.port}/{args.schema}：{exc}")
 
     try:
         checks = evaluate(

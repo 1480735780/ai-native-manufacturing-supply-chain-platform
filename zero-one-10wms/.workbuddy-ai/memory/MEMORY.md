@@ -637,6 +637,17 @@
 - Python 3.11+ 的 `date.fromisoformat` **接受紧凑写法** `20261130`（等价 `2026-11-30`），写校验别把它当非法输入。
 - harness 工具单测总数已到 **90**（`channel_mapping_gate` + `s1_config_parity` + `shadow_coverage`）。
 
+
+### S1 证据门禁总入口（F-062，2026-12-02 03:1x~03:5x）
+
+- `harness/tools/s1_gates.py` 是三条门禁的总入口：`config` 必过（非零即失败），`channel`/`shadow` 只报告（默认 WARN，`--strict` 或 `S1_GATES_STRICT=1` 才失败）；脚本自己崩掉（非预期退出码/无 JSON）一律失败，只报告项也一样。
+- `init.sh` 新增 `--s1-gates` 模式；`config` 一致性已进默认路径，每次 `./init.sh` 都跑。
+- `init.sh` 的 `s1_python()` 必须**试跑**解释器：Windows 上 `command -v python` 会命中 Microsoft Store 存根，执行只打一行提示；本机 Git Bash 里没有 `py`。顺序：`$S1_GATES_PYTHON` → `wms-agent/.venv/Scripts/python.exe` → `python`/`python3`/`py -3`。
+- 门禁脚本的 `--json` 是 `indent=2` 的**多行**输出，解析要先整体 `json.loads`，失败再退回「从第一个 `{` 起 `raw_decode`」；按行取最后一个 `{` 开头的行必然全判 CRASH。
+- 子 Python 在 Git Bash 下默认按 GBK 编码 stdout，父进程按 UTF-8 解码会得到一片 `\ufffd` 并抛 `UnicodeEncodeError: 'gbk' codec can't encode character '\ufffd'` ⇒ 给子进程注入 `PYTHONIOENCODING=utf-8`，父进程也 `reconfigure(encoding="utf-8", errors="replace")`。
+- `channel_mapping_gate.py` 的两条前置失败路径（缺 pymysql、连不上库）也必须输出 JSON（`{"verdict":"BLOCKED","reason":...}`），否则 BLOCKED 会被上游判成「工具崩溃」。
+- `harness/tools/tests` 基线已到 **120 passed**（`channel_mapping_gate` 21+2、`s1_config_parity` 15、`shadow_coverage` 24、`s1_gates` 30，其余为既有工具）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

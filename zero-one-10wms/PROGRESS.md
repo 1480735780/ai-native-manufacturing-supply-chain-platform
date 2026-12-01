@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**61 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁：连续 7 天与抽样充分性）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **52 类 512 tests**、Python 带真实 PG **1080 passed / 12 skipped**、harness 工具 **90 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**62 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **52 类 512 tests**、Python 带真实 PG **1080 passed / 12 skipped**、harness 工具 **120 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1216, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -121,12 +121,13 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 迟到写回落 0 行 / 人工 RETRY_ONCE 递增栅栏 / 新栅栏被另一 worker 发出 / ABANDON 断链 /
 裁决必须处于 MANUAL_CHECK 且有凭证）。
 
-## 本轮 F-058：j2 的 S1 硬鉴权闭环（已外置）
+## F-058 ~ F-062（正文已外置到 `harness/progress-archive/2026-12-02.md`）
 
-正文已归档至 `harness/progress-archive/2026-12-02.md`：`MsgmwApplication` 的 `@ComponentScan`
-漏扫 `com.zeroone.star.project.s1.authorize` 导致 `@S1HardAuthorize` 在 j2 是空注解；
-补扫 + 给 `cancel`/`resolve-manual` 加注解，并用 `AnnotationConfigApplicationContext` 的 8 例
-证明切面真的拦截（401/403/放行/透传/只读不拦）。
+- **F-058 j2 的 S1 硬鉴权闭环**：`MsgmwApplication` 的 `@ComponentScan` 漏扫 `com.zeroone.star.project.s1.authorize` ⇒ `@S1HardAuthorize` 在 j2 是空注解；补扫 + 给 `cancel`/`resolve-manual` 加注解，8 例证明切面真拦截（401/403/放行/透传/只读不拦）。
+- **F-059 配置登记与一致性门禁**：`system.yaml` 补 24 个 `s1` 键（值=代码默认值、ASCII-only），新增 `s1_config_parity.py` 判 MISSING/EXTRA/非 ASCII。
+- **F-060 状态机与 SLA 校准**：61 条断言直接解析设计文档 §6.4 的两张表，与 23 条 `RULES`、9 类 `SLA_MINUTES` 逐行比对，结论全部对齐。
+- **F-061 影子窗口门禁**：`shadow_coverage.py` 以索引最新日为锚点回溯 7 天、重算 sha256，当前 **2/7 天 ⇒ INCOMPLETE**。
+- **F-062 门禁接入 `init.sh`**：三条门禁收进 `s1_gates.py`；配置一致性进默认路径、不一致直接 FAIL，其余打 `[WARN]`，`S1_GATES_STRICT=1` 才升级为失败。
 
 ## 本轮 F-059：S1 配置登记与一致性门禁（已外置）
 
@@ -137,12 +138,3 @@ ASCII-only），新增 `harness/tools/s1_config_parity.py` 判 MISSING/EXTRA/非
 
 正文已归档至 `harness/progress-archive/2026-12-02.md`：新增 61 条断言直接解析设计文档 §6.4 两张表，
 与 23 条 `RULES`、9 类 `SLA_MINUTES` 逐行比对，结论全部对齐。
-
-## 本轮 F-061：影子观察窗口覆盖门禁（2026-12-02 03:0x~03:2x）
-
-- **问题**：「连续 7 天影子观察」是 M2 切硬预留的退出条件之一，但 `index.json` 只是文件清单，**没有任何工具算过**攒够没有、断没断、是否降级、任务是否还活着。
-- **做法**：新增 `harness/tools/shadow_coverage.py`（259 行）+ 24 例单测。窗口以**索引里最新的一天**为终点往回数 7 天（不以「今天」为终点，否则 22:00 之前跑必然缺一天）；每天重算 sha256 与索引比对；`degraded` 单独列出不判失败。
-- **退出码与优先级**：0 通过 / 1 缺天 / 2 文件不可用或哈希不符 / 3 抽样不足；**缺天最先判**（只攒到 2 天却报「抽样不足」等于把主要阻塞说成次要问题）。
-- **真实结论**：`窗口 2026-11-25~2026-12-01，已观察 11-30、12-01，缺 5 天 → INCOMPLETE(exit 1)`，且这两天都是 `INSUFFICIENT`；`latestAgeDays=1` 说明任务还活着。
-- **验证**：`pytest harness/tools/tests` → **90 passed**（改造前 66，+24）。
-- **未验证**：未接进 `init.sh` 自动门禁、不校验文件内容自洽、不区分仓库、`INSUFFICIENT` 沿用上游字段不重算。
