@@ -67,6 +67,49 @@ public @interface S1HardAuthorize {
     String execGrantAction() default "";
 
     /**
+     * <p>
+     * M3 幂等门闩的服务名（写入 {@code s1_idempotency_record.service_name}，例如 {@code j7}）。
+     * </p>
+     *
+     * <p>
+     * <b>留空表示本端点不启用 M3 先插后写幂等协议</b>——这是绝大多数端点的默认行为，
+     * 不变的是既有语义：M2 的常规业务钩子（PUTAWAY / ALLOCATE / DEDUCT 等）走的是
+     * {@code s1_stock_reservation_ledger.biz_idem_key}（{@code <op>:<表>:<id>}），
+     * 与 M3 的 {@code s1_idempotency_record}（{@code {exec_id}:{step_seq}}）是两套完全不同的幂等，
+     * <b>不能互相替代</b>。
+     * </p>
+     *
+     * <p>
+     * 非空时：切面会在同一业务事务里、<b>抢 ExecGrant jti 之前</b>先向
+     * {@code s1_idempotency_record} 插一行 {@code status='COMMITTED_PENDING_RESP'} 占住唯一键，
+     * 业务写完再把该行推进到 {@code SUCCEEDED} 并缓存响应 JSON。
+     * 顺序不能反，否则违反设计文档 §6.1 的全局锁序
+     * （① s1_idempotency_record → ② s1_exec_grant_used → ③ s1_stock_lot_balance → ④ 业务主表）。
+     * </p>
+     *
+     * <p>
+     * 启用本属性时还要求 {@link #requireExecGrant()} 为 true（幂等键由
+     * ExecGrant 的 {@code execution_id} 与请求体里的 {@code stepSeq} 拼出），
+     * 且方法参数中至少有一个 {@link com.zeroone.star.project.s1.idempotency.S1IdempotencyRequestScope}。
+     * </p>
+     */
+    String idempotencyServiceName() default "";
+
+    /**
+     * <p>
+     * M3 幂等键的形状：留空为正向键 {@code {exec_id}:{step_seq}}，
+     * 取 {@code COMP} 则为补偿键 {@code comp:{exec_id}:{step_seq}}。
+     * </p>
+     *
+     * <p>
+     * 补偿键与 wms-agent 侧 {@code app/s1/compensation.py} 的
+     * {@code KEY_TEMPLATE = "comp:{execution_id}:{step_seq}"} 逐字一致，
+     * 两侧必须一起改，否则对账端点查不到补偿记录。
+     * </p>
+     */
+    String idempotencyKeyMode() default "";
+
+    /**
      * 用途说明，仅用于日志与排障，不参与鉴权判定。
      */
     String desc() default "";

@@ -3,9 +3,13 @@ package com.zeroone.star.outgoodsmanage.s1.controller;
 import com.zeroone.star.outgoodsmanage.s1.S1UnavailableException;
 import com.zeroone.star.project.s1.authorize.S1AuthorizationException;
 import com.zeroone.star.project.s1.event.S1EventWriteException;
+import com.zeroone.star.project.s1.idempotency.S1IdempotencyException;
+import com.zeroone.star.project.s1.idempotency.S1IdempotencyReplayException;
+import com.zeroone.star.project.s1.idempotency.S1TerminalFailureException;
 import com.zeroone.star.project.vo.JsonVO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -32,7 +36,8 @@ import javax.servlet.http.HttpServletResponse;
  * @author S1
  * @version 1.0.0
  */
-@RestControllerAdvice(assignableTypes = {S1OutboundOpsController.class, S1GrayHoldController.class})
+@RestControllerAdvice(assignableTypes = {S1OutboundOpsController.class, S1GrayHoldController.class,
+        S1OutsourceCallController.class})
 public class S1ExceptionAdvice {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(S1ExceptionAdvice.class);
@@ -89,5 +94,55 @@ public class S1ExceptionAdvice {
         response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
         LOGGER.error("[S1] 流水写入失败，主事务已回滚：{}", e.getMessage(), e);
         return JsonVO.create(null, HttpServletResponse.SC_SERVICE_UNAVAILABLE, e.getMessage());
+    }
+
+    /**
+     * 幂等命中：把首次执行时缓存的响应体<b>原样</b>吐回去，状态码 200。
+     *
+     * <p>为什么用异常而不用返回值：缓存的是当初那个业务 {@code JsonVO}（例如
+     * {@code {"code":200,"data":{...}}}）的完整 JSON 文本。若在 advice 里再包一层
+     * {@code JsonVO}，回放响应就与首次响应的字节不同——调用方做坏一次重试就拿到
+     * 两种形态的响应体，日志里同一笔业务看起来像两笔。</p>
+     *
+     * <p>回放不是失败：不写 {@code s1_idempotency_failure_log}，也不再消费 jti
+     * （jti 的防重放由首次那次消费保证；这里再消费会把「回放」变成 403）。</p>
+     */
+    @ExceptionHandler(S1IdempotencyReplayException.class)
+    public String handleIdempotencyReplay(S1IdempotencyReplayException e, HttpServletResponse response) {
+        String cached = e.getCachedResponseJson();
+        response.setStatus(HttpServletResponse.SC_OK);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        LOGGER.info("[S1Idempotency] 命中已成功记录，回放缓存响应（长度={}）",
+                cached == null ? 0 : cached.length());
+        return cached;
+    }
+
+    /**
+     * 幂等协议信号：409 撞键在途 / 422 哈希不一致 / 503 表不可用。
+     *
+     * <p>状态码取异常自带的 {@code status} 而不是固定值：这三类失败对调用方
+     * 意味着完全不同的动作（等一等重试 / 别改参数 / 找运维跑迁移），
+     * 混成一个码就没人能自动处理了。</p>
+     */
+    @ExceptionHandler(S1IdempotencyException.class)
+    public JsonVO<Void> handleIdempotency(S1IdempotencyException e, HttpServletResponse response) {
+        response.setStatus(e.getStatus());
+        LOGGER.warn("[S1Idempotency] 幂等协议拒绝(status={}, code={})：{}",
+                e.getStatus(), e.getCode(), e.getMessage());
+        return JsonVO.create(null, e.getStatus(), e.getCode() + "：" + e.getMessage());
+    }
+
+    /**
+     * 不可重试的业务终态失败：409，并带错误码。
+     *
+     * <p>这类失败已经由切面在外层独立事务写进 {@code s1_idempotency_failure_log}，
+     * 调用方拿到 409 后应当停止重试、转人工；再重试只会一遍遍地撞同一行日志。</p>
+     */
+    @ExceptionHandler(S1TerminalFailureException.class)
+    public JsonVO<Void> handleTerminalFailure(S1TerminalFailureException e, HttpServletResponse response) {
+        response.setStatus(HttpServletResponse.SC_CONFLICT);
+        LOGGER.error("[S1] 业务终态失败(code={})：{}", e.getCode(), e.getMessage());
+        return JsonVO.create(null, HttpServletResponse.SC_CONFLICT, e.getCode() + "：" + e.getMessage());
     }
 }

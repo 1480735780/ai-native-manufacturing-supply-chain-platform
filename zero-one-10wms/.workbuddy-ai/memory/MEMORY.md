@@ -543,6 +543,17 @@
 - 改 `.py` 用 PowerShell `Insert` 必须显式补 `\n`：here-string 不含末尾换行，会把下一个字段粘成 `)    service_warehouse: …` 并让 pytest 收集期报 `SyntaxError`（本次 42 errors）。
 - 跑全量 Python 必须带 `WMS_AGENT_TEST_DB_URL=postgresql://postgres:123456@127.0.0.1:5432/wms_agent_scan_test`；不设会让 `test_s1_guard_runtime.py`/`test_s1_audit_pg.py` 的 fixture 直接 `pytest.fail`。取汇总用 `-o addopts='' -q`。
 
+### M3 首个真实写端点：外包派工（F-052，2026-12-01 23:4x~2026-12-02 00:1x）
+
+- 动作码复用：补偿端点 **不新造动作码**，仍用 `OUTSOURCE_CALL`，靠 `idempotencyKeyMode="COMP"` + 独立 jti 区分；给补偿新码等于要签发方多学一个码。
+- `s1.m3.write-enabled` 默认 **false**（dry_run）。开关常量的落点是 j7 `S1M3Properties`；打开它属 M3 逐动作评审的放行动作，不是代码动作。
+- 单号 `OSD-` + sha256(canonical{executionId, warehouse, waveId, entityIds, cusCodes}) 前 36 位 = 40 字符；同一次执行重复派工算出同一单号，库层 `uk_outsource_exec` 再挡一次。
+- `S1IdempotencyContext` 只有 `ATTRIBUTE` + 四个 getter + `static current()`，**没有 getGate()**；补偿回写 `COMPENSATED` 要注入 `S1IdempotencyCoordinator` 用 `getGate().markCompensated(forwardKey)`。
+- `wms-java/pom.xml:59` 的 `<skipTests>true</skipTests>` 会让 `mvn test` 打印 `Tests are skipped.` 却仍 BUILD SUCCESS —— **必须 `-DskipTests=false`**，否则把假绿当验证。`*IT` 不在 surefire 默认 includes，要 `-Dtest=` 点名；`-am` 不能省。
+- 补偿三态只有两条路：`affected==1` 才 executed=true；否则「本来已是 CANCELLED」报 executed=false（幂等成功）；其余一律 `OUTSOURCE_DISPATCH_NOT_CANCELLABLE`。**「什么都没做」不能报成「执行了」**。
+- `s1_outsource_dispatch` 在真库是 **11 列**（dispatch_id/execution_id/warehouse_code/wave_id/headcount/duration_hours/unit_price/estimated_cost/status/created_by/created_at），断言列数时不要写 12。
+- 真库集成验证用临时 schema（如 `s1_m3_outsource_it`），DDL 直接读仓库迁移件并按行尾 `;` 切句，别在测试里手抄一份建表语句（抄的那份迟早和迁移件漂移）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

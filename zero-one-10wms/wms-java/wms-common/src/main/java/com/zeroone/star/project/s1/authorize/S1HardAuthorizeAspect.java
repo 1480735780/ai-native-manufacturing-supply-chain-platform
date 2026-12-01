@@ -2,12 +2,19 @@ package com.zeroone.star.project.s1.authorize;
 
 import com.zeroone.star.project.components.user.UserDTO;
 import com.zeroone.star.project.components.user.UserHolder;
+import com.zeroone.star.project.s1.idempotency.S1IdempotencyContext;
+import com.zeroone.star.project.s1.idempotency.S1IdempotencyCoordinator;
+import com.zeroone.star.project.s1.idempotency.S1IdempotencyDecision;
+import com.zeroone.star.project.s1.idempotency.S1IdempotencyReplayException;
+import com.zeroone.star.project.s1.idempotency.S1IdempotencyRequestScope;
+import com.zeroone.star.project.s1.idempotency.S1TerminalFailureException;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.Order;
@@ -82,6 +89,16 @@ public class S1HardAuthorizeAspect {
     @Resource
     private PlatformTransactionManager transactionManager;
 
+    /**
+     * M3 幂等门闩编排器。
+     *
+     * <p>刻意用 {@code @Autowired(required = false)}：只有声明了
+     * {@code idempotencyServiceName} 的 M3 写端点才会用到它。
+     * 没装配时必须在调用点 fail-closed（抛错拒绝执行），而不是让整个应用起不来。</p>
+     */
+    @Autowired(required = false)
+    private S1IdempotencyCoordinator idempotencyCoordinator;
+
     @Around("@annotation(com.zeroone.star.project.s1.authorize.S1HardAuthorize)"
             + " || @within(com.zeroone.star.project.s1.authorize.S1HardAuthorize)")
     public Object around(ProceedingJoinPoint joinPoint) throws Throwable {
@@ -92,8 +109,19 @@ public class S1HardAuthorizeAspect {
             return joinPoint.proceed();
         }
         verify(joinPoint, authorize);
+        boolean idempotencyEnabled = authorize.idempotencyServiceName() != null
+                && !authorize.idempotencyServiceName().trim().isEmpty();
+        if (idempotencyEnabled && !authorize.requireExecGrant()) {
+            // 幂等键要靠 ExecGrant 票据里的 execution_id 拼出来，没有票据就没有键。
+            // 这里 fail-closed：宁可不执行，也不允许出现「有业务写但没有幂等保护」的端点。
+            throw S1AuthorizationException.forbidden(
+                    "S1 M3 幂等端点必须同时开启 requireExecGrant");
+        }
         if (authorize.requireExecGrant()) {
             S1ExecGrantClaims claims = verifyExecGrant(joinPoint, authorize);
+            if (idempotencyEnabled) {
+                return executeWithIdempotency(joinPoint, claims, authorize);
+            }
             return executeWithExecGrant(joinPoint, claims);
         }
         return joinPoint.proceed();
@@ -211,6 +239,114 @@ public class S1HardAuthorizeAspect {
     }
 
     /**
+     * M3 写端点的执行路径：先插幂等门闩，再消费 jti，最后执行业务并回写响应体。
+     *
+     * <p>锁序（设计文档 §6.1 全局锁序）：
+     * ① {@code s1_idempotency_record} → ② {@code s1_exec_grant_used}
+     * → ③ {@code s1_stock_lot_balance} → ④ 业务主表 → ⑤ 纯追加事件表。</p>
+     *
+     * <p>幂等键由服务端拼装：正向 {@code {execution_id}:{step_seq}}、
+     * 补偿 {@code comp:{execution_id}:{step_seq}}。execution_id 来自已验签的 ExecGrant
+     * 票据，step_seq 来自请求体，两者都不是调用方自由文本，所以键无法被伪造或改写。</p>
+     *
+     * <p>三种结局：</p>
+     * <ul>
+     *     <li>命中已成功的同键同参 → 直接回放缓存响应体（字节级一致），不再执行业务、
+     *     也不再消费 jti：jti 的防重放由胜者那次消费保证，这里重复消费会把「回放」
+     *     变成 403。</li>
+     *     <li>同键但请求体不同 → 422（哈希不一致）。</li>
+     *     <li>首次执行 → 门闩行与业务写在同一事务里提交。</li>
+     * </ul>
+     */
+    private Object executeWithIdempotency(ProceedingJoinPoint joinPoint,
+                                          S1ExecGrantClaims claims,
+                                          S1HardAuthorize authorize) {
+        if (idempotencyCoordinator == null) {
+            throw S1AuthorizationException.forbidden(
+                    "S1 M3 幂等门闩未装配，拒绝执行该写端点");
+        }
+        S1IdempotencyRequestScope scope = Arrays.stream(joinPoint.getArgs())
+                .filter(S1IdempotencyRequestScope.class::isInstance)
+                .map(S1IdempotencyRequestScope.class::cast)
+                .findFirst()
+                .orElseThrow(() -> S1AuthorizationException.forbidden(
+                        "S1 M3 幂等端点请求参数未实现幂等范围契约"));
+        S1IdempotencyContext context = idempotencyCoordinator.buildContext(
+                authorize.idempotencyServiceName(),
+                authorize.idempotencyKeyMode(),
+                claims,
+                scope,
+                resolveEndpoint(),
+                resolveActorId());
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        try {
+            return transactionTemplate.execute(status -> {
+                S1IdempotencyDecision decision = idempotencyCoordinator.acquire(context);
+                if (decision.isReplay()) {
+                    throw new S1IdempotencyReplayException(decision.getCachedResponseJson());
+                }
+                execGrantReplayGuard.consume(claims);
+                exposeClaims(claims);
+                exposeIdempotencyContext(context);
+                Object result;
+                try {
+                    result = joinPoint.proceed();
+                } catch (RuntimeException | Error e) {
+                    throw e;
+                } catch (Throwable e) {
+                    throw new IllegalStateException("S1 ExecGrant 业务方法执行失败", e);
+                }
+                idempotencyCoordinator.complete(context, result);
+                return result;
+            });
+        } catch (S1TerminalFailureException terminal) {
+            // 业务终态失败：门闩行随业务事务一起回滚（所以不会留下「半截」的成功记录），
+            // 失败原因改由外层独立事务写进 s1_idempotency_failure_log，不随回滚消失。
+            idempotencyCoordinator.logFailure(context, terminal.getCode(), terminal.getMessage());
+            throw terminal;
+        }
+    }
+
+    /** 端点标识写进幂等表的 endpoint 列，格式「METHOD /path」。 */
+    private String resolveEndpoint() {
+        ServletRequestAttributes attributes =
+                (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes == null) {
+            return "unknown";
+        }
+        HttpServletRequest request = attributes.getRequest();
+        String uri = request.getRequestURI();
+        if (uri == null || uri.trim().isEmpty()) {
+            return request.getMethod() + " unknown";
+        }
+        return request.getMethod() + " " + uri;
+    }
+
+    /**
+     * 操作人写进幂等表的 actor_id 列。
+     * <p>服务令牌场景拿不到人类审批人，记 {@code SYSTEM_AUTO}，
+     * 不允许用空串或 null——空 actor 会让事后追责断链。</p>
+     */
+    private String resolveActorId() {
+        try {
+            UserDTO currentUser = userHolder.getCurrentUser();
+            if (currentUser != null) {
+                String id = currentUser.getId();
+                if (id != null && !id.trim().isEmpty()) {
+                    return id.trim();
+                }
+                String username = currentUser.getUsername();
+                if (username != null && !username.trim().isEmpty()) {
+                    return username.trim();
+                }
+            }
+        } catch (Exception e) {
+            LOGGER.warn("[S1HardAuthorize] 解析操作人失败，幂等记录记为 SYSTEM_AUTO：{}", e.getMessage());
+        }
+        return "SYSTEM_AUTO";
+    }
+
+    /**
      * 把已验签的票据挂到当前请求属性上，供业务方法回填 {@code execution_id} / {@code jti}。
      * <p>挂在业务方法执行之前，因此业务方法一定读得到；读不到说明切面没走过这条路径，
      * 业务方法必须按「无授权」拒绝，而不是当作放行。</p>
@@ -225,6 +361,20 @@ public class S1HardAuthorizeAspect {
             return;
         }
         attributes.getRequest().setAttribute(EXEC_GRANT_CLAIMS_ATTRIBUTE, claims);
+    }
+
+    /**
+     * 把本次请求的幂等上下文暴露给业务方法。
+     * <p>业务方法据此拿到服务端拼装的幂等键（例如补偿端点要拿正向键去置 COMPENSATED），
+     * 不需要自己再拼一遍——键一旦两处各拼一次，迟早对不上。</p>
+     */
+    private void exposeIdempotencyContext(S1IdempotencyContext context) {
+        ServletRequestAttributes attributes =
+                (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes == null) {
+            return;
+        }
+        attributes.getRequest().setAttribute(S1IdempotencyContext.ATTRIBUTE, context);
     }
 
     /**

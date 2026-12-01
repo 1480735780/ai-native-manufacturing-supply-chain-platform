@@ -8,10 +8,10 @@
 --   1. s1_idempotency_record        先插后写唯一键幂等表（终态幂等门闩）
 --   2. s1_idempotency_failure_log   不可重试业务失败的独立账本
 --   3. s1_notice_outbox             Outbox 发信状态机（PENDING/SENDING/SENT/CANCELLED/MANUAL_CHECK/DEAD）
--- 待建（后续切片，切勿以为本文件已完整）：
---   4. s1_outsource_dispatch        外包派工台账
+--   4. s1_outsource_dispatch        外包派工台账（M3 首个真实写端点 OUTSOURCE_CALL 的业务主表）
 -- 已单独存在，不在本文件重复：
 --   s1_exec_grant_used              migrate_s1_exec_grant_used.sql
+--   s1_stock_lot_balance / s1_stock_reservation_ledger   migrate_s1_stock_*.sql
 --
 -- 切 live 前必须先补齐 PG 侧 CHECK(live ⇒ ready) 与逐动作安全评审记录；
 -- 本文件只是「执行安全」的地基，不是放行票。
@@ -102,3 +102,29 @@ CREATE TABLE IF NOT EXISTS `s1_notice_outbox` (
     UNIQUE KEY `uk_outbox_dedupe` (`dedupe_window_key`),
     KEY `idx_outbox_poll` (`status`, `next_retry_at`, `created_at`, `outbox_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='S1 M3 客户通知Outbox表';
+
+-- -------------------------------------------------------------------------------------
+-- 4. 外包派工台账（M3 首个真实写端点 OUTSOURCE_CALL 的业务主表）
+--    为什么选这张表做 M3 的第一个写端点：它是设计文档 §6.5 明确「归属 wms-j7、
+--    不侵入 C++ 计费」的**本侧新表**，写它不需要猜任何 legacy 业务表的状态值语义，
+--    补偿就是把 status 从 DISPATCHED 置 CANCELLED 这一条可逆操作。
+--    uk_outsource_exec(execution_id) 是补偿对账的锚点：一次执行只能派一次工，
+--    重复派工在数据库层就被拒（不是靠应用层判重）。
+--    本表不改库存、不写 C++ 计费，所以它落在 M3 第一个被评审的动作上是安全的。
+-- -------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `s1_outsource_dispatch` (
+    `dispatch_id`      VARCHAR(40)   NOT NULL,
+    `execution_id`     VARCHAR(40)   NOT NULL,
+    `warehouse_code`   VARCHAR(32)   NOT NULL,
+    `wave_id`          VARCHAR(64)   NOT NULL,
+    `headcount`        INT           NOT NULL,
+    `duration_hours`   DECIMAL(6,2)  NOT NULL,
+    `unit_price`       DECIMAL(10,2) NOT NULL,
+    `estimated_cost`   DECIMAL(12,2) NOT NULL,
+    `status`           VARCHAR(16)   NOT NULL DEFAULT 'DISPATCHED' COMMENT 'DISPATCHED | CANCELLED | COMPLETED',
+    `created_by`       VARCHAR(64)   NOT NULL,
+    `created_at`       DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`dispatch_id`),
+    UNIQUE KEY `uk_outsource_exec` (`execution_id`),
+    KEY `idx_outsource_wave` (`warehouse_code`, `wave_id`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='S1 M3 归属wms-j7的外包派工台账(不侵入C++计费)';
