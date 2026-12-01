@@ -694,6 +694,13 @@
 - `S1M3ExceptionAdvice` 的 `assignableTypes` 用数组挂多个控制器，错误映射不复制第二份。
 - j6 缺 `TTL_RESTORE`/`UNLOCK` 端点：促销锁目前只有加法，释放要靠对账或人工。
 
+### M3 归还促销锁（F-068，2026-12-02）
+
+- `TTL_RESTORE` = `S1LedgerOp.TTL_RESTORE` + `S1LedgerCounter.LOCKED_TEMP`，减 `locked_temp_qty`；与 `TTL_RELEASE`（减 `reserved_high_qty`）互不相干。
+- 违规消息含 `locked_temp_qty` ⇒ `TTL_RESTORE_EXCEEDS_LOCKED`(409 终结)；其它违规原样上抛。
+- j6 `s1/m3` 现有三个端点：`/stock/s1/ttl-release`、`/stock/s1/ttl-promo-lock`、`/stock/s1/ttl-restore`，共用一个 `S1M3ExceptionAdvice`（`assignableTypes` 数组）。
+- 锁的时限未建模（`s1_stock_lot_balance` 无 `lock_until`），没有「过期自动归还」；`TTL_RESTORE` 只能显式调用。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

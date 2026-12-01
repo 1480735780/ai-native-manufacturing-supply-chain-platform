@@ -288,3 +288,7 @@ Outbox 的取消与人工裁决是写动作（RETRY_ONCE 会把已停止的通�
 ## F-067 M3 动作入口：TTL_PROMO_LOCK（促销锁）
 
 促销锁借的是可用量（`locked_temp_qty`），不是高门槛预留（`reserved_high_qty`），所以它与 TTL_RELEASE 是两个动作码、两个端点。可用量不足直接判终结性失败而不是让调用方重试；默认 dry_run，开关关闭时一行不写。
+
+## F-068 M3 动作入口：TTL_RESTORE（归还促销锁）
+
+促销锁有了逆向路径：`TTL_RESTORE` 减 `locked_temp_qty`，把锁住的可用量还给可用量。与 `TTL_PROMO_LOCK` 成对、动作码与端点各自独立；归还超过锁定量直接判终结性失败；默认 dry_run。
