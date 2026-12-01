@@ -733,6 +733,12 @@
 2. 复核逻辑集中在新模块 `wms-agent/app/s1/policy_guard.py`（`check_policy` / `require_policy`），不重算策略、不读库。
 3. 非 live 模式不拦演练，但结果仍带两个指纹；任一指纹缺失一律 `REDECIDE`。
 
+### 灰区清货转移（F-074，2026-12-02）
+
+1. `S1LedgerPosting`：`TRANSFER_OUT` = `physical_qty -= qty` **且** `allocated_outbound_qty -= qty`；`TRANSFER_IN` 只 `physical_qty += qty`。
+2. `S1LedgerCounter` 仅五个：`PHYSICAL/RESERVED_HIGH/RESERVED_MID/LOCKED_TEMP/ALLOCATED`；`counter` 只在 `RESERVE_RELEASE` 与 `RECONCILE_FIX` 必填。
+3. 两笔账键用 `:out`/`:in` 区分；`@Transactional` 在 service 方法上让两次 `post` 同事务。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

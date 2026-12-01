@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  * @author S1
  * @version 1.0.0
  */
-@RestControllerAdvice(assignableTypes = {S1TtlReleaseController.class, S1TtlPromoLockController.class, S1TtlRestoreController.class})
+@RestControllerAdvice(assignableTypes = {S1TtlReleaseController.class, S1TtlPromoLockController.class, S1TtlRestoreController.class, S1GrayClearanceTransferController.class})
 public class S1M3ExceptionAdvice {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(S1M3ExceptionAdvice.class);
