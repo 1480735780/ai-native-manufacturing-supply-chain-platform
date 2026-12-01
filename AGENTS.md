@@ -26,7 +26,7 @@
 - 只在父仓库提交；禁止恢复 gitlink，禁止把 `zero-one-10wms` 当子模块指针更新。
 - 提交只允许 `git add -- <明确文件路径>`；禁止 `git add .` / `git add -A` / 未审查整目录暂存。
 - 用户既有改动一律视为 baseline：不覆盖、不 stash、不 checkout 丢弃。
-- C++ 本机无 MSVC，固定记 `static_pass + runtime_unverified`，不得简写为“通过”。
+- C++ 变更须经 MSVC + CMake + Ninja 编译链接验证；未完成真实 MySQL/Redis 运行时端到端联调前，`verification_level` 记 `static_pass` 并在 evidence 注明 `runtime_unverified`（依据是编译链接已过、运行时未验，不是缺少编译器），不得简写为“通过”。
 - 不删除或削弱测试来制造通过；不把日志、密钥、临时推断写入 `MEMORY.md`。
 - 单仓内保持目录职责：业务代码在 `zero-one-10wms/`，父根只放项目级文档、harness 与工作日志。
 - **检索护栏**：搜索/列目录只定向扫 `zero-one-10wms/wms-java/`、`wms-cpp/`、`wms-frontend/src/`、`wms-agent/app/`、`wms-agent/tests/`；**禁止**对仓根或 `wms-agent/` 执行无过滤的 `find` / `Get-ChildItem -Recurse` / `grep -r`（`.venv`、`.uv/cache`、`node_modules` 合计约 54 万文件会打爆输出）。仓库级忽略规则见根 `.gitignore` 与 `.ignore`。

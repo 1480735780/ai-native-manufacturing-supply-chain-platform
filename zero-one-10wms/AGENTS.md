@@ -27,7 +27,7 @@
 
 1. C++ c7/c8 源码 UTF-8 与 GB18030 混存、行尾多为 CRLF；改文件前逐文件探测并原样保持。
 2. 前端只经 `src/apis/` 访问后端；字典页统一走 `use-dict-page.ts` + `DictPage.vue` 工厂；导出兼容 201。
-3. C++ 本机无 MSVC，固定记 `static_pass + runtime_unverified`，**不得简写为「通过」**。
+3. C++ 变更须经 MSVC + CMake + Ninja 编译链接验证；未完成真实 MySQL/Redis 运行时端到端联调前，`verification_level` 记 `static_pass` 并在 evidence 注明 `runtime_unverified`（依据是编译链接已过、运行时未验，不是缺少编译器），**不得简写为「通过」**。
 4. 不覆盖、不 stash、不 checkout 用户既有改动；提交只暂存本轮明确路径。
 5. 资金、库存过账、PLC 指令、权限边界的改动必须有运行时或端到端证据；否则记 `runtime_unverified` 或 `blocked`。
 6. 不删除或削弱测试来制造通过；不把日志、密钥、临时推断写入 `MEMORY.md`。
