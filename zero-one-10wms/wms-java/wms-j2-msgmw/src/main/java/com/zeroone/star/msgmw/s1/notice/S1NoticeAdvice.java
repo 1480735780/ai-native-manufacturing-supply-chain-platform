@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  * @author S1
  * @version 1.0.0
  */
-@RestControllerAdvice(assignableTypes = S1CustomerNoticeController.class)
+@RestControllerAdvice(assignableTypes = {S1CustomerNoticeController.class, S1OwnerClearanceNoticeController.class})
 public class S1NoticeAdvice {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(S1NoticeAdvice.class);

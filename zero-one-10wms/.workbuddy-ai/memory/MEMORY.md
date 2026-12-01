@@ -701,6 +701,13 @@
 - j6 `s1/m3` 现有三个端点：`/stock/s1/ttl-release`、`/stock/s1/ttl-promo-lock`、`/stock/s1/ttl-restore`，共用一个 `S1M3ExceptionAdvice`（`assignableTypes` 数组）。
 - 锁的时限未建模（`s1_stock_lot_balance` 无 `lock_until`），没有「过期自动归还」；`TTL_RESTORE` 只能显式调用。
 
+### M3 货主放行通知（F-069，2026-12-02）
+
+- `OWNER_CLEARANCE_NOTICE` 与 `CUSTOMER_NOTICE` 共用 `s1_notice_outbox`，但动作码、主键前缀（`OCN-` / `S1MSG-`）、模板不同。
+- 主键哈希输入对货主放行是 `"OWNER_CLEARANCE_NOTICE:" + 幂等键`，因此同一幂等键不会与客户通知撞主键。
+- j2 `s1/notice` 包现有：`S1CustomerNoticeRequest/VO/Service/Controller` + `S1OwnerClearanceNoticeService/Controller` + `S1NoticeAdvice`。
+- `S1CanonicalJson` 在 `com.zeroone.star.project.s1.event`（**第二次踩同一个 import**）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

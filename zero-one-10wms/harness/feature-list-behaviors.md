@@ -292,3 +292,7 @@ Outbox 的取消与人工裁决是写动作（RETRY_ONCE 会把已停止的通�
 ## F-068 M3 动作入口：TTL_RESTORE（归还促销锁）
 
 促销锁有了逆向路径：`TTL_RESTORE` 减 `locked_temp_qty`，把锁住的可用量还给可用量。与 `TTL_PROMO_LOCK` 成对、动作码与端点各自独立；归还超过锁定量直接判终结性失败；默认 dry_run。
+
+## F-069 M3 动作入口：OWNER_CLEARANCE_NOTICE（货主放行通知）
+
+货主放行结果也有了自己的通知动作：动作码与客户通知不同、主键前缀 `OCN-`、模板不同，两者共用一张 Outbox 与同一套闸门但不会互相顶掉。默认 dry_run，真实发信通道仍未接。

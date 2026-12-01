@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**68 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **57 类 573 tests**、Python 带真实 PG **1080 passed / 12 skipped**、harness 工具 **120 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1222, endpoints=364, baseline=349, newDeclared=15, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**69 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **58 类 579 tests**、Python 带真实 PG **1080 passed / 12 skipped**、harness 工具 **120 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1222, endpoints=364, baseline=349, newDeclared=15, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -130,20 +130,16 @@
 ## 本轮 F-065：TTL_RELEASE 动作入口（正文已外置到 `harness/progress-archive/2026-12-02.md`）
 
 
-## 本轮 M3 动作入口：促销锁 TTL_PROMO_LOCK（F-067，2026-12-02 04:4x~05:0x）
+## 本轮 F-065：TTL_RELEASE 动作入口（正文已外置到 `harness/progress-archive/2026-12-02.md`）
 
-- **没复用 TTL_RELEASE**：一个减 `reserved_high_qty`（还预留），一个加 `locked_temp_qty`（借可用量），合并成“按数量调整”的通用服务，最像样的事故是传错动作码把预留减掉——不报错，只是账本悄悄变少。
-- **冻结闸只在账本内核**：`S1LedgerService.post` 对所有非 `RECONCILE_FIX` 的 op 已做冻结仓拒记，服务层再判一次只会制造第二个真相。
-- **可用量不足判终结**（`TTL_PROMO_LOCK_EXCEEDS_AVAILABLE`，409）：补货之前重试结果一样，让调用方无限退避等于藏故障。
-- **单测直接钉字段归属**：断言 `S1LedgerCounter.LOCKED_TEMP`，防“照抄 TTL_RELEASE 的 counter”。
-- **已知缺口**：没有 `TTL_RESTORE`/`UNLOCK` 端点，加了锁目前只能靠对账或人工释放；`lock_until` 未建模。
-- **验证**：`S1TtlPromoLockServiceTest` **13 passed**；门禁测试类 55→**56**。
 
-## 本轮 M3 动作入口：归还促销锁 TTL_RESTORE（F-068，2026-12-02 05:0x~05:2x）
+## 本轮 F-065：TTL_RELEASE 动作入口（正文已外置到 `harness/progress-archive/2026-12-02.md`）
 
-- **只有加法没有减法 = 永久占用**：F-067 的锁没有任何端点能减，账本会一直显示「锁着」，人只能手工改库。
-- **两个字段两套服务**：`TTL_RESTORE` 减 `locked_temp_qty`，`TTL_RELEASE` 减 `reserved_high_qty`；不用 `direction` 参数切换方向。
-- **独立请求类**：字段相同是巧合，不是关系——共用会让「我在锁还是在还」只能靠日志区分。
-- **超锁定量判终结**（`TTL_RESTORE_EXCEEDS_LOCKED`，409）：说明调用方对锁定量认知错误，重试无用。
-- **验证**：`S1TtlRestoreServiceTest` **8 passed**；门禁测试类 56→**57**。
-- **下一步的难点不是路径而是性质**：缺「锁 40 再还 40 后守恒等式成立」的真库用例，需要余额行与对账作业一起跑。
+
+## 本轮 M3 动作入口：货主放行通知 OWNER_CLEARANCE_NOTICE（F-069，2026-12-02 05:2x~05:4x）
+
+- **与客户通知分开的理由是票据范围**：混成一个动作码后，一张给客服的票据就能发货主放行通知。
+- **主键前缀 `OCN-`**：同一幂等键在两条业务上算出的行不同，不撞 `uk_outbox_idem`。
+- **去重键形状相同、模板不同**：共用 `uk_outbox_dedupe` 需要可比性，真正分开两者的是 `templateCode`。
+- **验证**：`S1OwnerClearanceNoticeServiceTest` **6 passed**；门禁测试类 57→**58**。
+- **已知**：j2 两个通知动作都只有 dry_run，发信侧仍是 `S1NoopNoticeSender`；真库唯一键冲突未撞过。
