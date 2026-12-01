@@ -447,6 +447,22 @@
 - **热路径体积门禁**：`init.sh` 限 `feature_list.json ≤ 30720` 字节（超限只 warn，但要求同轮把正文外置到 `harness/evidence/`）。本轮把 F-002 的 5 条 verification 数组与 F-009 的 `tool_endpoints`（6 个 L0 工具）无损外置到 `harness/evidence/F-002.md` / `F-009.md`，文件回到 29042 字节。仓库内无脚本读 `tool_endpoints`。
 - 基线：`S1DeductLedgerHookTest` 21、`LoadCheckServiceImplDeductTest` 9、`S1DeductLedgerMySqlIT` 10（临时 schema `s1_deduct_it`）；门禁 **42 类 127 tests**。
 
+### M2 期初回填（F-045，2026-12-01 15:0x~15:5x）
+
+- **落点**：j6-stockln 新包 `com.zeroone.star.stockln.s1.backfill`；端点 `POST /stock/s1/backfill/plan`（只算）与 `POST /stock/s1/backfill/apply`（**必须显式 `confirm=true`**）；`@ResourcePermission(roles={"s1_sup"})` + `@S1HardAuthorize(roles={"s1_sup"})`。回填是停窗运维作业，不进业务事务。
+- **`wv_stock.kuctype` 是双重编码的乱码字节**（`HEX(kuctype)`=`C3A5C2BAE2809CC3A5C2ADCB9C`）：utf8mb4 客户端下 `WHERE kuctype='库存'` → **0 行**，`WHERE kuctype<>'库存'` → 6 行（全部）。**任何按中文 `kuctype` 切分库存的做法都会静默写 0 行**。本片改为自建五路 UNION ALL 用 `srcClass` 常量区分来源，不复用 `kuctype` 维度。（此前「RECON_1 去掉 kuctype 中文依赖」的结论是对的，但当时以为只是客户端 charset 假象 —— 实为服务端行为。）
+- **取数 SQL 逐字对齐 `wv_stock` 定义链**（`wv_stock` ← `wv_stock_base` ← `wv_today_stock_move` 五路 UNION ALL），唯一故意的差别：`md_bin` 用 `SELECT DISTINCT ku_wei_bian_ma` 去重后关联（视图直接 join 遇重复储位会**放大数量**；回填不能放大，且放大必须进差异清单）。
+- **三段回填**：实物量 `PUTAWAY`/`ON_HAND`；已分配占用 `wm_om_qm_i(bin_sta IN ('N','I'))` → `ALLOCATE`/`ON_HAND`；在途 `wm_to_down_goods WHERE order_id NOT IN (wm_notice_conf)` → `TRANSFER_IN`/`IN_TRANSIT`。幂等键 `BACKFILL:<段>:<储位|托盘|客户|商品|批次|生产日期>`，超 128 列长改 SHA-256 摘要。
+- **回填走 `S1LedgerService.post` 不裸写 SQL**（借行锁、乐观锁、幂等、流水留痕、守恒校验）；数量只认 `base_goodscount`。
+- **五条守门**：账本未开启整段阻断（连源表都不读）；apply 未带 confirm 拒绝执行；缺 `location_code`/`cus_code`/`goods_id`/`base_unit` 跳过并写明缺哪个字段；实物净额 ≤0 或占用量 ≤0 跳过；同储位两个计量单位跳过不折算；已冻结（`DRIFT_FROZEN`）行不写。差异原因枚举：`VIEW_MISMATCH`/`VIEW_ONLY`/`BACKFILL_ONLY`/`NO_BATCH`/`PENDING_NOT_SHELVED`/`ALLOCATED_WITHOUT_PHYSICAL`/`FROZEN_CHECK_UNAVAILABLE`。
+- **两处会签偏离（提请裁定）**：① 回填 `pallet_id ← wv_stock.bin_id`，与四个钩子不同源（PUTAWAY `wm_to_up_goods.bin_id`、ALLOCATE `wm_om_qm_i.tin_id`、TRANSFER/DEDUCT `wm_to_down_goods.bin_id_from`）→ **lot 级对账不可行，只能按 `(cus_code, location_code)` 聚合对账**（RECON_1 本来就是该口径）；② `IN_TRANSIT` 桶键口径与冻结清单 1.2 不一致（清单要求 `location_code='IN_TRANSIT'` + `pallet_id` 取 `bin_id_to`/`order_id`，已落地 F-043 与本片沿用 `ku_wei_bian_ma`+`bin_id_from`）。
+- **F-046 前置缺口**：`S1LedgerOp.RECONCILE_FIX` 的 `isOnHandOnly()` 为真 → **在途桶的漂移修正无算子可用**。另：账本 `physical_qty` 是**实物毛量**（ALLOCATE 只增占用不减实物），`wv_stock` 是**可用净量**（视图路线③ 已扣待下架），两者相差恰等于 `allocated_outbound_qty` → RECON_1 主判定必须按 `SUM(physical_qty) − SUM(allocated_outbound_qty)` 比净量，raw 差额作诊断列（会签项 Q5）。
+- **dev 库事实**：`wm_om_qm_i` 4 行 TEST（`bin_id`/`tin_id`/`cus_code`/`base_goodscount` 全 NULL）→ ALLOCATED 段取不到量；`wm_in_qm_i` 7 行 `bin_sta` 全 'Y' → PENDING 段空；`wm_to_down_goods` 46 行 `base_goodscount` 全空、`order_id` 46/46 NULL → IN_TRANSIT 段空；`wm_notice_conf` 0 行；`wm_his_stock_data` 11 列**无 `goods_batch`**；唯一有真实数据的是历史存量 6 行。**账本两张表在 `zo_wms` 仍不存在**。
+- **真库取样**：临时 schema `s1_backfill_it` 余额 `physical=120.000`、流水 `BACKFILL:ON_HAND:IT-LOC-01|IT-PALLET-01|IT-CUS|IT-GOODS||2026-12-01` / `PUTAWAY 120.000 ON_HAND`（取样后已 DROP）；**真实 `zo_wms` 上跑同一套取数 SQL：SOURCE_ROWS 6 行全 PHYSICAL、IN_TRANSIT 0 行、`wv_stock` 6 行合计 540 —— 回填口径与业务视图逐行逐量相等（6/6 MATCH）**。
+- **IT 装配坑（不是产品缺陷）**：`SqlSessionFactoryBean` 的包是 `org.mybatis.spring`；Mockito mock 注册成 Spring Bean 会按 `@Resource` 去填 `userHolder`（→ 不注册该 Bean，手工装配）；`ReflectionTestUtils.setField` 对 CGLIB 代理调 `toString()` 触发 cglib FastClass（需 `--add-opens java.base/java.lang`）→ 用纯反射赋值的私有 `inject(...)`。
+- **feature_list.json 排版纪律**：该文件用「每条 feature 一行」的紧凑排版（`json.dumps(indent=2)` 会把文件从 29 KB 撑到 35 KB，**超 `init.sh` 的 30720 字节上限**）。改它必须按行文本插入，不要整体重排版。门禁 `test_filter` 与 surefire 报告存在性校验列表要同步加类名。
+- 基线：`S1BackfillServiceTest` 19、`S1BackfillMySqlIT` 11（临时 schema `s1_backfill_it`）；门禁 **43 类 378 tests**；`init.sh --quick` PASS（Java files=1157, endpoints=355, newDeclared=6）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

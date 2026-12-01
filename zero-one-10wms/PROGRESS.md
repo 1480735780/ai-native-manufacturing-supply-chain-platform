@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-01
-- 登记队列：**44 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **42 类 127 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1152, endpoints=353, baseline=349, newDeclared=4, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**45 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **43 类 378 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1157, endpoints=355, baseline=349, newDeclared=6, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -122,4 +122,19 @@
 - **证据**：`harness/evidence/F-044.md`（含「与冻结契约的两处偏离」——幂等键改用 `DEDUCT:wm_to_down_goods:<id>`（该表无 `om_notice_item`/`om_notice_id` 列）、**路 B（j8 回单 `wm_notice_conf`）判为不可行**（13 列无任何数量列且 0 行），**均需会签裁定**）；`feature_list.json` 新增 **F-044 `passing`**（44 条）。
 - **仍未验证**：未走真实 HTTP 链路（只构造 `WmToDownGoods` 喂钩子）；未起完整服务；`wm_to_down_goods` 46 行 `base_goodscount` 全空 → 真库无真实单据；并发复核未压测；既有 `selectByIdForUpdate` 仍未 select `goods_batch`（本片新增的批量 select 已补上，既有未回头改）——**开关继续 false**。
 - 下一步：RELEASE 与 TRANSFER_REVERT 语义未闭合（需会签 Q3），先做期初回填 + 小时级三方对账；随后数据源整改（R4 `channel_code`、R6 白名单表、`unit_cost_ref`）；最后 M3 前置三件套。
+
+## 本轮 M2 切片 7：期初回填（停窗作业）（2026-12-01 15:0x~15:5x）
+
+- **落点**：j6-stockln 新包 `com.zeroone.star.stockln.s1.backfill`；两个运维端点 `POST /stock/s1/backfill/plan`（只算）与 `POST /stock/s1/backfill/apply`（必须显式 `confirm=true`）；`@ResourcePermission(roles={"s1_sup"})` + `@S1HardAuthorize(roles={"s1_sup"})`（冻结清单 9.1：只有 s1_sup / 服务令牌可写账本）。
+- **三段回填**（算子/桶/幂等键段名）：实物量 → `PUTAWAY`/`ON_HAND`/`ON_HAND`；已分配占用 `wm_om_qm_i(bin_sta IN ('N','I'))` → `ALLOCATE`/`ON_HAND`/`ALLOCATED`；在途 `wm_to_down_goods WHERE order_id NOT IN (wm_notice_conf)` → `TRANSFER_IN`/`IN_TRANSIT`/`IN_TRANSIT`。幂等键 `BACKFILL:<段>:<储位|托盘|客户|商品|批次|生产日期>`，超 128 列长改 SHA-256 摘要。
+- **回填走 `S1LedgerService.post` 不裸写 SQL**（借行锁、乐观锁、幂等、流水留痕与守恒校验）；数量只认 `base_goodscount`，绝不拿 `goods_qua`。
+- **本片发现并修掉四个真实缺陷**：① `wv_stock.kuctype` 是**双重编码的乱码字节**（HEX=`C3A5C2BAE2809CC3A5C2ADCB9C`），按中文等值过滤恒 0 行 → 改为自建五路 UNION ALL 用 `srcClass` 区分，不复用 `kuctype` 维度；② 占用量被合并成 0（视图口径取负 + `merge` 又加带符号值）→ 占用行改传绝对值；③ 冻结守卫排在计数之后导致报告自相矛盾（planned=1 但 posted=0）→ 计数移到冻结守卫之后；④ IT 三个装配坑（`SqlSessionFactoryBean` 包名是 `org.mybatis.spring`、Mockito mock 注册成 Bean 会去填 `userHolder`、`ReflectionTestUtils.setField` 对 CGLIB 代理调 `toString()` 触发 cglib FastClass）→ 改纯反射注入。
+- **取数 SQL 逐字对齐 `wv_stock` 定义链**，唯一故意的差别：`md_bin` 用 `SELECT DISTINCT ku_wei_bian_ma` 去重后关联（视图直接 join 遇重复储位会放大数量，回填不能放大，且放大必须进差异清单）。
+- **五条守门**（都配了用例）：账本未开启整段阻断（连源表都不读）；`apply` 未带 `confirm` 拒绝执行；缺 `location_code`/`cus_code`/`goods_id`/`base_unit` 跳过并写明缺哪个字段；实物净额 ≤0 或占用量 ≤0 跳过；同储位两个计量单位跳过不折算；已冻结（`DRIFT_FROZEN`）行不写。
+- **差异清单**：与业务视图 `wv_stock` 逐行比对（`VIEW_MISMATCH`/`VIEW_ONLY`/`BACKFILL_ONLY`）、无批次归属（`NO_BATCH`）、待上架未上架（`PENDING_NOT_SHELVED`）、占用无实物（`ALLOCATED_WITHOUT_PHYSICAL`）、读不到冻结状态（`FROZEN_CHECK_UNAVAILABLE`）。
+- **验证**：`S1BackfillServiceTest` **19 passed**；真库 `S1BackfillMySqlIT`（临时 schema `s1_backfill_it`）**11 passed**（MySQL 8.0.20）；`./init.sh --java-test` **43 类 378 tests 全绿**；`./init.sh --quick` **PASS**。
+- **真库取样**：IT 临时 schema 余额 `physical=120.000`、流水 `BACKFILL:ON_HAND:...` / `PUTAWAY 120.000 ON_HAND`，取样后已 DROP；**真实开发库 `zo_wms` 上跑同一套取数 SQL：SOURCE_ROWS 6 行全部 PHYSICAL、IN_TRANSIT 0 行、`wv_stock` 6 行合计 540 —— 回填口径与业务视图逐行逐量相等（6/6 MATCH）**。
+- **证据**：`harness/evidence/F-045.md`（含两处会签偏离：**回填 `pallet_id` 与四个钩子不同源**（回填取 `wv_stock.bin_id`，钩子取 `wm_to_up_goods.bin_id`/`wm_om_qm_i.tin_id`/`wm_to_down_goods.bin_id_from`）→ lot 级对账暂不可行、只能按 `(cus_code, location_code)` 聚合对账；**`IN_TRANSIT` 桶键口径与冻结清单 1.2 不一致**（清单要求 `location_code='IN_TRANSIT'`+`pallet_id` 取 `bin_id_to`/`order_id`，已落地 F-043 与本片沿用 `ku_wei_bian_ma`+`bin_id_from`）→ 提请裁定）；`feature_list.json` 新增 **F-045 `passing`**（45 条）。
+- **仍未验证**：未在 `zo_wms` 真实数据上跑 apply；**账本两张表在 `zo_wms` 尚未建**（`SHOW TABLES LIKE 's1%'` 只有 `s1_exec_grant_used`）；未起完整 Spring Boot 服务；dev 三段数据现实（`wm_om_qm_i` 4 行 TEST 关键列全 NULL、`wm_in_qm_i` bin_sta 全 'Y'、`wm_to_down_goods` 46 行 `base_goodscount` 全空、`wm_notice_conf` 0 行、`wm_his_stock_data` 无批次列）→ 只有历史存量 6 行可验；**停窗编排与回滚脚本未写**（冻结清单 5.4 未闭合）；`RECONCILE_FIX` 只能落 `ON_HAND` 桶 → 在途桶漂移修正无算子（F-046 前置缺口）；账本物理量（毛）vs 视图可用量（净）语义差 = `allocated_outbound_qty` → F-046 的 RECON_1 主判定须按净额比对（会签项 Q5）——**开关继续 false**。
+- 下一步：F-046 小时级三方对账（RECON_1/2/3 + 守恒自检 + DRIFT_FROZEN 熔断与滞回解冻）；随后 RELEASE/TRANSFER_REVERT 会签 Q3、数据源整改（R4 `channel_code`、R6 白名单表、`unit_cost_ref`、库存↔批次关联）、M3 前置三件套（幂等端点 → Outbox → 补偿对账器）。
 

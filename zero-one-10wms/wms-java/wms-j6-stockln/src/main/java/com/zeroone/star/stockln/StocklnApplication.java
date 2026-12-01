@@ -31,6 +31,7 @@ import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
 @MapperScan({"com.zeroone.star.stockln.mapper",
         "com.zeroone.star.stockln.s1",
         "com.zeroone.star.stockln.s1.ledger",
+        "com.zeroone.star.stockln.s1.backfill",
         "com.zeroone.star.project.s1.ledger"})
 public class StocklnApplication {
 

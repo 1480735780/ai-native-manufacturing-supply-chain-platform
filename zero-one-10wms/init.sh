@@ -455,9 +455,11 @@ check_java_test() {
 	#   LoadCheckServiceImplDeductTest（wms-j7）锁死复核接线：先加锁读再 UPDATE、
 	#   UPDATE 影响 0 行不记账、重复行只扣一次、oneClickReview 不记账。
 	#   真实加锁与守恒由 S1LedgerMySqlIT / S1AllocateLedgerMySqlIT / S1TransferLedgerMySqlIT /
-	#   S1DeductLedgerMySqlIT 覆盖，它们连真库且连不上就 assumeTrue 整类跳过，
+	#   S1DeductLedgerMySqlIT / S1BackfillMySqlIT 覆盖，它们连真库且连不上就 assumeTrue 整类跳过，
 	#   因此不进本门禁（Skipped>0 会被判假通过）。
-	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,LoadCheckServiceImplDeductTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest,S1DeductLedgerHookTest"
+	#   S1BackfillServiceTest（wms-j6）锁死期初回填的口径与守门：账本没开就整段阻断、
+	#   缺单位/净额非正一律跳过、冻结行（DRIFT_FROZEN）不写、重跑靠幂等键判重放。
+	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,LoadCheckServiceImplDeductTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,S1BackfillServiceTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest,S1DeductLedgerHookTest"
 
 	# F-016 v0.2.1: 运行前清除上次残留的 Surefire XML，防止本次被过滤掉的测试类
 	# 借用旧报告制造「假通过」。只触及 wms-java 下 target/surefire-reports/*.xml。
@@ -512,6 +514,7 @@ check_java_test() {
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*WmToDownGoodsServiceImplDownPickTest.txt \
 "$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*WmToDownGoodsSelectPageTest.txt \
 		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1LotTrustAggregatorTest.txt \
+		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1BackfillServiceTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerPostingTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerServiceTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerMapperSqlTest.txt \
@@ -547,7 +550,7 @@ check_java_test() {
 	done
 	rm -f "$marker"
 	if [ "$missing" = 0 ]; then
-		ok "已确认巡检前置 42 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
+		ok "已确认巡检前置 43 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
 	else
 		fail "巡检前置 Java 测试执行记录不完整（surefire 报告缺失、0 tests 或被跳过）"
 	fi
