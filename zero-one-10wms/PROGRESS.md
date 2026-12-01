@@ -61,41 +61,10 @@
 
 - F-036 渠道映射工程片小节已归档，见 `harness/progress-archive/2026-11-30.md`。
 
-## 本轮 F-037 渠道未映射占比观测（2026-11-30）
+## 2026-11-30 下午至晚上的四节本轮记录（已外置）
 
-- 补上 F-036 的最后一项未覆盖（`unknownRatio` 未进每日聚合）：rollup 与 KPI 面板每行新增 `observations.channelMapping`。
-- 落码：`metrics.py` 增 `OBSERVATION_KEYS` 与 `_channel_mapping()`（0 样本→INSUFFICIENT、缺留痕→UNMEASURED）；`repository.py` 在日计数里并入抽检样本的 `RULE`/`UNKNOWN_SOURCE`/高门槛/已复核统计；`router.py` 把观测提成一等字段并转 camelCase。
-- 口径：观测放在 `metrics.observations` 命名空间，**不挤进 §4.3 的 12 项 KPI**（V018 的 `?&` 断言允许多键）；10% 目标只作提示不参与硬失败。
-- 测试与门禁：新增 10 例（纯函数 7 + 真实 PG 3），既有 12 项断言改为「排除 observations 后仍是 12 项」；全量 **940 passed / 12 skipped**；`init.sh --quick` 53 PASS / 0 FAIL / 1 WARN。
-- 真实 dev：2026-11-29 无批次 → `INSUFFICIENT`（不给 0）；2026-11-30 三个 dev 批次 18 样本 → `unknownRatio=0.333333`、`ruleEvaluated=6`、`configMapEvaluated=12`、`highGateSamples=6`、`reviewed=4`，并带「高于 10% 目标」原因。
-- 未覆盖：前端展示、业务规则集、10% 目标确认、订单级 200 单数据源（TBD-3 仍 INSUFFICIENT）。
-
-## 本轮 M2 跨栈写入点核查与评审输入（2026-11-30 21:1x~21:3x）
-
-- **跨栈只读核查**（Java + C++ + DB 三层，未改任何业务代码）：证据 `harness/evidence/M2-write-point-check-2026-11-30.md` —— `wm_om_qm_i` 仓内 5 个写点 W1~W5、`wm_to_down_goods`/`wm_om_notice_h` 的 T1~T5、C++ 栈 0 命中、DB 侧 7 个存储过程 0 写入 / 0 触发器、`bin_sta` 与 `om_sta` 现状（`bin_sta` 语义已按本节下一小节**分表写死**）。
-- **更正 D2 两处结论**：①「ALLOCATE 本仓无写入点」**错** → 仓内写点 W1 = `waveGen`（`POST /task-confirm/wave` → `update wm_om_qm_i set wave_id=?, bin_sta="N"`）可同事务埋点，仓外插入（无 `INSERT INTO wm_om_qm_i`）走**小时级对账**汇总；②「RELEASE/TRANSFER_REVERT 无埋点载体」**错** → 删除路径 3 条载体 W2/W3/W4（W2 只删 `bin_sta='I'`；W4 硬删不回填 `wm_to_up_goods`、缺撤销原因 → 载体在、语义未闭合）。另更正 `:503` 是事件构造行（真实 UPDATE 在 `:422`/`:439`）、`LoadCheckServiceImpl:132` 改判为 `DEDUCT` 路 A 锚点。
-- **7 份 M2 材料 + 渠道承接文档已同步更正**（影响面清单 / 接口契约 / 状态机 / 测试计划 §7.1 / 附录 F §四 2.1 / 冻结清单 §2.1 §5.2 / 评审议程 §1 §2 §2.1 §3）；归档 `harness/progress-archive/2026-11-30.md` 与预审证据 `harness/evidence/M2-freeze-pre-review.md` §六 已加更正块；**Q2 白名单草案** `harness/plans/M2-om-sta-whitelist-draft.md`（默认拒绝 + 配置化 `md_om_sta_whitelist` + 白名单第 1 项 `复核完成` + 路 A 优先 / 路 B 补录）。
-- **两份对外清单已产出**（可直接发业务/上游）：`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md`（CSV 表头 + 4 项业务交付物 + 5 个口径问题 + 验收 §7.1 ≥95% / §7.2 ≥98%≥99%）、`harness/plans/M2-outbound-02-unit-cost-ref-backfill.md`（3 个先定口径问题 + 需主数据新增列 + A/B/C 分档时限 + 硬门禁 <5%）。实测底数：`md_goods` **无 `unit_cost_ref` 列**（54 列 / dev 3 行）→ 缺失率恒 100%，D6 硬门禁必然不过；**库内无商品单价事实源**；`wm_om_notice_h` **35 列无 `channel_code`** 且 0 行。
-- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（既有缺 cmake 提示）；`feature_list.json` 38 条全 passing、无 in_progress。
-- 未覆盖：本轮**未写任何 M2 实施代码**，Q1~Q5 仍待终签，M3 live 仍禁止；dev `wm_om_qm_i` 仅 4 行、`wm_om_notice_h` 0 行 → 端到端无法验证；TBD-3 第 2 天影子样本待今晚 22:00 计划任务首次自动执行后累积。上两轮小节（D1~D6 裁定落地、影子取证只读化、8 份材料口径对齐）见 `harness/progress-archive/2026-11-30.md` 与 `harness/evidence/F-038.md`。
-
-## 本轮 `bin_sta` 分表写死 + 渠道验收线分两档（2026-11-30 21:4x~21:5x）
-
-- **`bin_sta` 枚举拆开写死**（评审指令：防 F-039 把出库 `I`/`N` 写反）。两表同名列、字母语义不同：
-  - **出库 `wm_om_qm_i`**：`I`=**未分波次/待拣货初值**（上游 INSERT，本仓无写入点，全仓 `set bin_sta='I'` 0 命中）、`N`=**已分波次/待下架**（W1 `waveGen`，`WmOmQmIMapper.xml:7`）、`Y`=**已确认下架**（`TaskConfirmServiceImpl:61,134`；**不是「已上架」**）。
-  - **入库 `wm_in_qm_i`**：`N`=**未上架/待上架**（`AcceptServiceImpl:91`、`ToShelvesServiceImpl:167`）、`I`=**上架中**（本仓无写入点，仅 `NoUpMapper.xml:64,78` 与前端三处展示口径）、`Y`=**已上架**（`ToShelvesServiceImpl:302`，与 PUTAWAY 同事务）。
-  - 出库待下架区间 = `bin_sta IN ('N','I')`（`S1OpsQueryMapper:36,43`、`S1OpsSnapshotVO:43`、视图 `wv_today_stock_move`）→ 与账本 `allocated_outbound_qty` 同源；W2 只删 `'I'`，`'N'` 无取消入口。
-- **落位 6 份材料**：`harness/evidence/M2-write-point-check-2026-11-30.md` §5（重写成分表写死 + 两表对照表）、`M2-five-path-impact-list.md` 新增 **§2.0**（改 §3 为 Q1~Q5）、`M2-appendix-F-revision-draft.md` 表 1 两行 + 新增 **§二.1**、`M2-interface-contract-draft.md` §2.2/§2.3 前置条件、`M2-test-plan-draft.md` §2 造数前置 + §7.1 Q5、`M2-state-machine-draft.md` §7、`M2-freeze-checklist.md` 新增 D2 附则行、`M2-freeze-review-agenda.md` §2/§2.1/§5。
-- **渠道验收线分两档（Q5，评审会顺口定）**：**≥95% = 初版映射规则表准入线（进影子模式）**；**≥98%/≥99% = TBD-3 从影子切硬预留退出线**（v2.3-rc1 §4.2，200 单 + 连续 7 天影子）；「80 单高门槛 → 允许错判 0」两档**数学同源**，不打架。落位：`M2-outbound-01-channel-mapping-rulesheet.md` §7 拆成 **§7.1 初版导入门禁 / §7.2 TBD-3 切硬预留门禁**、`s1-channel-mapping-acceptance.md` 新增 **§5.0 两档验收线**、议程 §2.1 **Q5**。
-- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（唯一 WARN = 既有「缺少 cmake，C++ 只做静态检查，记 runtime_unverified」）。未覆盖：仍未写 M2 实施代码；Q1~Q5 待终签；M3 live 仍禁止。
-
-## 本轮 M2 `file:line` 断言机器复核（2026-11-30 21:5x~22:2x）
-
-- 新增 **断言表** `harness/evidence/M2-write-point-claims.tsv`（29 条：`id / file / line / window / expect / note`）+ **复核器** `harness/tools/verify_m2_claims.py`（三编码兜底读取、窗口匹配、FAIL 即 exit 1）。
-- 复跑：`python harness/tools/verify_m2_claims.py` → **29 PASS / 0 FAIL**（exit 0）；`--verbose` 可打印命中行原文。
-- **首轮 5 条 FAIL 全是材料侧口径问题（源码无误）**，已修正：① `:503` 原写成 `S1OpStateEvent.builder()`，实际 `builder()` 起于 `:500`、`:503` 是 `.action(S1EventType.Action.COMPLETED)`（6 处文档精确化）；② `:422`/`:439` 是两条 `update*` 的**执行行**（方法体在 `:416`/`:432`），断言改为匹配 `updateByGoodsAndOrder`/`updateBatchByGoodsAndOrder`；③ `ToShelvesServiceImpl:266` 是 `if ("Y".equals(item.getBinSta()))` 判定行、`continue` 在 `:267`；④ `LoadCheckServiceImpl` 的 `OM_STA_REVIEWED` 在 `:56`（断言行号写错，材料本身对）。
-- 证据页 `M2-write-point-check-2026-11-30.md` 新增 **§8 机器复核**（工具/断言表/复跑命令/首轮 FAIL 明细 + 「只防行号字面量漂移、不替代语义判断」的边界声明）；议程材料索引新增第 14 项。
-- 门禁：`./init.sh --quick` **53 PASS / 0 FAIL / 1 WARN**（同前，缺 cmake）。未覆盖：复核器只校验断言存在，`om_sta` 终态语义、`RELEASE` 是否真业务释放仍待评审会/上游确认；M2 实施代码仍未写；M3 live 仍禁止。
+- F-037 渠道未映射占比观测、M2 跨栈写入点核查、`bin_sta` 分表写死、`file:line` 断言机器复核
+  → 正文见 `harness/progress-archive/2026-11-30.md`。
 
 ## 本轮 M2 冻结会签（D1~D6 + Q1~Q5）与 F-039 开工（2026-11-30 22:44）
 
@@ -140,3 +109,13 @@
 - **保留取样**：`-Ds1.it.keepSchema=true` 跑完手查，落库为 `physical_qty=0.001`、`lot_trust_level=LEGACY`、`version=1`、流水 `PUTAWAY 0.001 it-runner`，`DATETIME(3)` 毫秒齐；随后 DROP。
 - **仍未验证**：完整 Spring Boot 服务（Nacos/profile）、死锁与 LockWaitTimeout、业务钩子接入、首次建账/对账、`om_sta` 白名单与渠道规则装载——**开关继续保持 false**。
 - 门禁：`./init.sh --quick` 53 PASS / 0 FAIL / 1 WARN（缺 cmake，既有）。下一步：接第一条业务钩子（`ToShelvesServiceImpl.batchShelf` 的 PUTAWAY），在真库上跑通一次"真实单据 → 账本"。
+## 本轮 M2 切片 3：上架（PUTAWAY）钩子接入（2026-12-01 11:1x~11:4x）
+
+- **落点**：`ToShelvesServiceImpl.batchShelf` 里 `wmToUpGoodsMapper.insert(up)`（`:301`）之后、`bin_sta="Y"`（`:307`）之前，调用新增的 `S1PutawayLedgerHook.afterUpGoodsInserted(up)`（`:302-303`），与业务同事务。
+- **三条契约**（都配了用例）：开关关闭（`s1.ledger.enabled=false`）静默跳过只记 debug；口径违规（缺单位/缺数量/算不平）**上抛**让上架一起回滚；幂等键 `UP:<wm_to_up_goods.id>` 重放不二次加量。
+- **映射口径**：`location_code<-kuWeiBianMa`、`pallet_id<-binId`、`batch/pro<-goodsBatch/goodsProData`、单位 `base_unit`（退 `goods_unit`）、数量 `base_goodscount`（退 `goods_qua`）、`warehouse_code` 取新增配置 `s1.ledger.warehouse`（默认 `W01`）。
+- **验证**：模块单测 **44 passed**（新增钩子 5 条）、`wms-common` 53 passed；真库 `S1LedgerMySqlIT` **9 passed**（新增 2 条钩子用例）；门禁 **53 PASS / 0 FAIL / 1 WARN**。
+- **真库取样**（临时 schema，随后已 DROP）：`BALANCE('W01','ON_HAND','IT-LOC-01','',...,'KG','LEGACY',2.500,...,'OK',1)`、`LEDGER(1,'UP:IT-UP-9001','PUTAWAY',2.500,'KG','it-hook','IM-9001')`；同一行喂两次仍 1 条流水、余额仍 2.500。
+- **证据**：`harness/evidence/F-041.md`；`feature_list.json` 新增 **F-041 `passing`**（41 条功能）。
+- **仍未验证**：未在 `zo_wms` 业务表跑真实上架单据（只构造 `WmToUpGoods` 喂钩子）、未起完整服务、多仓未支持、批量上架中途失败未构造用例、其余四条路径未接——**开关继续 false**。
+- 下一步：接 `genWave`（ALLOCATE），把"分波次即占用"也纳入同事务。

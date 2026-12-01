@@ -1,5 +1,6 @@
 package com.zeroone.star.stockln.s1.ledger;
 
+import com.zeroone.star.stockln.entity.WmToUpGoods;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -104,6 +105,7 @@ class S1LedgerMySqlIT {
 
     private static AnnotationConfigApplicationContext context;
     private static S1LedgerService service;
+    private static S1PutawayLedgerHook hook;
     private static JdbcTemplate jdbc;
     private static List<String> zoWmsTablesBefore;
 
@@ -126,6 +128,7 @@ class S1LedgerMySqlIT {
         context.refresh();
 
         service = context.getBean(S1LedgerService.class);
+        hook = context.getBean(S1PutawayLedgerHook.class);
         jdbc = new JdbcTemplate(dataSource);
 
         System.out.println("[IT] MySQL " + serverVersion() + "，schema=" + IT_SCHEMA
@@ -295,6 +298,55 @@ class S1LedgerMySqlIT {
         assertTrue(ex.getMessage().contains("3 位小数"), ex.getMessage());
         assertEquals("0.001", qty("physical_qty"), "被拒的数量不得落库");
         assertEquals(0, ledgerCount("UP:1007-BAD"));
+    }
+
+
+    @Test
+    @DisplayName("上架钩子：wm_to_up_goods 的一行 -> 真库余额 + 1 条 PUTAWAY 流水，重放不二次加量")
+    void hookPostsPutawayThroughRealTables() {
+        WmToUpGoods up = shelfRow();
+        up.setBaseGoodscount("2.5");
+
+        hook.afterUpGoodsInserted(up);
+        hook.afterUpGoodsInserted(up);
+
+        assertEquals("2.500", qty("physical_qty"), "钩子应把上架数量写进余额");
+        assertEquals(1, ledgerCount("UP:IT-UP-9001"), "同一 upGoods 重放不得写第二条流水");
+        assertEquals("PUTAWAY", ledgerText("UP:IT-UP-9001", "op_type"));
+        assertEquals("2.500", ledgerText("UP:IT-UP-9001", "delta_qty"));
+        assertEquals("it-hook", ledgerText("UP:IT-UP-9001", "operator_id"));
+    }
+
+    @Test
+    @DisplayName("上架钩子：缺计量单位时拒绝记账且一行不落")
+    void hookRejectsRowWithoutUnit() {
+        WmToUpGoods up = shelfRow();
+        up.setBaseUnit("");
+        up.setGoodsUnit("");
+
+        S1LedgerViolationException ex = assertThrows(S1LedgerViolationException.class,
+                () -> hook.afterUpGoodsInserted(up));
+        assertTrue(ex.getMessage().contains("计量单位"), ex.getMessage());
+        assertEquals(0, countOf("s1_stock_lot_balance"), "失败的记账不得留下余额行");
+        assertEquals(0, countOf("s1_stock_reservation_ledger"), "失败的记账不得留下流水");
+    }
+
+    private static WmToUpGoods shelfRow() {
+        WmToUpGoods up = new WmToUpGoods();
+        up.setId("IT-UP-9001");
+        up.setKuWeiBianMa(LOCATION);
+        up.setBinId("");
+        up.setCusCode(CUS);
+        up.setGoodsId(GOODS);
+        up.setGoodsBatch(BATCH);
+        up.setGoodsProData(PRO);
+        up.setBaseUnit("KG");
+        up.setGoodsUnit("KG");
+        up.setBaseGoodscount("1");
+        up.setGoodsQua("1");
+        up.setOrderId("IM-9001");
+        up.setCreateBy("it-hook");
+        return up;
     }
 
     // ---------------------------------------------------------------- 命令构造
@@ -535,6 +587,11 @@ class S1LedgerMySqlIT {
         @Bean
         public S1LedgerService s1LedgerService(S1LedgerMapper mapper, S1LedgerProperties properties) {
             return new S1LedgerService(mapper, properties);
+        }
+
+        @Bean
+        public S1PutawayLedgerHook s1PutawayLedgerHook(S1LedgerService service, S1LedgerProperties properties) {
+            return new S1PutawayLedgerHook(service, properties);
         }
     }
 }

@@ -56,6 +56,14 @@ public class S1LedgerProperties {
      */
     private String defaultOperator = "system";
 
+    /**
+     * 单仓部署下的默认仓库编码，作为余额主键 8 列里的 {@code warehouse_code}。
+     *
+     * <p>取值与 {@code s1.event.warehouse} 保持同值（当前 S1 侧按单仓 "W01" 落地）；
+     * 多仓接入时必须改为从单据上取真实仓库，不能再吃这个默认值。</p>
+     */
+    private String warehouse = "W01";
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -78,5 +86,13 @@ public class S1LedgerProperties {
 
     public void setDefaultOperator(String defaultOperator) {
         this.defaultOperator = defaultOperator;
+    }
+
+    public String getWarehouse() {
+        return warehouse;
+    }
+
+    public void setWarehouse(String warehouse) {
+        this.warehouse = warehouse;
     }
 }

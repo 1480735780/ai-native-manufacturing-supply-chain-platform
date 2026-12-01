@@ -396,6 +396,14 @@
 - 三条真库专属坑（单测抓不到）：① `lot_trust_level`/`reconcile_status`/`version` 是 NOT NULL 且 DDL 有默认值，**显式传 null 会覆盖默认** → `zeroOf` 必须填 `LEGACY`/`OK`/`1`；② 同一段 WHERE 片段不能跨方法复用（查询绑 `#{k.*}`、更新绑 `#{r.*}`，混用报 `Parameter 'k' not found`）→ `LOT_WHERE` 与 `LOT_WHERE_ROW` 分开，`S1LedgerMapperSqlTest` 反射守卫；③ 迁移脚本的 `USE` 带反引号，替换正则必须兼容，替换后仍含 `zo_wms` 要拒绝执行。
 - 结果基线：真库 **7 passed**；本模块单测 **39 passed**（18 口径 + 7 编排 + 4 SQL 守卫 + 10 既有 `S1LotTrustAggregatorTest`）。
 
+### M2 第一条业务钩子已接：PUTAWAY（F-041，2026-12-01 11:3x）
+
+- 落点：`ToShelvesServiceImpl.batchShelf` 的 `wmToUpGoodsMapper.insert(up)` 之后、`bin_sta="Y"` 之前（同事务）；钩子类 `...s1.ledger.S1PutawayLedgerHook`。
+- 契约：`s1.ledger.enabled=false` 静默（只 debug）；违规上抛让上架回滚；幂等键 `UP:<wm_to_up_goods.id>`。
+- 映射：库位 `kuWeiBianMa`、托盘 `binId`、单位 `base_unit`→`goods_unit`、数量 `base_goodscount`→`goods_qua`、仓库取 `s1.ledger.warehouse`（默认 `W01`，多仓必须改）。
+- 基线：模块单测 44 passed（含钩子 5）、真库 IT 9 passed。
+- 改 `ToShelvesServiceImpl.java` 这类既有文件时先用 Python 探 `CRLF/LF` 与编码再按原样打补丁（该文件是 CRLF/UTF-8）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

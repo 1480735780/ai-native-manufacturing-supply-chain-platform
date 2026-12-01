@@ -17,6 +17,7 @@ import com.zeroone.star.stockln.entity.ToShelves;
 import com.zeroone.star.stockln.entity.WmToUpGoods;
 import com.zeroone.star.stockln.mapper.MdGoodsMapper;
 import com.zeroone.star.stockln.mapper.ToShelvesMapper;
+import com.zeroone.star.stockln.s1.ledger.S1PutawayLedgerHook;
 import com.zeroone.star.stockln.mapper.WmToUpGoodsMapper;
 import com.zeroone.star.stockln.service.IToShelvesService;
 import org.mapstruct.Mapper;
@@ -43,6 +44,8 @@ public class ToShelvesServiceImpl extends ServiceImpl<ToShelvesMapper, ToShelves
     WmToUpGoodsMapper wmToUpGoodsMapper;
     @Resource
     MdGoodsMapper mdGoodsMapper;
+    @Resource
+    S1PutawayLedgerHook s1PutawayLedgerHook;
 
 
     @Override
@@ -296,6 +299,8 @@ public class ToShelvesServiceImpl extends ServiceImpl<ToShelvesMapper, ToShelves
                 up.setCreateDate(LocalDateTime.now());
                 up.setUpdateDate(LocalDateTime.now());
                 wmToUpGoodsMapper.insert(up);
+                // M2-PUTAWAY：账本记账（s1.ledger.enabled=false 时静默跳过；口径违规让本事务整体回滚）
+                s1PutawayLedgerHook.afterUpGoodsInserted(up);
             }
             UpdateWrapper<ToShelves> updateWrapper = new UpdateWrapper<>();
             updateWrapper.eq("id", item.getId());
