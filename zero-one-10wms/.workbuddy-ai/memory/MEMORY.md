@@ -720,6 +720,13 @@
 - 真库（`wms_agent_scan_test`）已验证：插入与 UPDATE 都被拦，`dry_run`/`disabled` 不受限。
 - **Java 侧没有任何代码读 `execution_mode`**：真实放行仍由 `s1.m3.write-enabled` 决定，PG 约束只守 PG 侧表。
 
+### 能力开关写入路径（F-072，2026-12-02）
+
+1. `agent_s1_capability_switches` 与 `_audits` 两张表长期无人写；写入路径现已补在 `wms-agent/app/s1/capability_switch.py`（`PostgresCapabilitySwitchStore`）。
+2. 变更与审计必须同事务：`UPDATE` 后立刻 `INSERT ... RETURNING audit_id`；无变化时不写空审计。
+3. `live` 由数据库约束 `chk_s1_live_requires_ready` 兜底（`V019__s1_capability_switches.up.sql:17`），调用方不需要预检 `maturity_stage`。
+4. `MODES/STAGES/OPERATOR_TYPES` 在触库前校验，错误码 `ERROR_*` 可判别。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

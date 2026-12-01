@@ -304,3 +304,8 @@ Outbox 的取消与人工裁决是写动作（RETRY_ONCE 会把已停止的通�
 ## F-071 M3 放行闸门：能力开关的 live 守卫真库验证
 
 `execution_mode = live` 必须有 `maturity_stage = ready` 兜底，这条数据库约束在真库里确实生效（含 UPDATE 路径）；`dry_run`/`disabled` 不受限制。放行闸门的第一道确认可用。
+
+## F-072 能力开关写入路径：改 execution_mode 必须留审计
+
+调整某个仓的能力开关时，系统在同一事务里写下变更前后状态、操作人与依据；
+把开关推到 `live` 而成熟度不是 `ready` 会被数据库拒绝，且失败时不会留下半条审计。
