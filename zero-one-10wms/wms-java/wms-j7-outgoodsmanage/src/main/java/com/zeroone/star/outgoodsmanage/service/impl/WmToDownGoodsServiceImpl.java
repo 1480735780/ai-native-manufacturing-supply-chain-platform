@@ -17,6 +17,7 @@ import com.zeroone.star.outgoodsmanage.entity.MvCus;
 import com.zeroone.star.outgoodsmanage.entity.WmToDownGoods;
 import com.zeroone.star.outgoodsmanage.mapper.MvCusMapper;
 import com.zeroone.star.outgoodsmanage.mapper.WmToDownGoodsMapper;
+import com.zeroone.star.outgoodsmanage.s1.ledger.S1TransferLedgerHook;
 import com.zeroone.star.outgoodsmanage.service.IWmToDownGoodsService;
 import com.zeroone.star.outgoodsmanage.util.ExcelStyleUtils;
 import com.zeroone.star.project.components.easyexcel.EasyExcelComponent;
@@ -91,6 +92,13 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
 
     @Resource
     private S1EventProperties s1EventProperties;
+
+    /**
+     * M2 账本：下架即搬运（{@code TRANSFER_OUT} + {@code TRANSFER_IN}）。
+     * 开关默认关闭时钩子静默跳过，不影响下架作业本身。
+     */
+    @Resource
+    private S1TransferLedgerHook s1TransferLedgerHook;
 
     @Override
     public JsonVO<AdPickDeatilVO> setectOneDeatil(String id) {
@@ -454,6 +462,13 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
      * 落到 {@code biz_key_raw} 尾段留档，既能让后续口径核验有据可查，也能避免
      * 「同一行先置 A 再置 B」时第二次被唯一键误判成重复上报而丢弃。</p>
      *
+     * <p><b>M2 账本</b>：同一个「真实跃迁」判定之后追加一次搬运记账（{@code TRANSFER_OUT} +
+     * {@code TRANSFER_IN}），但<b>只在该行的基本单位数量真的变了时才搬</b>。事件层把
+     * {@code down_sta} 单独变化也当成真实跃迁（那是作业状态留档），而库存搬运必须看数量：
+     * {@code afterBaseGoodscount} 在未提交时沿用 before 值，若照它搬运，一次纯状态跃迁
+     * 就会把整批货搬进在途桶。记账与事件同事务：第二条流水抛异常会把事件、业务 UPDATE
+     * 一起回滚。</p>
+     *
      * @param beforeRows 加锁读出的下架明细（更新前）
      * @param dtos       本次提交的定位键与目标值
      * @return 实际写入的事件条数（重复提交、开关关闭、降级丢弃均不计入）
@@ -513,6 +528,15 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
                     .build();
             if (s1EventWriter.append(event) == S1OpsStateEventWriter.Outcome.WRITTEN) {
                 written++;
+            }
+
+            // M2 账本：只有「基本单位数量真的变了」才搬运。事件层把 down_sta 单独变化也算真实跃迁
+            // （那是作业状态留档），但库存搬运必须看数量：afterBaseGoodscount 在未提交时沿用
+            // before 值，若照它搬运，一次纯状态跃迁就会把整批货搬进在途桶。
+            boolean qtyChanged = !StrUtil.equals(afterBaseGoodscount, row.getBaseGoodscount());
+            if (qtyChanged) {
+                // 与事件同事务：第二条流水抛异常会把事件、业务 UPDATE 一起回滚。
+                s1TransferLedgerHook.afterDownPick(row, afterBaseGoodscount, s1ActorResolver.currentUserKey());
             }
         }
         return written;

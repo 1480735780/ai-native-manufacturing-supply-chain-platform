@@ -2,6 +2,7 @@ package com.zeroone.star.outgoodsmanage.service.impl;
 
 import com.zeroone.star.outgoodsmanage.entity.WmToDownGoods;
 import com.zeroone.star.outgoodsmanage.mapper.WmToDownGoodsMapper;
+import com.zeroone.star.outgoodsmanage.s1.ledger.S1TransferLedgerHook;
 import com.zeroone.star.project.dto.j7.adpick.AdPickModifyBaseDTO;
 import com.zeroone.star.project.dto.j7.adpick.AdPickModifyDTO;
 import com.zeroone.star.project.s1.event.S1ActorResolver;
@@ -23,10 +24,12 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -52,6 +55,7 @@ class WmToDownGoodsServiceImplDownPickTest {
     private WmToDownGoodsMapper mapper;
     private S1OpsStateEventWriter eventWriter;
     private S1ActorResolver actorResolver;
+    private S1TransferLedgerHook transferLedgerHook;
 
     @BeforeEach
     void setUp() {
@@ -59,10 +63,14 @@ class WmToDownGoodsServiceImplDownPickTest {
         mapper = mock(WmToDownGoodsMapper.class);
         eventWriter = mock(S1OpsStateEventWriter.class);
         actorResolver = mock(S1ActorResolver.class);
+        transferLedgerHook = mock(S1TransferLedgerHook.class);
         ReflectionTestUtils.setField(service, "wmToDownGoodsMapper", mapper);
         ReflectionTestUtils.setField(service, "s1EventWriter", eventWriter);
         ReflectionTestUtils.setField(service, "s1ActorResolver", actorResolver);
         ReflectionTestUtils.setField(service, "s1EventProperties", new S1EventProperties());
+        // M2 账本：下架即搬运。本类只验事件埋点，账本搬运由 S1TransferLedgerHookTest /
+        // S1TransferLedgerMySqlIT 覆盖，这里用 mock 把两者隔开。
+        ReflectionTestUtils.setField(service, "s1TransferLedgerHook", transferLedgerHook);
 
         when(actorResolver.currentUserKey()).thenReturn("cg01");
         when(eventWriter.nextAttemptSeq(anyString(), anyString(), anyString(), anyString())).thenReturn(1);
@@ -204,6 +212,61 @@ class WmToDownGoodsServiceImplDownPickTest {
 
         verify(mapper, never()).selectByGoodsAndOrderForUpdate(anyList());
         verify(eventWriter, never()).append(any(S1OpStateEvent.class));
+    }
+
+    // ---------------------------------------------------------------- M2 账本搬运
+
+    @Test
+    @DisplayName("数量真的变了才搬运：调用钩子并带上更新后的基本单位数量")
+    void transferIsInvokedWhenQuantityChanges() {
+        when(mapper.selectByGoodsAndOrderForUpdate(anyList()))
+                .thenReturn(Collections.singletonList(beforeRow("10", "N", "10.000")));
+        when(mapper.updateByGoodsAndOrder(any(AdPickModifyDTO.class))).thenReturn(1);
+
+        assertTrue(service.modifyAdPick(request("12", null, "12.000")));
+
+        ArgumentCaptor<WmToDownGoods> rowCaptor = ArgumentCaptor.forClass(WmToDownGoods.class);
+        verify(transferLedgerHook).afterDownPick(rowCaptor.capture(), eq("12.000"), eq("cg01"));
+        assertEquals("TD-1", rowCaptor.getValue().getId());
+    }
+
+    @Test
+    @DisplayName("只改 down_sta 不搬运：数量未提交时不得把整批货搬进在途桶")
+    void transferIsSkippedOnStatusOnlyTransition() {
+        when(mapper.selectByGoodsAndOrderForUpdate(anyList()))
+                .thenReturn(Collections.singletonList(beforeRow("12", "N", "12.000")));
+        when(mapper.updateByGoodsAndOrder(any(AdPickModifyDTO.class))).thenReturn(1);
+
+        service.modifyAdPick(request(null, "DONE", null));
+
+        // 事件照写（状态跃迁是作业留档），但账本一行不动。
+        verify(eventWriter).append(any(S1OpStateEvent.class));
+        verify(transferLedgerHook, never()).afterDownPick(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("重复提交同样的值：既不写事件也不搬运")
+    void transferIsSkippedWhenNothingChanges() {
+        when(mapper.selectByGoodsAndOrderForUpdate(anyList()))
+                .thenReturn(Collections.singletonList(beforeRow("12", "N", "12.000")));
+        when(mapper.updateByGoodsAndOrder(any(AdPickModifyDTO.class))).thenReturn(1);
+
+        service.modifyAdPick(request("12", null, "12.000"));
+
+        verify(transferLedgerHook, never()).afterDownPick(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("搬运抛异常必须穿透，不能吞掉留下「事件写了、货没搬」")
+    void transferFailurePropagates() {
+        when(mapper.selectByGoodsAndOrderForUpdate(anyList()))
+                .thenReturn(Collections.singletonList(beforeRow("10", "N", "10.000")));
+        when(mapper.updateByGoodsAndOrder(any(AdPickModifyDTO.class))).thenReturn(1);
+        when(transferLedgerHook.afterDownPick(any(), any(), any()))
+                .thenThrow(new com.zeroone.star.project.s1.ledger.S1LedgerViolationException("占用量超过实物量"));
+
+        assertThrows(com.zeroone.star.project.s1.ledger.S1LedgerViolationException.class,
+                () -> service.modifyAdPick(request("12", null, "12.000")));
     }
 
     private WmToDownGoods beforeRow(String goodsQuaok, String downSta, String baseGoodscount) {

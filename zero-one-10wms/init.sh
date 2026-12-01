@@ -447,10 +447,12 @@ check_java_test() {
 	#   M2 账本（F-039~F-042）四条：S1LedgerPostingTest/S1LedgerServiceTest/S1LedgerMapperSqlTest
 	#   锁死数量口径、幂等键重放、CAS 与 SQL 形状（M2 把账本从 wms-j6 上移到 wms-common，
 	#   因为 j7/j8 只依赖 wms-common，跨模块记账必须在 common 才能同事务）；
-	#   S1PutawayLedgerHookTest / S1AllocateLedgerHookTest 锁死两条真实写点的映射口径与三条契约
-	#   （开关关闭静默 / 口径违规上抛 / 幂等键固定）。真实加锁与守恒由 S1LedgerMySqlIT 覆盖，
-	#   它连真库且连不上就 assumeTrue 整类跳过，因此不进本门禁（Skipped>0 会被判假通过）。
-	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest"
+	#   S1PutawayLedgerHookTest / S1AllocateLedgerHookTest / S1TransferLedgerHookTest 锁死三条真实
+	#   写点的映射口径与三条契约（开关关闭静默 / 口径违规上抛 / 幂等键固定）。
+	#   S1TransferLedgerHookTest 额外锁死「先 OUT 后 IN」的加锁顺序与「纯状态跃迁不搬运」。
+	#   真实加锁与守恒由 S1LedgerMySqlIT / S1AllocateLedgerMySqlIT / S1TransferLedgerMySqlIT 覆盖，
+	#   它们连真库且连不上就 assumeTrue 整类跳过，因此不进本门禁（Skipped>0 会被判假通过）。
+	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest"
 
 	# F-016 v0.2.1: 运行前清除上次残留的 Surefire XML，防止本次被过滤掉的测试类
 	# 借用旧报告制造「假通过」。只触及 wms-java 下 target/surefire-reports/*.xml。
@@ -510,6 +512,7 @@ check_java_test() {
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerMapperSqlTest.txt \
 		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1PutawayLedgerHookTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1AllocateLedgerHookTest.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1TransferLedgerHookTest.txt \
 		"$ROOT/wms-java/wms-j5-basezl/target/surefire-reports/"*GoodsContractTest.txt; do
 		# shellcheck disable=SC2086
 		found=$(ls $report 2>/dev/null | head -n 1)
@@ -537,7 +540,7 @@ check_java_test() {
 	done
 	rm -f "$marker"
 	if [ "$missing" = 0 ]; then
-		ok "已确认巡检前置 39 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
+		ok "已确认巡检前置 40 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
 	else
 		fail "巡检前置 Java 测试执行记录不完整（surefire 报告缺失、0 tests 或被跳过）"
 	fi

@@ -418,6 +418,21 @@
 - 基线：`S1AllocateLedgerHookTest` 11、wms-common 账本 29、`S1PutawayLedgerHookTest` 5、`S1LedgerMySqlIT` 9、`S1AllocateLedgerMySqlIT` 5（临时 schema `s1_alloc_it`）；门禁 **39 类 76 tests**。
 - **真实 MySQL 可达**：`192.168.89.128:3306`（root/123456，MySQL 8.0.20），本机 3306 无 MySQL。IT 类名以 `IT` 结尾，surefire 默认不选，**不进 `init.sh` 门禁**（Skipped>0 会被判假通过）。
 
+### M2 TRANSFER_OUT + TRANSFER_IN 钩子（F-043，2026-12-01 13:0x~13:2x）
+
+- **落点**：`WmToDownGoodsServiceImpl.appendDownPickEvents`（`modifyAdPick:422` 与 `modifyAdPickList:439` 共用）。两条入口都已有 `@Transactional(rollbackFor = Exception.class)`，账本以 `REQUIRED` 加入同一事务；第二条流水抛异常会连事件与第一条流水一起回滚。
+- **事件层与账本层必须分叉判定（本片修掉的真实缺陷）**：`appendDownPickEvents` 的「真实跃迁」是三字段任一变了（`goods_quaok` / `down_sta` / `base_goodscount`），**只改 `down_sta` 时 `afterBaseGoodscount` 沿用 before 值（非空）**，钩子会看到正数就把整批货搬进在途桶。账本触发条件必须收窄为 `!StrUtil.equals(afterBaseGoodscount, row.getBaseGoodscount())`。接线后既有 `WmToDownGoodsServiceImplDownPickTest` 立刻 NPE，正是因为测试没注入钩子——**这条既有测试是防线，别绕过它**。
+- **映射口径（与 ALLOCATE 不同）**：`location_code ← ku_wei_bian_ma`、`pallet_id ← bin_id_from`（**源托盘码，不是 `bin_id_to`**）、`order_id ← order_id`；幂等键 `TRANSFER_OUT/IN:wm_to_down_goods:<id>` 成对。
+- **加锁顺序固定 `ON_HAND` → `IN_TRANSIT`**（先 OUT 后 IN）。后续 `TRANSFER_REVERT` / `DEDUCT` 若同时碰两桶必须沿用，否则与并发下架构成锁序反转。
+- **必须先 ALLOCATE 再 TRANSFER_OUT**：`S1LedgerPosting` 的 `TRANSFER_OUT` 同时 `physical -= q` 与 `allocated -= q`，没有占用的行直接下架会把 `allocated` 扣成负数被 `checkNonNegative` 拦下。真库 IT 必须先 `putaway()` 再 `allocate()`。
+- **数量只认 `base_goodscount`，绝不拿 `goods_quaok`**（后者是 `goods_unit` 箱口径）。
+- **`down_sta` 无枚举约束**（`varchar(32)`），本仓没有任何「下架完成」字面量定义，故与既有事件口径一致「只认跃迁不认完成」；Q2 白名单落地后需补「非完成态不搬运」。
+- **与冻结清单的偏离（待会签）**：`M2-freeze-checklist.md:18`（1.2）写 `IN_TRANSIT` 的 `location_code='IN_TRANSIT'`、`pallet_id` 取 `bin_id_to`/`order_id`；本片沿用 j6 `S1LedgerMySqlIT` 既有实现（两桶只差 `storage_bucket`，其余 7 列相同），避免 j6 与 j7 对同一主键产生两套理解。
+- **surefire 坑**：`-Dtest=A+B` 会被当正则、匹配 0 个类且 `failIfNoSpecifiedTests=false` 时**直接 BUILD SUCCESS（假绿）**。多个类必须逗号分隔：`-Dtest=WmToDownGoodsServiceImplDownPickTest,S1TransferLedgerHookTest`。
+- **IT 断言坑**：断言「流水表 0 行」会被前置 `putaway()` 的 PUTAWAY 流水打脸，必须按 `bizIdemKey` 精确计数。
+- 基线：`S1TransferLedgerHookTest` 17、`WmToDownGoodsServiceImplDownPickTest` 13、`S1TransferLedgerMySqlIT` 6（临时 schema `s1_transfer_it`）；门禁 **40 类 97 tests**。
+- **dev 库无可用真实单据**：`wm_to_down_goods` 46 行中 `base_goodscount` 全空、`down_sta` 全 null、42 行缺 `ku_wei_bian_ma`/`base_unit`/`goods_id`/`cus_code`/`bin_id_from`；`wm_om_qm_i` 4 行的对应列也全空。真实链路验证只能靠 IT 自造数据。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

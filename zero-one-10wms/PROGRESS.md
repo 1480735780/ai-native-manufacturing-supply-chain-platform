@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-01
-- 登记队列：**42 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **39 类 76 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1150, endpoints=353, baseline=349, newDeclared=4, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**43 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **40 类 97 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1151, endpoints=353, baseline=349, newDeclared=4, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -132,3 +132,16 @@
 - **证据**：`harness/evidence/F-042.md`（含「与冻结文档『账本归属 wms-j6』的显式偏离」说明）；`feature_list.json` 新增 **F-042 `passing`**（42 条）。
 - **仍未验证**：未走 `POST /task-confirm/wave` 真实 HTTP 链路（只构造 `WmOmQmI` 喂钩子）；**未起完整 Spring Boot 服务**——`@MapperScan` 漏列会导致 j7 启动即失败，这是本片最大未验证点；并发分波次未压测；`waveGen` 的既有缺陷（UPDATE 无 `bin_sta` 过滤，会把 `Y` 改回 `N`）未修，只由账本侧守住；多仓未支持；其余五条路径仍未接——**开关继续 false**。
 - 下一步：接 RELEASE（W2/W3/W4 载体）与 TRANSFER_OUT/IN（`WmToDownGoodsServiceImpl:422/439`），同一套模板；随后是期初回填 + 小时级三方对账。
+
+## 本轮 M2 切片 5：下架（TRANSFER_OUT + TRANSFER_IN）钩子接入（2026-12-01 13:0x~13:2x）
+
+- **落点**：`WmToDownGoodsServiceImpl.appendDownPickEvents`（`modifyAdPick:422` 与 `modifyAdPickList:439` 共用的跃迁钩子），两条入口都已有 `@Transactional(rollbackFor = Exception.class)`，账本以 `REQUIRED` 加入同一事务。事件埋点与账本搬运共用同一处「真实跃迁」判定，避免「事件说跃迁了、账本没动」。
+- **本片发现并修掉一个真实缺陷**：首版把钩子无条件挂在「真实跃迁」之后，而该判定是「三字段任一变了」——**只改 `down_sta` 时 `afterBaseGoodscount` 沿用 before 值（非空），钩子看到正数就把整批货搬进在途桶**。既有 `WmToDownGoodsServiceImplDownPickTest` 一接线就 NPE 暴露出来。修法：账本触发条件收窄为 `!StrUtil.equals(afterBaseGoodscount, row.getBaseGoodscount())`，事件层语义不变。新增 4 条用例锁死分叉（数量变→搬、只改状态→不搬、同值→不搬、异常→穿透）。
+- **四条契约**：开关关闭静默跳过；口径违规**上抛**让下架整体回滚；幂等键 `TRANSFER_OUT/IN:wm_to_down_goods:<id>` 各自命中即重放；只改状态不搬货。
+- **映射口径**：`location_code<-ku_wei_bian_ma`、`pallet_id<-bin_id_from`（**源托盘码，不是 `bin_id_to`**）、`order_id<-order_id`；**加锁顺序固定 `ON_HAND` → `IN_TRANSIT`**（先 OUT 后 IN），后续 TRANSFER_REVERT/DEDUCT 必须沿用，否则与并发下架构成锁序反转。数量只认 `base_goodscount`，绝不拿 `goods_quaok`（那是 `goods_unit` 口径）。
+- **验证**：`S1TransferLedgerHookTest` **17 passed**；`WmToDownGoodsServiceImplDownPickTest` **13 passed**（含新增 4 条）；真库 `S1TransferLedgerMySqlIT`（临时 schema `s1_transfer_it`）**6 passed**（MySQL 8.0.20，含双边原子性回滚用例）；`./init.sh --java-test` **40 类 97 tests 全绿**；`./init.sh --quick` **PASS**（Java files=1151）。
+- **真库取样**（随后 DROP）：在库 `physical=0.000`、在途 `physical=20.000`，两条流水 `TRANSFER_OUT 20.000 ON_HAND` / `TRANSFER_IN 20.000 IN_TRANSIT`；**在库 + 在途 = 搬前在库，总量守恒（I-2）**；`allocated` 随 OUT 一并归零。
+- **证据**：`harness/evidence/F-043.md`（含「与冻结清单 1.2 的偏离」——`IN_TRANSIT` 的 `location_code`/`pallet_id` 沿用 j6 既有实现而非按字面分叉，**需会签裁定**）；`feature_list.json` 新增 **F-043 `passing`**（43 条）。
+- **仍未验证**：未走真实 HTTP 链路（只构造 `WmToDownGoods` 喂钩子）；未起完整服务；并发下架未压测（P-4 零死锁未采集）；`down_sta` 完成态无定义，与既有事件口径一致「只认跃迁不认完成」，Q2 白名单落地后需补「非完成态不搬运」用例；**dev 库无可用真实单据**（`wm_to_down_goods` 46 行 `base_goodscount` 全空、`down_sta` 全 null、42 行缺关键列）——这正是 m00001 所列「数据源缺列/缺量」的直接体现。
+- 下一步：接 RELEASE（W2/W3/W4 载体，语义未闭合需先定 Q3）或 DEDUCT（`LoadCheckMapper.xml:5-16` 一键复核 + j8 回单白名单）；随后是期初回填 + 小时级三方对账。
+
