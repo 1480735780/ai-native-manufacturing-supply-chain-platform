@@ -727,6 +727,12 @@
 3. `live` 由数据库约束 `chk_s1_live_requires_ready` 兜底（`V019__s1_capability_switches.up.sql:17`），调用方不需要预检 `maturity_stage`。
 4. `MODES/STAGES/OPERATOR_TYPES` 在触库前校验，错误码 `ERROR_*` 可判别。
 
+### 执行前策略复核（F-073，2026-12-02）
+
+1. §6.5 的双态要求此前只有第一态：`card_service.evaluate(..., policy_hash=...)` 记下指纹，但没有执行前复核。
+2. 复核逻辑集中在新模块 `wms-agent/app/s1/policy_guard.py`（`check_policy` / `require_policy`），不重算策略、不读库。
+3. 非 live 模式不拦演练，但结果仍带两个指纹；任一指纹缺失一律 `REDECIDE`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
