@@ -1,18 +1,17 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-01",
+  "updated_at": "2026-12-02",
   "rules": {
     "single_in_progress": true,
     "passing_requires_evidence": true,
     "allowed_status": ["not_started","in_progress","blocked","passing"],
     "allowed_verification_level": ["not_started","static_pass","runtime_unverified","e2e_pass","blocked","unit_pass"],
     "rule": "同一时间只能有一个 in_progress；passing 必须有 evidence；C++ 没有运行时证据时 verification_level 只能是 static_pass，并注明 runtime_unverified。unit_pass 表示仅单元/契约测试通过，不代表运行时或端到端通过。",
-    "priority_rule": "priority 为唯一连续执行序号，数值小者先做；features 数组按 id 升序排列，排序键是 priority。已 passing 的条目保留历史序号，不参与未完成项排序。2026-11-24 起异常巡检前置项 F-014 与实现项 F-015 排在传统功能队列之前；F-002/F-003/F-004 后移为 13/14/15。",
-    "agent_track_order_ref": "harness/feature-list-order.json"
+    "agent_track_order_ref": "harness/feature-list-order.json",
+    "priority_rule_ref": "harness/feature-list-rules.md"
   },
   "source_of_truth": ["zero-one-10wms/documents/01、项目计划/版本计划.emmx","父仓库《差距分析与补齐规划》报告","zero-one-10wms/documents/07、AI-Agent化/技术选型ADR.md","zero-one-10wms/documents/07、AI-Agent化/工具清单.md","zero-one-10wms/PROGRESS.md","zero-one-10wms/.workbuddy-ai/memory/MEMORY.md"],
   "next_candidate": "",
-  "_template": {"id":"F-XXX","priority":99,"area":"","title":"","user_visible_behavior":"","status":"not_started","verification_level":"not_started","evidence":["harness/evidence/F-XXX.md"],"evidence_file":"harness/evidence/F-XXX.md"},
   "evidence_policy": "已结项功能（passing/blocked）的验证步骤、验证证据与长备注全文外置到 harness/evidence/<ID>.md；feature_list.json 只保留状态字段与一行摘要，evidence 数组的唯一元素就是该文件的指针，不再重复写同值的 verification / notes。in_progress 功能与 next_candidate 功能的验证步骤保留在 feature_list.json 内。",
   "features": [
     {"id":"F-001","priority":1,"area":"harness","title":"建立可执行的初始化、状态与验证入口","user_visible_behavior":"新会话在 Git Bash 执行 zero-one-10wms/init.sh --quick 后，","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-001.md"],"evidence_file":"harness/evidence/F-001.md"},
@@ -66,7 +65,9 @@
     {"id":"F-049","priority":49,"area":"ai-agent","title":"S1 M3 前置 1：统一幂等查询端点（只读对账，NOT_FOUND 在途可重试）","user_visible_behavior":"GET /stock/s1/idempotency/{key} 回答“这个键现在怎么样了”：SUCCEEDED 返缓存响应、COMPENSATED 停止推进、COMMITTED_PENDING_RESP 可退避重试、只有失败表有记录返 FAILED_TERMINAL、两表都没有返 NOT_FOUND（已回滚或在途，必须原键+新 jti 重试）；表未建返 503 而不是伪装成 NOT_FOUND。详见 F-049.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-049.md"],"evidence_file":"harness/evidence/F-049.md","updated_at":"2026-12-01"},
     {"id":"F-050","priority":50,"area":"ai-agent","title":"S1 M3 前置 2：通知 Outbox 状态机（PENDING/SENDING/SENT/CANCELLED/MANUAL_CHECK/DEAD）","user_visible_behavior":"通知先落 Outbox 再由 worker 幂等投递：SKIP LOCKED 抢占、租约 + fencing_token 双条件回写；可重试失败按 30/60/120/240s 退避重试 5 次后转 DEAD，确定性失败直接 DEAD；租约过期（发信中途崩溃）一律转 MANUAL_CHECK 绝不自动重试，须人工带证据裁决 RETRY_ONCE（递增 token）或 ABANDON；/cancel 只对 PENDING 生效。详见 F-050.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-050.md"],"evidence_file":"harness/evidence/F-050.md","updated_at":"2026-12-01"},
     {"id":"F-051","priority":51,"area":"ai-agent","title":"S1 M3 前置 3：跨库补偿异步对账（S1CompensationReconciler，60s 收敛）","user_visible_behavior":"补偿做在 MySQL、状态记在 PG，两边会错开：对账器每 60 秒拿 comp:{exec_id}:{step_seq} 去问幂等端点，全部步骤都收敛才把执行从 COMPENSATING 推到 COMPENSATED；NOT_FOUND 与 COMMITTED_PENDING_RESP 只等待，终态失败与认不出的状态写卡死证据并升级、绝不动执行状态；没有步骤事实时不猜。另给只读守卫 GET /s1/executions/{id}/guard，只有 PARTIAL_FAILED 可恢复，COMPENSATED 等一律给出不可恢复原因。详见 F-051.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-051.md"],"updated_at":"2026-12-01"},
-    {"id":"F-052","priority":52,"area":"ai-agent","title":"S1 M3 首个真实写端点：外包派工 OUTSOURCE_CALL（票据 + 幂等门闩 + 可逆补偿）","user_visible_behavior":"外包派工第一次把「一次性票据 → 幂等门闩 → 业务表写 → 可逆补偿」串成一条链：同一执行重复派工被 uk_outsource_exec 在数据库层拒绝、重试回放首次响应、补偿只影响 DISPATCHED 行且已撤销按幂等成功返回 executed=false；默认 s1.m3.write-enabled=false，两个端点都能演练但一行业务数据都不写。详见 F-052.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-052.md"],"updated_at":"2026-12-01"},
-    {"id":"F-053","priority":53,"area":"ai-agent","title":"S1 协议测试 1/2（账本侧）：并发撞键、锁等待超时与 NOT_FOUND 在途重试","user_visible_behavior":"两个线程同时用同一个幂等键打进来时，只有一条业务记录落库、败者拿到与首次逐字节相同的响应；账本行被别的事务锁住超过等待时间返回 409 而不是 500，调用方据此知道可以原键重试；首事务未提交时对账看不到门闩行（这就是 NOT_FOUND），按原键重试只会回放、不会产生第二次业务写；已补偿、终态失败、请求指纹不一致三种情况一律拒绝重放。详见 F-053.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-053.md"],"updated_at":"2026-12-02"}
-  ]
+    {"id":"F-052","priority":52,"area":"ai-agent","title":"S1 M3 首个真实写端点：外包派工 OUTSOURCE_CALL（票据 + 幂等门闩 + 可逆补偿）","user_visible_behavior":"外包派工第一次把「一次性票据 → 幂等门闩 → 业务表写 → 可逆补偿」串成一条链：同一执行重复派工被 uk_outsource_exec 在数据库层拒绝、重试回放首次响应、补偿只影响 DISPATCHED 行且已撤销按幂等成功返回 executed=false；默认 s1.m3.write-enabled=false，两个端点都能演练但一行业务数据都不写。详见 F-052.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-052.md"],"updated_at":"2026-12-01"},
+    {"id":"F-053","priority":53,"area":"ai-agent","title":"S1 协议测试 1/2（账本侧）：并发撞键、锁等待超时与 NOT_FOUND 在途重试","user_visible_behavior":"两个线程同时用同一个幂等键打进来时，只有一条业务记录落库、败者拿到与首次逐字节相同的响应；账本行被别的事务锁住超过等待时间返回 409 而不是 500，调用方据此知道可以原键重试；首事务未提交时对账看不到门闩行（这就是 NOT_FOUND），按原键重试只会回放、不会产生第二次业务写；已补偿、终态失败、请求指纹不一致三种情况一律拒绝重放。详见 F-053.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-053.md"],"updated_at":"2026-12-02"},
+    {"id":"F-054","priority":54,"area":"ai-agent","title":"S1 M3 Saga 步骤写入路径：agent_s1_execution_steps 生命周期","user_visible_behavior":"外包派工第一次把「一次性票据 → 幂等门闩 → 业务表写 → 可逆补偿」串成一条链：同一执行重复派工被 uk_outsource_exec 在数据库层拒绝、重试回放首次响应、补偿只影响 DISPATCHED 行且已撤销按幂等成功返回 executed=false；默认 s1.m3.write-enabled=false，两个端点都能演练但一行业务数据都不写。详见 F-054.md","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-054.md"],"updated_at":"2026-12-02"}
+  ],
+  "template_ref": "harness/feature-list-rules.md"
 }

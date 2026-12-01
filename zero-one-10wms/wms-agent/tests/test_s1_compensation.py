@@ -273,6 +273,33 @@ async def test_reconciler_prefers_step_idempotency_key() -> None:
     assert lookup.keys == ["comp:EXEC-1:1"]
 
 
+async def test_reconciler_ignores_forward_key_stored_on_step() -> None:
+    # 步骤行存的是正向键（{exec}:{seq}），对账要问的是补偿键。混用会把正向的
+    # SUCCEEDED 读成「补偿已落地」——状态对了，事没做。
+    reader = _FakeReader([_execution(steps=(_step(1, key="EXEC-1:1"),))])
+    lookup = _FakeLookup(
+        {"EXEC-1:1": _view("SUCCEEDED"), "comp:EXEC-1:1": _view("COMMITTED_PENDING_RESP")}
+    )
+    writer = _FakeWriter()
+    report = await S1CompensationReconciler(reader, lookup, writer).run_once()
+
+    assert lookup.keys == ["comp:EXEC-1:1"]
+    assert report.converged == 0
+    assert writer.converged == []
+
+
+async def test_forward_success_cannot_fake_convergence() -> None:
+    # 只有正向记录落地、补偿根本没发起：哪怕它读到 SUCCEEDED 也不许收敛。
+    reader = _FakeReader([_execution(steps=(_step(1, key="EXEC-1:1"),))])
+    lookup = _FakeLookup({"EXEC-1:1": _view("SUCCEEDED")})
+    writer = _FakeWriter()
+    report = await S1CompensationReconciler(reader, lookup, writer).run_once()
+
+    assert report.converged == 0
+    assert report.waiting == 1
+    assert writer.converged == []
+
+
 async def test_reconciler_cas_loss_counts_as_waiting() -> None:
     reader = _FakeReader([_execution(steps=(_step(1),))])
     lookup = _FakeLookup({"comp:EXEC-1:1": _view("COMPENSATED")})

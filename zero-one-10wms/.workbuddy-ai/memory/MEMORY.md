@@ -563,6 +563,17 @@
 - 真库 IT 不进 `./init.sh --java-test` 门禁清单（与 F-052 的 IT 一致）；跑法固定为 `mvn -o -pl wms-j7-outgoodsmanage -am -DskipTests=false -Dtest=<IT类名> -DfailIfNoTests=false test`。
 - `S1IdempotencyGate` 是**首个被测的门闩类**：F-052 的单测把门闩 mock 掉只验切面顺序，任何「门闩语义正确」的结论此前都无直接测试支撑。
 
+### M3 Saga 步骤写入路径（F-054，2026-12-02 00:4x~01:3x）
+
+- `agent_s1_execution_steps` 长期没有写入方，导致补偿对账只能 `ESCALATE NO_STEP_FACTS`；F-054 新增 `wms-agent/app/s1/execution_steps.py`（`begin/succeed/fail/mark_partial_failed/mark_compensating/steps`）。
+- 步骤行 `idempotency_key` 存**正向键** `{exec}:{seq}`（没有 `fwd:` 前缀，与 `S1IdempotencyKeys.forwardKey` 一致）；补偿键 `comp:{exec}:{seq}` 只在发起补偿后才存在。
+- **查键必须用 `step_lookup_key`**：只采信带 `comp:` 前缀的存储值，其余按步骤号重新推导。原实现「先信存储值」会读到正向 `SUCCEEDED`，而 `CONVERGED_STATES` 含 `SUCCEEDED`，于是把一步都没补偿的执行判成 `COMPENSATED`（终态假收敛）。
+- 执行状态只能由事实推导：`PARTIAL_FAILED` 要求「既有成步又有败步」；`COMPENSATING` 要求「至少一步成过」；外部不得直接置。
+- 真库口径：**PostgreSQL 16.15 @ 127.0.0.1:5432**（`192.168.89.128:5432` 从本机超时不可达），测试库 `wms_agent_scan_test`；`WMS_AGENT_TEST_DB_URL` 未设则整组 skip，库名不含 `test` 则 fail（防误连）。
+- pytest 总结行被 `pyproject.toml` 的 `addopts = "-q"` 吞掉：要看通过数必须 `-o addopts=""`；当前全量 **1003 passed / 12 skipped**。
+- `feature_list.json` 有 30720 字节上限（`init.sh:210`）：已把 `_template` 与 `rules.priority_rule` 原文外置到 `harness/feature-list-rules.md`，JSON 内留 `template_ref`/`priority_rule_ref`；当前 54 条 / 30293 字节。
+- `PROGRESS.md` 有 150 行上限：本轮把 F-049/F-050 两节归档进 `harness/progress-archive/2026-12-01.md`；当前 135 行 / 26573 字节。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

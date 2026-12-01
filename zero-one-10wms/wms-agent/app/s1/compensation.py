@@ -46,6 +46,7 @@ ACTION_WAIT = "WAIT"
 ACTION_ESCALATE = "ESCALATE"
 
 KEY_TEMPLATE = "comp:{execution_id}:{step_seq}"
+COMPENSATION_KEY_PREFIX = "comp:"
 DEFAULT_BATCH_LIMIT = 50
 DEFAULT_INTERVAL_SECONDS = 60
 
@@ -62,6 +63,24 @@ def compensation_key(execution_id: str, step_seq: int) -> str:
     if isinstance(step_seq, bool) or not isinstance(step_seq, int) or step_seq <= 0:
         raise CompensationKeyError("step_seq 必须是正整数")
     return KEY_TEMPLATE.format(execution_id=token, step_seq=step_seq)
+
+
+def step_lookup_key(execution_id: str, step: "StepFact") -> str:
+    """这一步该用哪个键去问补偿是否落地。
+
+    ``agent_s1_execution_steps.idempotency_key`` 存的是**正向键**
+    ``{exec_id}:{step_seq}``。它和补偿键 ``comp:{exec_id}:{step_seq}`` 只差一个前缀，
+    但拿正向键去查会读到 ``SUCCEEDED``——而 ``SUCCEEDED`` 在
+    :data:`CONVERGED_STATES` 里，于是对账器会把「一步都没补偿」的执行判成
+    ``COMPENSATED``。这是最坏的一种假收敛：状态对了，事没做。
+
+    所以只有存储值本身就是 ``comp:`` 键时才采信，其余一律按步骤号重新推导。
+    """
+
+    token = (step.idempotency_key or "").strip()
+    if token.startswith(COMPENSATION_KEY_PREFIX):
+        return token
+    return compensation_key(execution_id, step.step_seq)
 
 
 @dataclass(frozen=True)
@@ -325,9 +344,7 @@ class S1CompensationReconciler:
     ) -> None:
         views: dict[int, IdempotencyView] = {}
         for step in execution.steps:
-            key = step.idempotency_key or compensation_key(
-                execution.execution_id, step.step_seq
-            )
+            key = step_lookup_key(execution.execution_id, step)
             try:
                 views[step.step_seq] = await self._lookups.lookup(key)
             except Exception as exc:  # noqa: BLE001 - 查询失败按「还在路上」处理
