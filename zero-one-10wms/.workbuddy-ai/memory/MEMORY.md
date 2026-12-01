@@ -463,6 +463,22 @@
 - **feature_list.json 排版纪律**：该文件用「每条 feature 一行」的紧凑排版（`json.dumps(indent=2)` 会把文件从 29 KB 撑到 35 KB，**超 `init.sh` 的 30720 字节上限**）。改它必须按行文本插入，不要整体重排版。门禁 `test_filter` 与 surefire 报告存在性校验列表要同步加类名。
 - 基线：`S1BackfillServiceTest` 19、`S1BackfillMySqlIT` 11（临时 schema `s1_backfill_it`）；门禁 **43 类 378 tests**；`init.sh --quick` PASS（Java files=1157, endpoints=355, newDeclared=6）。
 
+### M2 小时级三方对账（F-046，2026-12-01 16:0x~16:3x）
+
+- **落点**：j6-stockln 新包 `com.zeroone.star.stockln.s1.reconcile`（14 类）+ 运维端点 `POST /stock/s1/reconcile/run`（`@ResourcePermission(roles={"s1_sup"})` + `@S1HardAuthorize(roles={"s1_sup"})`）+ 小时级定时任务（`@Scheduled(cron="${s1.reconcile.cron:0 5 * * * ?}")`，`s1.reconcile.enabled` 默认 **false** → 到点直接 return）。**j6 侧必须自己开 `@EnableScheduling`**：wms-common 的 `TaskConfig` 在 `com.zeroone.star.project.config.task` 下，j6 的 `@ComponentScan` 扫不到。
+- **冻结守卫必须在账本内核里，不能在作业层**：`wms-common` 新增 `S1ReconcileStatus`（`OK`/`DRIFT_FROZEN`/`UNFREEZE_PENDING`/`UNFREEZE_VERIFYING`），`S1LedgerService.post` 在 `selectForUpdate` 取到余额行后调 `assertNotFrozen` → 冻结行上的**任何**写操作都抛 `S1LedgerViolationException`，唯一例外是 `S1LedgerOp.RECONCILE_FIX`（人工确认后的对冲流水是处置冻结行的唯一出口）。只把冻结做在作业层等于没冻结——任何写点都能绕过。
+- **RECON_1 主判定 = 净可用量 vs 净量**（**会签项 Q5**，与冻结清单写的裸 `physical_qty` 不同）：账本侧 `SUM(physical_qty) − SUM(allocated_outbound_qty)`（ON_HAND 桶），业务侧 `SUM(wv_stock.base_goodscount) − SUM(待上架 wm_in_qm_i)`，按 `(cus_code, location_code)` 比。理由：账本 physical 是**实物毛量**（ALLOCATE 只增占用不减实物），`wv_stock` 是**可用净量**（视图路线③ 已扣待下架），直接比会系统性误判并把整仓冻死。业务侧减待上架的理由：视图把 `wm_in_qm_i(bin_sta IN ('N','I'))` 算进库存，账本要等上架才记 PUTAWAY。
+- **RECON_2（`goods_qua × chl_shl = base_goodscount`）本片实现为「出人工修复单 + 冻结」**，比 D4 的「只记不熔断」更严 → 已登记提请裁定；`chl_shl` 语义存疑、误报率未知（dev 6 行里 4 行按此式判不一致，全是 `chl_shl=50` 的 RL001）。
+- **RECON_3 两侧同口径**：都用「已下架未回单」`order_id NOT IN (SELECT wm_notice_id FROM wm_notice_conf)`；**RECON_4 已撤销 → 改为守恒自检**（占用合计 > 实物，或 `IN_TRANSIT` 桶出现占用）。
+- **解冻滞回用状态字符串编码，不改表结构**：`OK →(漂移)→ DRIFT_FROZEN →(人工 confirm=true)→ UNFREEZE_PENDING →(对账正常)→ UNFREEZE_VERIFYING →(再次正常)→ OK`；解冻复核期间又漂移 → 打回 `DRIFT_FROZEN`。对账**只改 `reconcile_status`、绝不改数量、绝不写流水**（D3「禁止自动抹平」）。
+- **对账跑不起来时状态置 `FAILED`，不谎报「一致」、也不冻结**（fail-closed，冻结态保持原样）。
+- **真库暴露一个单测抓不到的缺陷**：`reconcile_status VARCHAR(16)` **装不下 `UNFREEZE_VERIFYING`（17 字符）** → `java.sql.SQLException: Data too long for column 'reconcile_status' at row 1`。单测把 mapper mock 掉了永远碰不到列宽。修法：`documents/02、项目需求/数据库/migrate_s1_stock_lot_balance.sql` 改 `VARCHAR(24) NOT NULL DEFAULT 'OK'` 并写明四态取值（账本表在任何环境都还没落库 → 改迁移脚本即可，**不需要 ALTER**）。
+- **冻结粒度是仓级**（D3 原文「该仓余额行」），一处漂移冻掉整仓；行级冻结需给账本表加冻结粒度字段，属结构变更，未做。
+- **遗留缺口**：`S1LedgerOp.RECONCILE_FIX` 的 `isOnHandOnly()` 为真 → **在途桶的漂移修正无算子可用**。
+- **IT 装配坑（不是产品缺陷，会让人误判）**：临时 `md_goods` 表 `id` 列 NOT NULL 无默认值 → seed 报 `Field 'id' doesn't have a default value`（补 id）；`returnedInTransitIsExcluded` 断言易写反（正确行为是「回单后业务侧为 0，账本还挂在途 40 → 整额落在漂移里」，排除失效反而查不出问题）。
+- **dev 现状**：`wm_in_qm_i` 7 行 `bin_id`/`base_goodscount` 全 NULL → **待上架扣减路径在真实数据上未验证**；账本两张表在 `zo_wms` 仍不存在；**定时任务实际触发未观测**。
+- 基线：`S1LedgerFrozenGuardTest` 6、`S1ReconcileServiceTest` 19、`S1ReconcileMySqlIT` 12（临时 schema `s1_reconcile_it`）；门禁 **45 类 403 tests**；`init.sh --quick` PASS（Java files=1170, endpoints=356, newDeclared=7）。**`feature_list.json` 已 30437 字节 / 46 条，逼近 30720 上限，下一片必须先外置一条正文。**
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

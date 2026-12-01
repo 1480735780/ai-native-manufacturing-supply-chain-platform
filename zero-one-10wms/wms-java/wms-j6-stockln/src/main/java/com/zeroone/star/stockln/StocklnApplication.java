@@ -32,6 +32,7 @@ import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
         "com.zeroone.star.stockln.s1",
         "com.zeroone.star.stockln.s1.ledger",
         "com.zeroone.star.stockln.s1.backfill",
+        "com.zeroone.star.stockln.s1.reconcile",
         "com.zeroone.star.project.s1.ledger"})
 public class StocklnApplication {
 

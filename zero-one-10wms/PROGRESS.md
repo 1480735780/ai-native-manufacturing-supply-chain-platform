@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-01
-- 登记队列：**45 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **43 类 378 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1157, endpoints=355, baseline=349, newDeclared=6, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**46 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **45 类 403 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 30 passed、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1170, endpoints=356, baseline=349, newDeclared=7, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -73,17 +73,7 @@
 - M2 切片 2：账本记账核心小节已归档，见 `harness/progress-archive/2026-12-01.md` 与 `harness/evidence/F-040.md`。
 - M2 切片 2 补验：真实 MySQL 集成验证小节已归档，见 `harness/progress-archive/2026-12-01.md` 与 `harness/evidence/F-040.md`。
 
-## 本轮 M2 切片 3：上架（PUTAWAY）钩子接入（2026-12-01 11:1x~11:4x）
-
-- **落点**：`ToShelvesServiceImpl.batchShelf` 里 `wmToUpGoodsMapper.insert(up)`（`:301`）之后、`bin_sta="Y"`（`:307`）之前，调用新增的 `S1PutawayLedgerHook.afterUpGoodsInserted(up)`（`:302-303`），与业务同事务。
-- **三条契约**（都配了用例）：开关关闭（`s1.ledger.enabled=false`）静默跳过只记 debug；口径违规（缺单位/缺数量/算不平）**上抛**让上架一起回滚；幂等键 `UP:<wm_to_up_goods.id>` 重放不二次加量。
-- **映射口径**：`location_code<-kuWeiBianMa`、`pallet_id<-binId`、`batch/pro<-goodsBatch/goodsProData`、单位 `base_unit`（退 `goods_unit`）、数量 `base_goodscount`（退 `goods_qua`）、`warehouse_code` 取新增配置 `s1.ledger.warehouse`（默认 `W01`）。
-- **验证**：模块单测 **44 passed**（新增钩子 5 条）、`wms-common` 53 passed；真库 `S1LedgerMySqlIT` **9 passed**（新增 2 条钩子用例）；门禁 **53 PASS / 0 FAIL / 1 WARN**。
-- **真库取样**（临时 schema，随后已 DROP）：`BALANCE('W01','ON_HAND','IT-LOC-01','',...,'KG','LEGACY',2.500,...,'OK',1)`、`LEDGER(1,'UP:IT-UP-9001','PUTAWAY',2.500,'KG','it-hook','IM-9001')`；同一行喂两次仍 1 条流水、余额仍 2.500。
-- **证据**：`harness/evidence/F-041.md`；`feature_list.json` 新增 **F-041 `passing`**（41 条功能）。
-- **仍未验证**：未在 `zo_wms` 业务表跑真实上架单据（只构造 `WmToUpGoods` 喂钩子）、未起完整服务、多仓未支持、批量上架中途失败未构造用例、其余四条路径未接——**开关继续 false**。
-- 下一步：接 `genWave`（ALLOCATE），把"分波次即占用"也纳入同事务。
-
+- 本轮 M2 切片 3：上架（PUTAWAY）钩子接入小节已归档，见 `harness/progress-archive/2026-12-01.md` 与 `harness/evidence/F-041.md`。
 ## 本轮 M2 切片 4：分波次（ALLOCATE）钩子接入 + 账本上移 wms-common（2026-12-01 12:0x~13:0x）
 
 - **前置架构调整（本片的核心）**：账本 13 类原在 `wms-j6-stockln` 的 `com.zeroone.star.stockln.s1.ledger`，但本仓依赖图是 `wms-common ← wms-apis ← j1..j8`（**业务模块之间零依赖**）。`wms-j7-outgoodsmanage/pom.xml` 不依赖 `wms-j6-stockln`，而六类钩子里有五类的落点在 j7/j8（ALLOCATE 在 j7 `genWave`、RELEASE 载体在 j7、TRANSFER_OUT/IN 在 j7、DEDUCT 在 j8-exportmana）——**账本必须上移到 `wms-common`（`com.zeroone.star.project.s1.ledger`）才能让它们与业务同事务记账**。`S1PutawayLedgerHook` 因绑定 `WmToUpGoods` 留在 j6。
@@ -138,3 +128,16 @@
 - **仍未验证**：未在 `zo_wms` 真实数据上跑 apply；**账本两张表在 `zo_wms` 尚未建**（`SHOW TABLES LIKE 's1%'` 只有 `s1_exec_grant_used`）；未起完整 Spring Boot 服务；dev 三段数据现实（`wm_om_qm_i` 4 行 TEST 关键列全 NULL、`wm_in_qm_i` bin_sta 全 'Y'、`wm_to_down_goods` 46 行 `base_goodscount` 全空、`wm_notice_conf` 0 行、`wm_his_stock_data` 无批次列）→ 只有历史存量 6 行可验；**停窗编排与回滚脚本未写**（冻结清单 5.4 未闭合）；`RECONCILE_FIX` 只能落 `ON_HAND` 桶 → 在途桶漂移修正无算子（F-046 前置缺口）；账本物理量（毛）vs 视图可用量（净）语义差 = `allocated_outbound_qty` → F-046 的 RECON_1 主判定须按净额比对（会签项 Q5）——**开关继续 false**。
 - 下一步：F-046 小时级三方对账（RECON_1/2/3 + 守恒自检 + DRIFT_FROZEN 熔断与滞回解冻）；随后 RELEASE/TRANSFER_REVERT 会签 Q3、数据源整改（R4 `channel_code`、R6 白名单表、`unit_cost_ref`、库存↔批次关联）、M3 前置三件套（幂等端点 → Outbox → 补偿对账器）。
 
+## 本轮 M2 切片 7：小时级三方对账与冻结熔断（2026-12-01 16:0x~16:3x）
+
+- **落点**：j6-stockln 新包 `com.zeroone.star.stockln.s1.reconcile`（14 个类）+ 端点 `POST /stock/s1/reconcile/run`（`@ResourcePermission(roles={"s1_sup"})` + `@S1HardAuthorize(roles={"s1_sup"})`）+ 小时级定时任务（cron `s1.reconcile.cron`，默认 `0 5 * * * ?`，`s1.reconcile.enabled` 默认 **false**）；**账本内核加冻结守卫**：`wms-common` 新增 `S1ReconcileStatus`（四态常量），`S1LedgerService.post` 在取到余额行后调 `assertNotFrozen` → 冻结行上的写入一律抛 `S1LedgerViolationException`（唯一例外 `RECONCILE_FIX`）。
+- **三方**：账本 `s1_stock_lot_balance` ↔ 业务真账视图 `wv_stock` ↔ 在途台账 `wm_to_down_goods` 未回单行。
+- **四项判定**：RECON_1 在库实物、RECON_2 单位换算旁路（只出人工修复单）、RECON_3 在途、RECON_4 改为**守恒自检**（占用 > 实物，或 IN_TRANSIT 桶出现占用）。
+- **RECON_1 主判定是「净可用量 vs 净量」**：账本侧 `SUM(physical_qty) − SUM(allocated_outbound_qty)`，业务侧 `SUM(wv_stock.base_goodscount) − SUM(待上架 wm_in_qm_i)`，按 (客户, 储位) 比。**这是会签项 Q5**（冻结清单写的是裸 `physical_qty`）—— 账本是毛量模型、视图是净量模型，直接比会系统性误判并把整仓冻死。比较粒度是 (客户, 储位)：托盘维度两侧都不唯一，lot 级对账不可行（F-045 已登记）。
+- **冻结与解冻**：任一漂移/在途漂移/守恒违规/单位换算不一致 → 该仓 `reconcile_status='DRIFT_FROZEN'` 且账本停写，**禁止自动抹平**（只改状态、不改数量、不写流水）；解冻须人工 `confirm=true` → `UNFREEZE_PENDING` → 再连续两次对账正常 → `OK`（滞回），解冻复核期间又漂移则打回冻结。**对账跑不起来时状态置 `FAILED`，不谎报「一致」、不冻结**（fail-closed）。
+- **本片发现并修掉一个真实缺陷**：`reconcile_status VARCHAR(16)` **装不下 `UNFREEZE_VERIFYING`（17 字符）** —— 真库 IT 第一次跑就报 `Data too long for column 'reconcile_status'`，单测 mock 掉 mapper 永远碰不到列宽；修法：迁移脚本 `migrate_s1_stock_lot_balance.sql` 改 `VARCHAR(24)` 并写明四态取值（账本表在任何环境都还没落库，改迁移脚本即可，不需要 ALTER）。
+- **验证**：`S1LedgerFrozenGuardTest` **6 passed**；`S1ReconcileServiceTest` **19 passed**；真库 `S1ReconcileMySqlIT`（临时 schema `s1_reconcile_it`）**12 passed**（MySQL 8.0.20）；`./init.sh --java-test` **45 类 403 tests 全绿**；`./init.sh --quick` **PASS**（Java files=1170, endpoints=356, newDeclared=7, newUndeclared=0, stale=0；权限自检 14/14）。
+- **真库取样**（随后 DROP）：账本 120（实物毛量）vs 业务真账 100 → 漂移 20 → 该仓余额行 `reconcile_status='DRIFT_FROZEN'`、`version` 1→2，**流水表 0 行**（对账绝不写流水、绝不改数量）。
+- **证据**：`harness/evidence/F-046.md`（含会签偏离 Q5 与「RECON_2 命中即冻结 vs D4『只记不熔断』」的提请裁定）；`feature_list.json` 新增 **F-046 `passing`**（46 条，JSON 30437 字节，逼近 30720 上限，下一片需再外置）。
+- **仍未验证**：未在 `zo_wms` 真实数据上跑过小时级作业；**账本两张表在 `zo_wms` 尚未建**（迁移脚本含本次列宽变更）；未起完整 Spring Boot 服务 → **定时任务实际触发未观测**；dev 的 `wm_in_qm_i.bin_id`/`base_goodscount` 全 NULL → **待上架扣减路径未在真实数据上验证**；冻结粒度是仓级不是行级；`RECONCILE_FIX` 只能落 `ON_HAND` 桶 → 在途桶漂移修正无算子；`chl_shl` 语义存疑 → RECON_2 误报率未知；RELEASE/TRANSFER_REVERT 待会签 Q3——**账本总开关继续 false**。
+- 下一步：RELEASE 与 TRANSFER_REVERT 语义裁定（Q3）→ 数据源整改（R4 `wm_om_notice_h.channel_code`、R6 `md_om_sta_whitelist` 建表、`md_goods.unit_cost_ref`、库存↔批次关联、`s1_channel_mapping` 装载）→ M3 前置三件套（幂等端点 → Outbox → 补偿对账器）。

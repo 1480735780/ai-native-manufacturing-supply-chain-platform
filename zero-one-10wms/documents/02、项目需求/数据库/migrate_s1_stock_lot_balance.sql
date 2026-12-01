@@ -17,6 +17,11 @@ SET NAMES utf8mb4;
 --     IN_TRANSIT 行写 0 —— 由应用层保证，DDL 只兜底非负。
 --   * 数量一律按 base_unit 的基本单位记，D3 对账 0 容忍：任何换算差异都必须报差异，
 --     **不得自动抹平**（应用层约束，DDL 无法表达）。
+--   * reconcile_status 承载三方对账的熔断与解冻滞回四态：
+--     OK →(检测到数量漂移)→ DRIFT_FROZEN →(人工确认)→ UNFREEZE_PENDING
+--          →(对账正常)→ UNFREEZE_VERIFYING →(再次对账正常)→ OK。
+--     账本内核按该列 fail-closed：DRIFT_FROZEN 行拒绝一切写入（RECONCILE_FIX 人工对冲除外）。
+--     长度按最长状态名 UNFREEZE_VERIFYING（17 字符）留到 24。
 -- 默认关闭：本表在 s1.ledger.enabled=false 时不会有任何写入（冻结放行条件 1）。
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `s1_stock_lot_balance` (
@@ -37,7 +42,7 @@ CREATE TABLE IF NOT EXISTS `s1_stock_lot_balance` (
     `allocated_outbound_qty` DECIMAL(14,3) NOT NULL DEFAULT 0 COMMENT '已生成待下架任务(wm_om_qm_i bin_sta IN (N,I))的分配占用量(仅 ON_HAND)',
     `promo_lock_until`       DATETIME(3)   NULL COMMENT '促销活动锁到期时间',
     `ttl_expires_at`         DATETIME(3)   NULL COMMENT '保质期到期时间(驱动 TTL_RELEASE/TTL_RESTORE)',
-    `reconcile_status`       VARCHAR(16)   NOT NULL DEFAULT 'OK' COMMENT 'OK | DRIFT_FROZEN(三方对账偏差熔断)',
+    `reconcile_status`       VARCHAR(24)   NOT NULL DEFAULT 'OK' COMMENT 'OK | DRIFT_FROZEN | UNFREEZE_PENDING | UNFREEZE_VERIFYING（三方对账熔断与解冻滞回状态）',
     `version`                INT           NOT NULL DEFAULT 1 COMMENT '乐观锁版本号(D1)',
     `updated_at`             DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (`warehouse_code`, `storage_bucket`, `location_code`, `pallet_id`, `cus_code`, `goods_id`, `goods_batch`, `pro_data`),

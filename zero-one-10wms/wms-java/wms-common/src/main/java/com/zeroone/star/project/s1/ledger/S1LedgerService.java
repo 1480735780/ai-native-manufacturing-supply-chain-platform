@@ -19,6 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
  *     <li>{@code SELECT ... FOR UPDATE} 锁住这一 8 列组合的余额行（不存在则视为待建行）；</li>
  *     <li>拿到行锁后再查一次幂等键——两个事务都"没查到"时，只有先拿到锁的那个能写，
  *     后到的在这里就能看到对方刚提交的流水；</li>
+ *     <li>读到的行若是冻结态（{@code reconcile_status=DRIFT_FROZEN}）则直接拒绝记账
+ *     （fail-closed，对账发现数量偏移后账本停止写入，人工处置并解冻后才恢复），
+ *     唯一例外是人工确认后的对冲流水 {@link S1LedgerOp#RECONCILE_FIX}；</li>
  *     <li>用 {@link S1LedgerPosting#apply} 算新行并写回（建行或带 version 的 CAS 更新，
  *     建行遇到主键冲突说明并发建行，重试整段）；</li>
  *     <li>最后插流水。流水插冲突意味着别的请求已经记过这笔，
@@ -81,6 +84,7 @@ public class S1LedgerService {
             if (existing != null) {
                 return S1LedgerResult.replayed(existing.getLedgerId(), cmd.getBizIdemKey());
             }
+            assertNotFrozen(current, cmd);
 
             S1LotBalanceRow next = S1LedgerPosting.apply(current, cmd);
             if (current == null) {
@@ -121,5 +125,33 @@ public class S1LedgerService {
             return properties.getDefaultOperator();
         }
         return operator;
+    }
+
+    /**
+     * <p>
+     * fail-closed：冻结行（{@code reconcile_status=DRIFT_FROZEN}）拒绝记账。
+     * </p>
+     *
+     * <p>
+     * M2 冻结清单 §6.1 定的是「数量 0 容忍」——一旦对账发现偏移就冻结该余额行，
+     * <b>账本必须停止写入</b>，否则冻结形同虚设：一边冻结一边还能加量，
+     * 人工处置完的差异会被新的记账再次冲掉。
+     * </p>
+     *
+     * <p>
+     * 唯一的例外是 {@link S1LedgerOp#RECONCILE_FIX}：它是人工确认后的对冲流水，
+     * 正是「处置冻结行」的唯一出口（由对账服务在人工确认后发起）。
+     * </p>
+     */
+    private void assertNotFrozen(S1LotBalanceRow current, S1LedgerCommand cmd) {
+        if (current == null || !S1ReconcileStatus.isFrozen(current.getReconcileStatus())) {
+            return;
+        }
+        if (S1LedgerOp.RECONCILE_FIX == cmd.getOp()) {
+            return;
+        }
+        throw new S1LedgerViolationException(
+                "该余额行已冻结（reconcile_status=DRIFT_FROZEN），账本写入被拒绝，需人工处置并解冻后再写："
+                        + cmd.getKey().toHumanKey());
     }
 }
