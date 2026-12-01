@@ -117,30 +117,11 @@
 
 > 正文已外置到 `harness/progress-archive/2026-12-02.md`（本节 18 行）；此处只留指针，避免热路径超 150 行。
 
-
 - **补的是哪一段**：F-053 只压了幂等账本，切面那一层没有用例同时覆盖「票据验签 → 抢幂等账 → 业务写 → 缓存回放」。这一片把 6 个场景在真库上串起来。
 - **结论**：同键重放的回放体与首次**字节一致**（缓存的是 JSON，不能二次包装）；回放**不消费 jti**，这正是协议 2「带原键 + 新 jti 重试」的前提；等锁超时是 **409** 而不是 500。
 - **四个坑**：「UserDTO」无非公共全参构造器（用 mock）；嵌套 mock/when 触发 UnfinishedStubbingException；「S1ExecGrantProperties」的 @Value 会覆盖手写 setter（改用系统属性）；锁等待用例必须让切面的事务管理器也用短超时数据源。
 - **验证**：「S1HardAuthorizeEndpointMySqlIT」 **6 passed**（4.6 s，真 MySQL 8.0.20）；未改生产代码。
 - **证据**：`harness/evidence/F-064.md`（6 条未验证边界：无真实 Servlet 容器、未走网关、并发只 2 线程、HTTP 响应映射未断言、序列化假设、范围哈希 403 分支未覆盖）。
-
-## 本轮 F-065：TTL_RELEASE 动作入口（正文已外置到 `harness/progress-archive/2026-12-02.md`）
-
-
-## 本轮 F-065：TTL_RELEASE 动作入口（正文已外置到 `harness/progress-archive/2026-12-02.md`）
-
-
-## 本轮 F-065：TTL_RELEASE 动作入口（正文已外置到 `harness/progress-archive/2026-12-02.md`）
-
-
-## 本轮 F-065：TTL_RELEASE 动作入口（正文已外置到 `harness/progress-archive/2026-12-02.md`）
-
-
-## 本轮 F-065：TTL_RELEASE 动作入口（正文已外置到 `harness/progress-archive/2026-12-02.md`）
-
-
-## 本轮 F-065：TTL_RELEASE 动作入口（正文已外置到 `harness/progress-archive/2026-12-02.md`）
-
 
 ## M3 放行清单已建档（2026-12-02）
 
