@@ -516,6 +516,20 @@
 - **`zero-one-10wms/init.sh` 是 CRLF 文件**（814 行、每行 CR），改它必须按 `IndexOf` 定位 + 唯一命中断言 + 用 `UTF8Encoding($false)` 写回；用 `edit` 工具按 `\n` 匹配会错位。另：本机 Windows PowerShell 5.1 执行策略禁止 `& script.ps1`（`PSSecurityException`）、`pwsh` 不存在 —— 解法是 `$code=[IO.File]::ReadAllText($p,UTF8); Invoke-Expression $code`；`cd` 改不动 `[IO.File]` 的相对路径基准，必须给绝对路径。
 - **IT 与门禁**：`S1IdempotencyMySqlIT` 用临时 schema `s1_idem_it`，从仓库真实迁移件读 DDL 并把 `USE zo_wms` 换成临时 schema（出现 zo_wms 字样即抛异常防污染），`@AfterAll` 断言 `zo_wms` 未多出 `s1_idempotency%` 表；`init.sh --java-test` 已扩到 **47 类**（`test_filter` + 报告清单 + 计数三处同改）。
 
+### M3 前置：通知 Outbox 状态机（F-050，2026-12-01 18:2x~19:0x）
+
+- 落点 `wms-j2-msgmw` 新包 `com.zeroone.star.msgmw.s1.outbox`（17 个生产类）；`MsgmwApplication` 补 `@EnableScheduling`；`migrate_s1_m3_exec_safety.sql` 追加 `s1_notice_outbox`（19 列 / `uk_outbox_idem` / `uk_outbox_dedupe` / `idx_outbox_poll`），文件头「待建」只剩 `s1_outsource_dispatch`。
+- 抢占用 `ORDER BY created_at ASC, outbox_id ASC LIMIT #{limit} FOR UPDATE SKIP LOCKED` + `WHERE status='PENDING' AND fencing_token=#{expectedToken}`；抢占即刻把 `status='SENDING'`、`lease_until=DATE_ADD(NOW(3), INTERVAL #{leaseSeconds} SECOND)`、`fencing_token=fence+1`、`provider_req_id={outboxId}:f{token}` 一次写完。
+- **一切状态推进都是 `WHERE status=? AND fencing_token=?` 的比较并交换**；影响 0 行只 WARN「租约丢失或状态已变」，绝不覆盖。唯一例外是 `sweepExpiredLeases`（租约过期 → `MANUAL_CHECK`），它不校验 token，因为持有者已经失联。
+- **租约过期绝不自动重试**：`SENDING` 的行只能经人工 `/resolve-manual` 落回 `PENDING`（`RETRY_ONCE` 强制 fence+1 换新 `provider_req_id`）或进 `DEAD`（`ABANDON`），两者都要求非空 `manual_evidence`。
+- **MySQL `UPDATE ... SET a=?, b=?` 从左到右求值**：`sweepExpiredLeases` 必须先写 `manual_evidence=CONCAT(...IFNULL(lease_owner,''))` 再 `lease_owner=NULL`，否则证据永远缺 owner（真库实测 `LEASE_EXPIRED:O1:f1:`）。
+- 退避：`30 * 2^(attempt-1)` 秒，指数封顶 10，抖动 `1 + ratio*((attempt%3)-1)`（默认 0.1）；`retry_count+1 >= maxAttempts(5)` 直接 `DEAD`，证据 `EXHAUSTED:<detail>；已尝试 N 次`。
+- 发信端口 `S1NoticeSender` 四分类 `SENT/RETRYABLE/PERMANENT/UNKNOWN`；默认 `@ConditionalOnMissingBean` 的 `S1NoopNoticeSender` 返回 `UNKNOWN`（→ `MANUAL_CHECK`），**不谎报已发、也不把未配置的路由打到 DEAD**；`s1.notice.worker.enabled` 默认 false。
+- 端点：`GET /msgmw/s1/outbox/{outboxId}`、`POST /{outboxId}/cancel`（只对 PENDING，0 行 → 409）、`POST /{outboxId}/resolve-manual`（`action ∈ {RETRY_ONCE, ABANDON}`，非 MANUAL_CHECK → 409，证据写 `RETRY_ONCE；operator=<id>；<evidence>`）；角色 `s1_sup/s1_cs/ckjl/gly`。
+- 测试：`S1OutboxRetryPolicyTest`(9) + `S1OutboxServiceTest`(24) + `S1OutboxWorkerTest`(11) + 真库 `S1OutboxMySqlIT`(14，临时 schema `s1_outbox_it`，含 SKIP LOCKED 不重叠与 1062 双唯一键)；`./init.sh --java-test` **50 类 481 tests**。
+- `init.sh --java-test` 有**四处**要同步：`local modules=`、`local test_filter=`、surefire 报告清单、计数文案；漏加会报「巡检前置 Java 测试执行记录不完整」。
+- 本机 Git Bash 执行 `cd /d/Learning/code/AIWSMSproject` 会报 No such file（`ls` 同路径成功，疑 ACL/AppContainer 条目干扰）；可行做法是 PowerShell `Push-Location` 到目录后 `bash -lc './init.sh …'`（bash 继承 cwd）。
+- PowerShell here-string 拼进 CRLF 文件会变成 LF 混排；写完必须 `Replace("\r\n","\n").Replace("\n","\r\n")` 归一化——但 `MEMORY.md` 本次实测是**纯 LF**（523 行 / 132094 字节），不要给它塞 CRLF。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

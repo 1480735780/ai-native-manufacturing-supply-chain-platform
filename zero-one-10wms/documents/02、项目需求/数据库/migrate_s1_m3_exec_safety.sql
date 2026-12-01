@@ -7,8 +7,8 @@
 -- 已建（本次）：
 --   1. s1_idempotency_record        先插后写唯一键幂等表（终态幂等门闩）
 --   2. s1_idempotency_failure_log   不可重试业务失败的独立账本
--- 待建（后续切片，切勿以为本文件已完整）：
 --   3. s1_notice_outbox             Outbox 发信状态机（PENDING/SENDING/SENT/CANCELLED/MANUAL_CHECK/DEAD）
+-- 待建（后续切片，切勿以为本文件已完整）：
 --   4. s1_outsource_dispatch        外包派工台账
 -- 已单独存在，不在本文件重复：
 --   s1_exec_grant_used              migrate_s1_exec_grant_used.sql
@@ -63,3 +63,42 @@ CREATE TABLE IF NOT EXISTS `s1_idempotency_failure_log` (
     `created_at`       DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     PRIMARY KEY (`idempotency_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='S1 M3 不可重试业务终态失败独立账本';
+
+-- -------------------------------------------------------------------------------------
+-- 3. 客户通知 Outbox（At-Least-Once 发信状态机）
+--    PENDING → SENDING → SENT / DEAD / MANUAL_CHECK；PENDING 可被 CANCELLED 打断。
+--    抢占语义（设计文档 §6.3 契约 2）：
+--      SELECT ... WHERE status='PENDING' AND next_retry_at <= NOW(3)
+--        ORDER BY created_at, outbox_id LIMIT 20 FOR UPDATE SKIP LOCKED
+--      同事务 UPDATE 置 SENDING + lease_owner/lease_until + fencing_token+1 + provider_req_id
+--    回写 SENT 必须带 WHERE outbox_id=? AND status='SENDING' AND fencing_token=?，
+--      fencing_token 不匹配的写回一律 0 行（丢租约的 worker 不许覆盖新 worker 的结果）。
+--    租约过期（已发出去但结果未知）**绝不自动重试**，由 sweep 转 MANUAL_CHECK 等人工裁决。
+--    provider_req_id 是内部关联号 {outbox_id}:f{fencing_token}，不对 provider 宣称幂等。
+--    dedupe_window_key = {cus}:{wave}:{tpl}:{yyyymmdd}，24h 业务去重（唯一键兜底）。
+-- -------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `s1_notice_outbox` (
+    `outbox_id`         VARCHAR(40)  NOT NULL,
+    `idempotency_key`   VARCHAR(128) NOT NULL,
+    `dedupe_window_key` VARCHAR(128) NOT NULL COMMENT '24h业务去重键: {cus}:{wave}:{tpl}:{yyyymmdd}',
+    `execution_id`      VARCHAR(40)  NOT NULL,
+    `cus_code`          VARCHAR(32)  NOT NULL,
+    `channel`           VARCHAR(16)  NOT NULL COMMENT 'SMS | EMAIL | IN_APP',
+    `template_code`     VARCHAR(64)  NOT NULL,
+    `payload_json`      MEDIUMTEXT   NOT NULL,
+    `status`            VARCHAR(16)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING | SENDING | SENT | CANCELLED | MANUAL_CHECK | DEAD',
+    `lease_owner`       VARCHAR(64)  NULL,
+    `lease_until`       DATETIME(3)  NULL,
+    `fencing_token`     BIGINT       NOT NULL DEFAULT 0,
+    `provider_req_id`   VARCHAR(80)  NULL     COMMENT '内部关联请求号: {outbox_id}:f{fencing_token} (非provider幂等承诺)',
+    `provider_biz_id`   VARCHAR(128) NULL     COMMENT '外部网关返回回执ID',
+    `manual_evidence`   TEXT         NULL     COMMENT 'MANUAL_CHECK人工复核凭证',
+    `retry_count`       INT          NOT NULL DEFAULT 0,
+    `next_retry_at`     DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `created_at`        DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at`        DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`outbox_id`),
+    UNIQUE KEY `uk_outbox_idem` (`idempotency_key`),
+    UNIQUE KEY `uk_outbox_dedupe` (`dedupe_window_key`),
+    KEY `idx_outbox_poll` (`status`, `next_retry_at`, `created_at`, `outbox_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='S1 M3 客户通知Outbox表';

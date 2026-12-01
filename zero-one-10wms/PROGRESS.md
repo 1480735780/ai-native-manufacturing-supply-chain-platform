@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-01
-- 登记队列：**49 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **47 类 437 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1181, endpoints=358, baseline=349, newDeclared=9, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**50 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **50 类 481 tests**、Python 带真实 PG 940 passed / 12 skipped、harness 工具 **51 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1198, endpoints=361, baseline=349, newDeclared=12, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -131,4 +131,17 @@
 - **踩坑**：`wms-java/pom.xml:59` 父 pom `<skipTests>true</skipTests>` → 不显式 `-DskipTests=false` 会**静默跳过全部测试**并打印 `Tests are skipped.`，最容易误判成「通过」；`*IT` 不在 surefire 默认 includes 内，必须 `-Dtest=` 点名；`-am` 必需（父 pom 的 `revision` 属性）。
 - **证据**：`harness/evidence/F-049.md`（含 8 条未验证边界：写入侧未实现、HTTP 层未跑、j7/msgmw 对端未实现、锁等待超时 409 未覆盖、422 hash 不一致未覆盖、性能未测、角色集待会签、128 字符上限未压测）；`feature_list.json` 新增 **F-049 `passing`**（49 条 / 27052 字节）；同轮把 `passing` 条目里重复的 `verification`/`notes` 收敛为单一 `evidence` 指针（30720 上限治理）。
 - **仍未验证**：`NOT_FOUND` 在途重试要等写入侧落地才能端到端验；j7 与 msgmw 的对账端点尚未实现（附录 C 要求三处一致）；M3 仍不放行——**账本总开关继续 false**。
-- 下一步：M3 前置第 2 件 **Outbox**（`s1_notice_outbox` DDL + `wms-j2-msgmw` 的 `S1OutboxWorker` + 租约/fencing/指数退避/`MANUAL_CHECK`/`/resolve-manual`）。
+- 下一步：M3 前置第 2 件 **Outbox**（已完成，见下一节）。
+## 本轮 M3 前置 2：通知 Outbox 状态机（F-050，2026-12-01 18:2x~19:0x）
+
+- **为什么现在做**：协议测试 4（Outbox 崩溃与人工恢复）唯一依赖它；且「通知重复发送」在客服侧比漏发更难解释，所以整片设计偏向「宁可停下问人，也不自动再发一次」——租约过期（发信途中崩溃，无法判定是否已送达）一律转 `MANUAL_CHECK`，只有确定没送达的可重试失败才进退避。
+- **落点**：`wms-j2-msgmw` 新包 `com.zeroone.star.msgmw.s1.outbox`（17 个生产类）+ `migrate_s1_m3_exec_safety.sql` 追加 `s1_notice_outbox`（19 列 / 2 唯一键 / 1 轮询索引），文件头「待建」只剩 `s1_outsource_dispatch`；`MsgmwApplication` 补 `@EnableScheduling`。
+- **状态机**：`PENDING →(claim 租约+fence+1)→ SENDING → markSent(SENT 终态) / reschedule(PENDING，30/60/120/240/480s 退避，5 次后 DEAD) / markDead / markManualCheck`；`PENDING →cancel→ CANCELLED`；`SENDING →(租约过期 sweep，唯一无 token 推进)→ MANUAL_CHECK →(RETRY_ONCE 递增 token / ABANDON)→ PENDING / DEAD`。
+- **不妥协的两条**：所有状态推进都是 `WHERE status=? AND fencing_token=?` 的比较并交换，影响 0 行只 WARN 不覆盖；租约过期**绝不自动重试**，人工裁决必须带 `manual_evidence`（空白也拒），证据写成 `RETRY_ONCE|ABANDON；operator=<id>；<证据>`。
+- **发信端口**：`S1NoticeSender` 四分类 `SENT/RETRYABLE/PERMANENT/UNKNOWN`；默认 `S1NoopNoticeSender` 返回 `UNKNOWN`（→ MANUAL_CHECK），不谎报已发；`s1.notice.worker.enabled` 默认 **false**。
+- **修掉的真实缺陷**：`sweepExpiredLeases` 原写法先 `lease_owner=NULL` 再 `CONCAT(...IFNULL(lease_owner,''))`，受 MySQL「UPDATE SET 从左到右求值」影响，证据永远缺 owner（真库实测 `LEASE_EXPIRED:O1:f1:`）→ 已把 `manual_evidence` 挪到置空之前；`resolveManual` 只拒 null 不拒空白 → 改 `trim()` 判空并把动作名/操作人写进证据。
+- **验证**：单测 **44 passed**（退避 9 / 服务 24 / worker 11）；真库 `S1OutboxMySqlIT`（临时 schema `s1_outbox_it`，MySQL 8.0.20）**14 passed**（含两连接 SKIP LOCKED 不重叠、token 双条件 CAS、租约过期转人工、两个唯一键 1062）；`./init.sh --java-test` **50 类 481 tests 全绿**；`./init.sh --quick` **PASS**；`zo_wms` 里 `s1_notice_outbox` 前后均为 0 张（未污染开发库）。
+- **踩坑**：`init.sh --java-test` 的 `-pl` 模块列表是第四处要同步的地方（前三处 `test_filter` / surefire 报告清单 / 计数文案），漏加会报「巡检前置 Java 测试执行记录不完整」；本机 Git Bash 对 `cd /d/Learning/code/AIWSMSproject` 报 No such file（`ls` 却能看到），可行的跑法是先用 PowerShell `Push-Location` 到目录再调 `bash -lc './init.sh …'`。
+- **证据**：`harness/evidence/F-050.md`（含 8 条未验证边界：真实发信未接、HTTP 层未跑、worker 未真实运行、退避时间线未验、并发未压测、resolve-manual 角色集待会签、payload_json 未脱敏、`s1_outsource_dispatch` 未建）；`feature_list.json` 新增 **F-050 `passing`**（50 条 / 27800 字节）。
+- **仍未验证**：真实通道（`POST /message/s1/send`）不存在，所以「发出去」目前只到 MANUAL_CHECK 为止；msgmw 侧幂等对账端点未实现，附录 C 的三处对账还不齐；M3 仍不放行——账本总开关继续 false。
+- 下一步：M3 前置第 3 件 **跨库补偿对账器**（`S1CompensationReconciler` 60s 收敛、`/resume` 强守卫 `PARTIAL_FAILED`）；再之后协议测试 1~4。
