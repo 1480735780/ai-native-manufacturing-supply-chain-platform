@@ -667,6 +667,16 @@
 - 幂等完成后账本 `status` 是 `SUCCEEDED`（不是 `COMMITTED_PENDING_RESP`，后者是 `complete` 之前的中间态）；回放体是 `complete` 时缓存的 `ObjectMapper` JSON 原文。
 - 锁等待用例要让切面的 `PlatformTransactionManager` 也指向 `innodb_lock_wait_timeout=1` 的数据源，否则等满 50 s 会以 `TransactionSystemException`（连接被 socket 超时关掉）收场。
 
+### M3 动作入口 TTL_RELEASE（F-065，2026-12-02 04:1x）
+
+- `wms-j6-stockln` 新建 `s1/m3/` 包：`S1TtlReleaseRequest/VO/Service/Controller/S1M3ExceptionAdvice` + `S1TtlReleaseServiceTest`（13 例）。端点 `POST /stock/s1/ttl-release`，四道门叠在方法上。
+- 账本语义：`S1LedgerOp.RESERVE_RELEASE` + `S1LedgerCounter.RESERVED_HIGH`，`storage_bucket=ON_HAND`，业务幂等键 `TTL_RELEASE:{exec}:{seq}`，`operator_id=TTL_RELEASE`。**动作码与 `op_type` 刻意不同名**（动作码是授权/编排词表，`op_type` 是账本词表）。
+- `s1.m3.write-enabled` 默认 false ⇒ 端点照算不写、`executed=false/dryRun=true`；打开它是 M3 放行动作，不是改代码。
+- `S1ExecGrantClaims` 与 `S1LedgerResult` 都是 **final 类**，Mockito 造不出来：前者用 9 参公共构造器，后者用 `posted(...)`/`replayed(...)` 工厂。
+- `S1AuthorizationException` **没有 `getCode()`**（`S1IdempotencyException`/`S1TerminalFailureException` 才有）；本片 advice 用固定码 `FORBIDDEN`。
+- 释放超过预留时账本抛 `S1LedgerViolationException`（消息含 `reserved_high_qty`），服务翻译成 `S1TerminalFailureException("TTL_RELEASE_EXCEEDS_RESERVED")` —— 重试不会让预留变多，属终结性失败。
+- 单测变量类型易错：`S1LedgerService ledger = ledgerServiceReturning(...)`（不是 `S1TtlReleaseService`）；文件是 LF 行尾，PowerShell 用 ``"`r`n"`` 拼的多行 Replace 会静默 MISS。
+- `init.sh --java-test` 已同步 4 处：注释块 + `test_filter` 尾加 `,S1TtlReleaseServiceTest` + 报告循环加 j6 的 `*S1TtlReleaseServiceTest.txt` + 计数 53→**54**。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

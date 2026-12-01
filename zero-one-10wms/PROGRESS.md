@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**64 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）。
-- 门禁基线：全绿 —— Java `./init.sh --java-test` **53 类 526 tests**、Python 带真实 PG **1080 passed / 12 skipped**、harness 工具 **120 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1217, endpoints=363, baseline=349, newDeclared=14, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**65 条全部 passing**，0 blocked / 0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）。
+- 门禁基线：全绿 —— Java `./init.sh --java-test` **54 类 539 tests**、Python 带真实 PG **1080 passed / 12 skipped**、harness 工具 **120 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1222, endpoints=364, baseline=349, newDeclared=15, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -87,9 +87,7 @@
 
 ## M3 前置 1 与 2（F-049 幂等查询端点 / F-050 通知 Outbox 状态机，已外置）
 
-F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.md`（热路径≤150 行上限）；摘要见 `harness/evidence/F-049.md`、`F-050.md`。
-
-- **F-051 / F-052 / F-053**（跨库补偿对账 / 外包派工写端点 / 协议测试 1-2 账本侧）：正文见 `harness/progress-archive/2026-12-02.md`。
+> 正文已外置到 `harness/progress-archive/2026-12-02.md`（本节 3 行）；此处只留指针，避免热路径超 150 行。
 
 ## 本轮 M3 Saga 写入与调度器（F-054 / F-055，已外置）
 
@@ -115,29 +113,24 @@ F-049、F-050 两节的正文已归档到 `harness/progress-archive/2026-12-01.m
 - **F-061 影子窗口门禁**：`shadow_coverage.py` 以索引最新日为锚点回溯 7 天、重算 sha256，当前 **2/7 天 ⇒ INCOMPLETE**。
 - **F-062 门禁接入 `init.sh`**：三条门禁收进 `s1_gates.py`；配置一致性进默认路径、不一致直接 FAIL，其余打 `[WARN]`，`S1_GATES_STRICT=1` 才升级为失败。
 
-## 本轮 F-063：撤销出库通知单释放占用（M2 第六类写点 RELEASE）
+## 本轮 F-063：撤销出库通知单释放占用（正文已外置）
 
-- **为什么**：占用不变量是两面的。分波次把 `bin_sta` 从 `I` 推到 `N` 时记一次 `ALLOCATE`；
-  撤销通知单会把这些行物理删除，占用必须同步回落，否则 `allocated_outbound_qty` 只涨不落，
-  表现为「仓库有货却再也分不出波次」。
-- **落点**：`WmOmQmIMapper.delMission` 的 SQL 带 `bin_sta="I"`，只清未分波次的行，从来不动占用；
-  真正会删掉 `N` 行的唯一路径是 `WmOmNoticeHServiceImpl.removeNoticeH`（按 `om_notice_id` 全删）。
-- **改动**：新增 `s1/ledger/S1ReleaseLedgerHook.java`（只认 `bin_sta=N`，映射与 ALLOCATE 逐字段同源，
-  幂等键 `RELEASE:wm_om_qm_i:<id>`）；`removeNoticeH` 在删除**之前**读出任务行并逐行调用钩子，同一事务。
-- **刻意的不对称**：口径残缺（缺库位/单位/数量）照样上抛回滚；但账本判「释放量 > 占用」时**只告警放行** ——
-  账本自 F-045 才起建，历史里客观存在「占用过却没有余额行」的任务，让它阻断撤销等于永久卡死正常业务；
-  而占用偏大只是暂时分不出波次，F-046 的小时级对账会发现。
-- **验证**：`S1ReleaseLedgerHookTest` **14 例**（Mockito，不开容器）；`./init.sh --java-test` **53 类 526 tests** 全绿；
-  聚合 surefire `suite_files=53 tests=526 failures=0 errors=0 skipped=0`（改造前 52 类 / 512）。
-- **未验证边界**：没有 `removeNoticeH → 账本` 的真库端到端；`selectList` 全量读未分页；
-  并发双撤销未压测；`bin_sta` 其它取值一律按未占用跳过；操作人恒为 null（该类没有 `UserHolder`）。
-- **证据**：`harness/evidence/F-063.md`。M2 六类写点钩子至此齐了（PUTAWAY/ALLOCATE/TRANSFER_OUT/
-  TRANSFER_IN/DEDUCT/RELEASE），`TRANSFER_REVERT` 仍按会签结论不做。
+> 正文已外置到 `harness/progress-archive/2026-12-02.md`（本节 18 行）；此处只留指针，避免热路径超 150 行。
 
-## 本轮协议测试 1/2 的 HTTP 侧（F-064，2026-12-02 04:0x~04:2x）
 
 - **补的是哪一段**：F-053 只压了幂等账本，切面那一层没有用例同时覆盖「票据验签 → 抢幂等账 → 业务写 → 缓存回放」。这一片把 6 个场景在真库上串起来。
 - **结论**：同键重放的回放体与首次**字节一致**（缓存的是 JSON，不能二次包装）；回放**不消费 jti**，这正是协议 2「带原键 + 新 jti 重试」的前提；等锁超时是 **409** 而不是 500。
 - **四个坑**：「UserDTO」无非公共全参构造器（用 mock）；嵌套 mock/when 触发 UnfinishedStubbingException；「S1ExecGrantProperties」的 @Value 会覆盖手写 setter（改用系统属性）；锁等待用例必须让切面的事务管理器也用短超时数据源。
 - **验证**：「S1HardAuthorizeEndpointMySqlIT」 **6 passed**（4.6 s，真 MySQL 8.0.20）；未改生产代码。
 - **证据**：`harness/evidence/F-064.md`（6 条未验证边界：无真实 Servlet 容器、未走网关、并发只 2 线程、HTTP 响应映射未断言、序列化假设、范围哈希 403 分支未覆盖）。
+
+## 本轮 M3 动作入口：TTL_RELEASE（F-065，2026-12-02 04:1x~04:3x）
+
+- **为什么是它**：M2 六类钩子解决「业务表动一下就记账」，M3 的动作是「业务还没发生就先调额度」。后者需要的不是钩子，而是端点 + 票据 + 幂等 + 账本不变量四件套。`TTL_RELEASE` 归属 j6（账本与冻结闸都在），强校验是内核本来就有的，且可逆（`TTL_RESTORE`）。
+- **落点**：j6 新建 `s1/m3` 包（Request / VO / Service / Controller / Advice / 单测），**未改任何既有生产代码**。
+- **四道门分工写死**：菜单角色（`@ResourcePermission`）→ 一次性票据（`@S1HardAuthorize` 动作码 `TTL_RELEASE`）→ 幂等门闩（`{exec}:{step_seq}`）→ 账本内核（`reserved_high_qty` 不能为负、冻结仓拒记）。服务层再比一次票据范围，因为切面拿票据、服务拿请求体。
+- **op_type 与动作码刻意不同名**：账本记 `RESERVE_RELEASE`（等价语义），动作码记 `TTL_RELEASE`。让两者同名会在对账时造出一份"看起来像另一种操作"的流水。
+- **默认 dry-run**：`s1.m3.write-enabled=false` 时照算照回包、不写账本，`executed=false/dryRun=true`；开它是放行动作，不是改代码。
+- **两条真结论**：① `S1ExecGrantClaims` 与 `S1LedgerResult` 都是 final 类，单测只能造真对象；② `S1AuthorizationException` 没有 `getCode()`（只有幂等与终结性失败有），错误码在同一套 S1 异常里并不统一。
+- **验证**：`S1TtlReleaseServiceTest` **13 例**全绿；`./init.sh --java-test` **54 类 539 tests** 全绿。
+- **证据**：`harness/evidence/F-065.md`（6 条未验证边界：无真库用例、无 HTTP 层证据、j6 是否真装配切面未核实、网关白名单未核、无余额侧断言、并发未压测）。
