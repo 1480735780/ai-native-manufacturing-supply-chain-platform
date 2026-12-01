@@ -479,10 +479,11 @@ check_java_test() {
 	#   S1OutboxRetryPolicyTest / S1OutboxServiceTest / S1OutboxWorkerTest（wms-j2-msgmw）锁死 Outbox 状态机：
 	#   只有 PENDING 可取消、只有 MANUAL_CHECK 可人工裁决且必须留证据、token 对不上不许写回、
 	#   租约过期只转人工绝不自动重试、发信实现抛异常或返回 null 一律按 UNKNOWN 转 MANUAL_CHECK。
-	#   S1OutsourceCallServiceTest（wms-j7）锁死 M3 首个真实写端点的四类边界：票据为空或范围不一致一律 403、
+	#   S1ReleaseLedgerHookTest（wms-j7）锁死撤销出库通知单时的占用释放：只释放 bin_sta=N 的行、口径与 ALLOCATE 同源、释放量超过占用时只告警不阻断撤销；
+#   S1OutsourceCallServiceTest（wms-j7）锁死 M3 首个真实写端点的四类边界：票据为空或范围不一致一律 403、
 	#   开关关闭时一行都不写（dry_run 仍算费用与单号）、撞 uk_outsource_exec 转不可重试终态失败、
 	#   补偿三条分支（撤销 / 已撤销按幂等成功且 executed=false / 其它状态 NOT_CANCELLABLE）。
-	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,LoadCheckServiceImplDeductTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,S1BackfillServiceTest,S1LedgerFrozenGuardTest,S1ReconcileServiceTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest,S1DeductLedgerHookTest,S1OmStaWhitelistResolverTest,S1IdempotencyLookupServiceTest,S1OutboxRetryPolicyTest,S1OutboxServiceTest,S1OutboxWorkerTest,S1OutsourceCallServiceTest,S1OutboxAuthorizationWiringTest"
+	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,LoadCheckServiceImplDeductTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,S1BackfillServiceTest,S1LedgerFrozenGuardTest,S1ReconcileServiceTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest,S1DeductLedgerHookTest,S1OmStaWhitelistResolverTest,S1IdempotencyLookupServiceTest,S1OutboxRetryPolicyTest,S1OutboxServiceTest,S1OutboxWorkerTest,S1OutsourceCallServiceTest,S1OutboxAuthorizationWiringTest,S1ReleaseLedgerHookTest"
 
 	# F-016 v0.2.1: 运行前清除上次残留的 Surefire XML，防止本次被过滤掉的测试类
 	# 借用旧报告制造「假通过」。只触及 wms-java 下 target/surefire-reports/*.xml。
@@ -555,6 +556,7 @@ check_java_test() {
 		"$ROOT/wms-java/wms-j2-msgmw/target/surefire-reports/"*S1OutboxWorkerTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1OutsourceCallServiceTest.txt \
         "$ROOT/wms-java/wms-j2-msgmw/target/surefire-reports/"*S1OutboxAuthorizationWiringTest.txt \
+"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1ReleaseLedgerHookTest.txt \
 		"$ROOT/wms-java/wms-j5-basezl/target/surefire-reports/"*GoodsContractTest.txt; do
 		# shellcheck disable=SC2086
 		found=$(ls $report 2>/dev/null | head -n 1)
@@ -582,7 +584,7 @@ check_java_test() {
 	done
 	rm -f "$marker"
 	if [ "$missing" = 0 ]; then
-		ok "已确认巡检前置 52 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
+		ok "已确认巡检前置 53 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
 	else
 		fail "巡检前置 Java 测试执行记录不完整（surefire 报告缺失、0 tests 或被跳过）"
 	fi

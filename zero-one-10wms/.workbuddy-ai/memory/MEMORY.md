@@ -648,6 +648,18 @@
 - `channel_mapping_gate.py` 的两条前置失败路径（缺 pymysql、连不上库）也必须输出 JSON（`{"verdict":"BLOCKED","reason":...}`），否则 BLOCKED 会被上游判成「工具崩溃」。
 - `harness/tools/tests` 基线已到 **120 passed**（`channel_mapping_gate` 21+2、`s1_config_parity` 15、`shadow_coverage` 24、`s1_gates` 30，其余为既有工具）。
 
+### M2 占用释放（F-063，2026-12-02）
+
+- `WmOmQmIMapper.xml` 的 `delMission` 带 `and bin_sta="I"`：只删未分波次的行，**从不减少占用**；
+  取消任务确认走的就是它，别把 RELEASE 钩子挂在这。
+- 会删掉 `bin_sta=N` 行的唯一路径是 `WmOmNoticeHServiceImpl.removeNoticeH`（按 `om_notice_id` 全删）；
+  钩子必须在 `wmOmQmIMapper.delete` **之前**取行，删除后拿不到 8 列主键。
+- 释放口径与 ALLOCATE 逐字段同源：`bin_id→location_code`、`tin_id→pallet_id`、数量 `base_goodscount`、单位 `base_unit`，
+  幂等键 `RELEASE:wm_om_qm_i:<id>`。
+- 不对称是刻意的：口径残缺上抛回滚；账本判「释放量 > 占用」只 WARN 放行（历史数据未登记过占用不能卡死撤销）。
+- `WmOmNoticeHServiceImpl` 没有 `UserHolder`，操作人只能传 null，审计里看到的是 `s1.ledger.default-operator`。
+- 门禁：`S1ReleaseLedgerHookTest`（14 例）已进 `init.sh --java-test`，计数 52 → **53 类**。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

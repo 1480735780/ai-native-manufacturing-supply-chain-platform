@@ -35,6 +35,7 @@ import com.zeroone.star.project.dto.j7.outdetail.OutDetailExcelDTO;
 import com.zeroone.star.project.query.j7.outdetail.OutDetailExcelQuery;
 import com.zeroone.star.project.query.j7.outdetail.OutDetailQuery;
 import com.zeroone.star.project.query.j7.outnotice.OutGoodNoticeQuery;
+import com.zeroone.star.outgoodsmanage.s1.ledger.S1ReleaseLedgerHook;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.mapstruct.Mapper;
@@ -86,6 +87,13 @@ public class WmOmNoticeHServiceImpl extends ServiceImpl<WmOmNoticeHMapper, WmOmN
     @Resource
     private WmOmQmIMapper wmOmQmIMapper;
 
+    /**
+     * S1 账本释放钩子（M2 第六类写点）。撤销通知单会连带删掉已分波次（bin_sta='N'）的任务行，
+     * 这些行的占用必须还给 allocated_outbound_qty，否则占用只增不减。
+     */
+    @Resource
+    private S1ReleaseLedgerHook s1ReleaseLedgerHook;
+
     @Resource
     MsOutGoodsMapper msMapper;
 
@@ -110,6 +118,19 @@ public class WmOmNoticeHServiceImpl extends ServiceImpl<WmOmNoticeHMapper, WmOmN
             return 0L;
         }
         String noticeId = StrUtil.isNotBlank(head.getOmNoticeId()) ? head.getOmNoticeId() : id;
+
+        // 撤销前的占用释放（M2 第六类写点 RELEASE）：必须取在删除之前，且与删除同一个事务。
+        // 只有 bin_sta='N'（已分波次待下架）真正占用了 allocated_outbound_qty；
+        // 'I' 从未分波次、'Y' 的占用已在出库侧消耗，再释放一次就是凭空创造可用量。
+        // 本类没有登录态上下文，操作人传 null，由 s1.ledger.default-operator 兜底。
+        if (s1ReleaseLedgerHook != null) {
+            List<WmOmQmI> missionRows = wmOmQmIMapper.selectList(new QueryWrapper<WmOmQmI>()
+                    .eq("om_notice_id", noticeId));
+            for (WmOmQmI missionRow : missionRows) {
+                s1ReleaseLedgerHook.afterNoticeRemoved(missionRow, null);
+            }
+        }
+
         int total = wmOmNoticeIMapper.delete(new QueryWrapper<WmOmNoticeI>()
                 .eq("om_notice_id", noticeId));
         total += wmOmQmIMapper.delete(new QueryWrapper<WmOmQmI>()
