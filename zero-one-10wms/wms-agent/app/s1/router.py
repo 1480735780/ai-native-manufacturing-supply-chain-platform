@@ -835,3 +835,67 @@ async def execution_guard(
             "updatedAt": execution.updated_at.isoformat() if execution.updated_at else None,
         },
     }
+
+
+def _execution_step_store_of(request: Request) -> Any:
+    return getattr(request.app.state, "s1_execution_step_store", None)
+
+
+@router.get("/executions/{execution_id}/steps", response_model=None)
+async def execution_steps(
+    request: Request,
+    execution_id: str,
+    warehouse: str | None = Query(default=None),
+    principal: Principal = Depends(require_principal),
+) -> dict[str, Any] | JSONResponse:
+    """恢复台只读：Saga 每一步的事实（状态、幂等键、失败码）。
+
+    只读边界：续跑与补偿收割是 M3 放行后的动作，这里只回答「走到第几步、哪一步
+    失败、失败码是什么」。步骤表为空时返回空列表而不是 404 —— `agent_s1_executions`
+    与步骤表不是同一时刻写的，用 404 会把「还没有步骤」误报成「执行不存在」。
+    """
+    if is_service_account(principal):
+        return _forbidden("服务令牌不可访问执行步骤")
+    if not _audit_role_ok(principal):
+        return _forbidden("仅调度主管或管理层可查看执行步骤")
+    store = _execution_step_store_of(request)
+    if store is None:
+        return _unavailable("执行步骤存储未装配（需要 PG 存储后端）")
+
+    settings = request.app.state.settings
+    try:
+        check_warehouse_scope(principal, warehouse, list(settings.scan_warehouses))
+    except Exception as exc:  # noqa: BLE001
+        return _forbidden(str(exc))
+
+    try:
+        rows = await store.steps(execution_id)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse(
+            status_code=503,
+            content={
+                "code": CODE_UNAVAILABLE,
+                "message": f"读取执行步骤失败：{type(exc).__name__}",
+                "data": None,
+            },
+        )
+
+    return {
+        "code": CODE_SUCCESS,
+        "message": "ok",
+        "data": {
+            "executionId": execution_id,
+            "stepCount": len(rows),
+            "steps": [
+                {
+                    "stepSeq": row.step_seq,
+                    "actionCode": row.action_code,
+                    "status": row.status,
+                    "idempotencyKey": row.idempotency_key,
+                    "errorCode": row.error_code,
+                    "errorMessage": row.error_message,
+                }
+                for row in rows
+            ],
+        },
+    }

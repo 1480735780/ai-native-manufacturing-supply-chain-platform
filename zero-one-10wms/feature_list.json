@@ -87,7 +87,8 @@
     {"id":"F-072","priority":72,"area":"ai-agent","title":"能力开关写入路径：改 execution_mode 必须留审计","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-072.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-072","updated_at":"2026-12-02"},
     {"id":"F-073","priority":73,"area":"ai-agent","title":"执行前策略指纹复核（9996 POLICY_CHANGED_REDECIDE）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-073.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-073","updated_at":"2026-12-02"},
     {"id":"F-075","priority":75,"area":"frontend","title":"前端 S1 动作端点接口层（src/apis/s1）","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-075.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-075","updated_at":"2026-12-02"},
-    {"id":"F-076","priority":76,"area":"frontend","title":"前端 S1 执行台只读页（views/s1/execution）","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-076.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-076","updated_at":"2026-12-02"}
+    {"id":"F-076","priority":76,"area":"frontend","title":"前端 S1 执行台只读页（views/s1/execution）","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-076.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-076","updated_at":"2026-12-02"},
+    {"id":"F-077","priority":77,"area":"ai-agent","title":"恢复台只读步骤视图（GET /agent/s1/executions/{id}/steps）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-077.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-077","updated_at":"2026-12-02"}
   ],
   "template_ref": "harness/feature-list-rules.md",
   "source_of_truth_ref": "harness/feature-list-rules.md"

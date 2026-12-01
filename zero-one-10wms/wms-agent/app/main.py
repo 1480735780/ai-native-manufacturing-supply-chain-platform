@@ -35,6 +35,7 @@ from app.s1.card_service import S1CardService
 from app.s1.compensation import S1CompensationReconciler
 from app.s1.compensation_runner import S1CompensationScheduler
 from app.s1.compensation_store import PostgresCompensationStore
+from app.s1.execution_steps import PostgresExecutionStepStore
 from app.s1.expiry_source import ExpiryShadowSource
 from app.s1.idempotency_source import GatewayIdempotencyReader
 from app.s1.lifecycle import S1LifecycleScheduler, S1TimeoutWatcher
@@ -163,6 +164,14 @@ def create_app() -> FastAPI:
             interval_seconds=settings.s1_compensation_interval_seconds,
         )
 
+    # 恢复台的只读数据源（F-077）：`agent_s1_execution_steps` 的逐步骤事实。
+    # 只读，不参与调度；没有 PG 后端时端点返回 503，而不是假装空列表。
+    s1_execution_step_store = (
+        PostgresExecutionStepStore(settings.db_url)
+        if settings.store_backend == "postgres" and settings.db_url
+        else None
+    )
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         """启动时确保 PG schema 存在；巡检 store 故障则拒绝启动。"""
@@ -243,6 +252,7 @@ def create_app() -> FastAPI:
     app.state.s1_expiry_source = s1_expiry_source
     app.state.s1_trust_source = s1_trust_source
     app.state.s1_compensation_store = s1_compensation_store
+    app.state.s1_execution_step_store = s1_execution_step_store
     app.state.s1_compensation_reconciler = s1_compensation_reconciler
     app.state.s1_compensation_scheduler = s1_compensation_scheduler
     app.state.s1_audit_target = settings.s1_audit_sample_target

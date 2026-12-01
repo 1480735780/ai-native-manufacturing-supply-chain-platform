@@ -748,6 +748,14 @@
 - `pnpm build` 尾部的 `[exit code: 1]` 是 PowerShell 把 vite 的 stderr 警告（chunk > 1000 kB）当 NativeCommandError，**看 `✓ built in Xs` 与产物**才是结论。
 - 验证构建是否收了新页面：`Select-String -Path 'dist\static\*.js' -Pattern 'S1 执行台' -SimpleMatch` 应命中。
 
+### 恢复台只读步骤视图（F-077，2026-12-02 07:5x）
+
+- 端点：`GET /agent/s1/executions/{execution_id}/steps`（`wms-agent/app/s1/router.py` 末尾），读 `agent_s1_execution_steps`；装配在 `app/main.py` 的 `app.state.s1_execution_step_store`（仅 postgres 后端）。
+- 空表返回 200 + `stepCount: 0`，**不是 404**：执行表与步骤表不是同一时刻写的，404 会把「还没有步骤」误报成「执行不存在」；存在性由 `/executions/{id}/guard` 回答。
+- 鉴权口径与 `/guard` 一致：服务令牌 403、非 `AUDIT_ROLES`（`gly/role_admin/admin/ckjl/s1_sup`）403、仓库范围不符 403；读库异常回 503 且 message 只含异常类型名（用例钉死「不回 SQL」）。
+- 测试：`wms-agent/tests/test_s1_execution_steps_api.py`（7 例，`TestClient` + `app.dependency_overrides[require_principal]`）；全量 `uv run pytest tests`（带 `WMS_AGENT_TEST_DB_URL`）**1103 passed / 12 skipped**。
+- `tests/test_s1_guard_runtime.py` 未设 DSN 时在 setup 阶段 `pytest.fail`（不是 skip），属该文件既有约定，与本片无关。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
