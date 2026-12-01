@@ -123,12 +123,7 @@
 - **验证**：「S1HardAuthorizeEndpointMySqlIT」 **6 passed**（4.6 s，真 MySQL 8.0.20）；未改生产代码。
 - **证据**：`harness/evidence/F-064.md`（6 条未验证边界：无真实 Servlet 容器、未走网关、并发只 2 线程、HTTP 响应映射未断言、序列化假设、范围哈希 403 分支未覆盖）。
 
-## M3 放行清单已建档（2026-12-02）
-
-- 新增 `harness/plans/M3-live-gate-checklist.md`：把「未放行」拆成可勾选的事实（A 已具备 10 项 / B 缺失 5 项 / C 逐动作 6 道门 / D 放行动作）。
-- B.1 明写：PG 侧 `CHECK(live ⇒ ready)` 仍未建（`migrate_s1_m3_exec_safety.sql:16` 原文要求），且逐动作安全评审记录不存在——两者是本阶段真正的闸。
-- 结论不变：M3 维持未放行，`s1.m3.write-enabled=false`。
-
+## M3 放行清单已建档（正文已外置到 `harness/progress-archive/2026-12-02.md`）
 ## 本轮 M3 放行闸门验证（F-071，2026-12-02 05:3x~05:5x）
 
 - **纠正一条错判**：`chk_s1_live_requires_ready` 并非「尚未建」，它就在 `V019__s1_capability_switches.up.sql:17`。
