@@ -917,6 +917,17 @@
 - `zero-one-10wms/feature_list.json` 必须**一条功能占一行**。用 `json.dumps(..., indent=2)` 整体重写会把 98 条膨胀到 37.6 KB，直接越过 `init.sh` 的 30720 字节上限。
 - 需要重排时用 `.dsh-scratch/compact_feature_list.py`：顶层键一行一个、`features` 数组里每条 `json.dumps(..., separators=(", ", ": "))` 单行，写完再 `json.loads` 自检。当前 98 条 / 30153 字节 / 110 行，余量只有约 565 字节，加新功能前先外置正文。
 
+### M3 执行票据链是断的（F-099 查出）
+
+- `app/s1/exec_grant.py` 的 `S1ExecGrantSigner.issue(...)` **没有生产调用者**（`grep "\.issue(" app/` 只命中定义本身）；`app/s1/policy_guard.py` 只被单测引用；`repository.list_capability_modes()` 零消费者。
+- 因此「非 live 不执行」与「策略漂移必须 REDECIDE」两条约束原先只活在测试里。`app/s1/exec_grant_service.py` 补了中间环节（模式 → 策略 → 签票），但**刻意未接线**：M3 live 未放行。
+- 拒绝码固定四个：`INVALID_ACTION` / `MODE_UNAVAILABLE` / `MODE_NOT_LIVE` / `POLICY_CHANGED`；`issue()` 不做模式兜底，未登记即拒绝。
+
+### feature_list 的二次外置（F-099 起）
+
+- `rules` 与 `evidence_policy` 已外置到 `zero-one-10wms/harness/feature-list-rules.json`，JSON 里只留 `rules_ref` / `evidence_policy_ref`。`init.sh` 与 `harness/tools` 都没有读取这两个键，改动安全。
+- 当前 99 条 / 29702 字节 / 上限 30720，余量约 1000 字节；再加功能前仍要先外置一块。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
