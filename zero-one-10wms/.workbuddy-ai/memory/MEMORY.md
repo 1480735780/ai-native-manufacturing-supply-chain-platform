@@ -791,6 +791,12 @@
 - 真库 `zo_wms` **2/8 就绪**：只有 `s1_exec_grant_used`、`wm_ops_state_event` 存在；`s1_stock_lot_balance`、`s1_stock_reservation_ledger`、`s1_idempotency_record`、`s1_notice_outbox`、`s1_channel_mapping`、`md_om_sta_whitelist` 全缺。
 - **仓库 venv（`wms-agent/.venv`）没有 pymysql** ⇒ `--s1-gates` 里渠道映射与表体检都会以「缺依赖」跳过；要看真结果须 `S1_GATES_PYTHON=/d/DownloadPackage/environment/python.exe`（Git Bash 路径）或 `D:\DownloadPackage\environment\python.exe`（PowerShell）。
 - 门禁分流约定：已注定不达标的项（渠道映射/影子窗口/表落地）默认只 WARN，`S1_GATES_STRICT=1` 才 FAIL——目的是让事实可见但不卡住所有人的提交。
+### S1 PG 侧建表体检（F-083，2026-12-02）
+
+- `harness/tools/s1_pg_schema_preflight.py`：解析 `wms-agent/app/scan/migrations/*.up.sql` 的 `CREATE TABLE IF NOT EXISTS` + 列定义作为清单（不手写），与 `information_schema.columns` 比对；退出码 `0/1/2/3`。
+- 实测：`wms_agent_scan_test` **24/24 就绪**；`wms_agent`（服务库）**数据库不存在** → 登记 **R8**（DBA/部署方）。
+- 迁移件目录固定为 `zero-one-10wms/wms-agent/app/scan/migrations/`（V001~V022，其中 V013 起是 S1）。
+- `./init.sh --s1-gates` 默认解释器（`wms-agent/.venv`）既没有 pymysql 也没有 psycopg，故 MySQL 与 PG 两项都显示「缺依赖，已跳过」；要看真结果必须 `S1_GATES_PYTHON=/d/DownloadPackage/environment/python.exe`。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

@@ -350,3 +350,12 @@ Outbox 的取消与人工裁决是写动作（RETRY_ONCE 会把已停止的通�
 ## F-082 S1 表落地体检
 
 运维在自己机器上跑一条只读命令，就能看到「S1 的账本/对账/M3 表在目标库里到底建了没有」：逐表给出已就绪、表不存在或缺了哪些关键列，并以退出码区分「全部就绪 / 有缺项 / 连不上库 / 缺依赖」。`./init.sh --s1-gates` 会顺带报告它，缺项默认只告警不阻断，发版前用严格模式复核。
+
+## F-083 S1 PostgreSQL 侧建表体检
+
+运行 `python harness/tools/s1_pg_schema_preflight.py` 可以一次看清 agent 服务库里的 S1 表缺没缺：
+直接从 `wms-agent/app/scan/migrations/V013~V022__s1_*.up.sql` 解析表与列，再与 `wms_agent` schema 的实际结构比对，
+输出 `MISSING` / `PARTIAL 缺列` / `READY`，退出码 0 就绪、1 连不上、2 有缺项、3 缺 psycopg。
+`./init.sh --s1-gates` 里以只报告方式接入（`S1_GATES_STRICT=1` 才阻断）。
+
+当前事实：测试库 `wms_agent_scan_test` 24/24 就绪；服务库 **`wms_agent` 不存在**（登记 R8）。

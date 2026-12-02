@@ -880,6 +880,21 @@ check_s1_gates() {
 	else
 		warn "S1 有表未落地（BLOCKED）：运行 harness/tools/s1_schema_preflight.py 看清单"
 	fi
+	# PostgreSQL 侧同一件事（F-083）：编译期看不到、测试库又总是新建的，
+	# 所以 agent 服务连的库可能整库不存在。同样只报告。
+	local pg_rc=0
+	$interpreter "$ROOT/harness/tools/s1_pg_schema_preflight.py" >/dev/null 2>&1 || pg_rc=$?
+	if [ "$pg_rc" -eq 0 ]; then
+		ok "S1 PostgreSQL 侧表已全部落地"
+	elif [ "$pg_rc" -eq 1 ]; then
+		warn "S1 PG 体检连不上库，已跳过（用 WMS_AGENT_DB_URL/--dsn 指定连接后重试）"
+	elif [ "$pg_rc" -eq 3 ]; then
+		warn "S1 PG 体检缺 psycopg，已跳过（用装了 psycopg 的解释器）"
+	elif [ "${S1_GATES_STRICT:-0}" = "1" ]; then
+		fail "S1 PG 侧有表未落地：运行 $interpreter harness/tools/s1_pg_schema_preflight.py 看缺哪些表"
+	else
+		warn "S1 PG 侧有表未落地（BLOCKED）：运行 harness/tools/s1_pg_schema_preflight.py 看清单"
+	fi
 }
 
 say "root: $ROOT"
