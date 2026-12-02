@@ -763,6 +763,13 @@
 - 语义分开是硬要求：`/guard` 回答「能不能续跑」（只有 `PARTIAL_FAILED` 放行），`/steps` 回答「走到哪一步」（空表 200 + stepCount 0）；把前者画成后者会误导排查方向。
 - 实现：`Promise.allSettled` 并发取两个端点，任一失败只影响自己那块；执行号兼容 `executionId`/`sagaId`；步骤载荷兼容 `steps`/`stepList`。
 - 验证：`corepack pnpm build` → `✓ built in 25.77s`，产物 `dist/static/execution-DZxh1mUE.js` 含「不可续跑」。`pnpm build` 尾部 `[exit code: 1]` 是 PowerShell 把 vite 的 chunk 体积 stderr 当 NativeCommandError，判据看 `✓ built`。
+
+### S1 动作级权限（F-079，2026-12-02 08:1x）
+
+- 新增 `wms-frontend/src/composables/use-s1-permission.ts`：`S1_ACTION_ROLES` 13 个动作、`MANUAL_ONLY_ACTIONS=["GRAY_SPECIAL_RELEASE"]`、`canDoS1Action/s1ActionsFor/isKnownAction/isManualOnlyAction/useS1Permission` 全为纯函数；**不得**把它们并进全站 `WRITABLE_ROLES`。
+- 判定四则：无角色拒绝、未登记动作拒绝、人工专用动作任何角色拒绝、角色名去空白+小写后比对。
+- `menu-access.ts` 增 `PENDING_SENSITIVE_PREFIXES=["/outbound/load-check","/s1/execution"]` + `isPendingSensitivePath()`；`SENSITIVE_PATH_PREFIXES` 仍只 `/inspection` —— 菜单未登记就启用会把管理员挡在 403 外。
+- 验证：新增 20 例全绿；全量 vitest **142 passed / 1 failed**（`src/apis/daycheck/temperature.test.ts` 既有真实 HTTP 404）。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

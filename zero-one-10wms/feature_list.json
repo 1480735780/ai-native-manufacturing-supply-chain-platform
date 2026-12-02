@@ -89,7 +89,8 @@
     {"id":"F-075","priority":75,"area":"frontend","title":"前端 S1 动作端点接口层（src/apis/s1）","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-075.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-075","updated_at":"2026-12-02"},
     {"id":"F-076","priority":76,"area":"frontend","title":"前端 S1 执行台只读页（views/s1/execution）","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-076.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-076","updated_at":"2026-12-02"},
     {"id":"F-077","priority":77,"area":"ai-agent","title":"恢复台只读步骤视图（GET /agent/s1/executions/{id}/steps）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-077.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-077","updated_at":"2026-12-02"},
-    {"id":"F-078","priority":78,"area":"frontend","title":"执行台步骤与守卫抽屉（只读）","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-078.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-078","updated_at":"2026-12-02"}
+    {"id":"F-078","priority":78,"area":"frontend","title":"执行台步骤与守卫抽屉（只读）","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-078.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-078","updated_at":"2026-12-02"},
+    {"id":"F-079","priority":79,"area":"frontend","title":"S1 动作级权限与敏感前缀登记（前端）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-079.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-079","updated_at":"2026-12-02"}
   ],
   "template_ref": "harness/feature-list-rules.md",
   "source_of_truth_ref": "harness/feature-list-rules.md"

@@ -23,6 +23,17 @@ import type { MenuItem } from "types/MenuItem";
 /** 需要路由级校验的敏感路径前缀 */
 export const SENSITIVE_PATH_PREFIXES = ["/inspection"];
 
+/**
+ * 契约要求纳入、但**暂不启用**的前缀（设计文档 §6.5 第 3 条）。
+ *
+ * 启用条件：后端 `/login/get-menus` 返回的菜单里必须已登记对应 `functionurl`
+ * （来自 `t_s_function`）。`/outbound/load-check` 与 `/s1/execution` 目前没有对应的
+ * 菜单行，直接加进 `SENSITIVE_PATH_PREFIXES` 会把仓库经理与管理员一起挡在 403 之外。
+ * 因此这里只登记意图并提供 `isPendingSensitivePath()`，等菜单登记完成后整段搬走。
+ */
+export const PENDING_SENSITIVE_PREFIXES = ["/outbound/load-check", "/s1/execution"];
+
+
 /** 把路径归一化：去掉 query/hash、末尾斜杠并统一小写（与 Vue Router 默认行为一致） */
 export function normalizePath(path: any): string {
 	const raw = String(path ?? "").trim();
@@ -53,6 +64,15 @@ export function isSensitivePath(path: any): boolean {
 	const normalized = normalizePath(path);
 	if (!normalized) return false;
 	return SENSITIVE_PATH_PREFIXES.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`));
+}
+
+/** 该路径是否属于「契约要求纳入、但菜单尚未登记」的前缀（用于提示与后续切换） */
+export function isPendingSensitivePath(path: any): boolean {
+	const normalized = normalizePath(path);
+	if (!normalized) return false;
+	return PENDING_SENSITIVE_PREFIXES.some(
+		(prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+	);
 }
 
 /**
