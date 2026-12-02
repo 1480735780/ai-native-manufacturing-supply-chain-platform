@@ -496,3 +496,8 @@ provider 回执号、暂时不可用保持 PENDING 且推后重试、明确拒�
 
 `./init.sh --agent-test` 跑 wms-agent 全量 pytest（真 PG），从 junit xml 读计数并核对
 tests/skipped/failures/errors；用例数异常偏少时判失败，避免「只跑了几个文件也算通过」。
+
+## F-107 门禁退出码取证
+
+把 config parity、advice coverage、shadow coverage 三条门禁当黑盒跑：伪造坏仓库，
+断言退出码与关键输出。坏输入必须非零退出，否则门禁只是绿色装饰。

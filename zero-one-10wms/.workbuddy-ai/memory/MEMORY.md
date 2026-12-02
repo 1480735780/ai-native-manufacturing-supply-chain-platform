@@ -977,6 +977,11 @@
 - Git Bash 的 `mktemp` 路径交给 Windows 上的 Python 写文件会 `PermissionError`；写到 `$ROOT/.runtime_tmp/` 下。
 - `feature_list.json` 不再逐条写 `priority` / `updated_at`：数组顺序即优先级，时间以顶层 `updated_at` 与 git 提交为准（规则见 `harness/feature-list-rules.json` 的 `derivations`）。
 
+### 门禁退出码（F-107，2026-12-02 15:2x）
+
+- `harness/tools/tests/test_gate_exit_codes.py` 用 `subprocess` 跑 `s1_config_parity` / `s1_advice_coverage` / `shadow_coverage`，只断言退出码与关键输出；函数级单测管不到 `raise SystemExit(main())` 这一段。
+- `shadow_coverage` 的口径：`usable=false` 的天**不计入已观察**，所以「文件齐全但都不可用」返回 1（缺天优先），不是 2。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
