@@ -883,6 +883,14 @@
 - 四条规则背后的工具：`harness/tools/s1_write_guard.py`、`s1_advice_coverage.py`、`s1_config_parity.py`，外加各 advice 的 `DataAccessException` handler。
 - 文档里写死的是文件名与判据要点；工具改名时不会自动同步——改工具名要顺手改 §5.1。
 
+### M2/M3 数据面收口（F-093 / F-094，2026-12-02）
+
+- dev 库 `192.168.89.128:3306/zo_wms` 已执行 7 个 `migrate_s1_*.sql`：表计数 242 → 250，新建 8 张（`s1_channel_mapping`、`md_om_sta_whitelist`、`s1_stock_lot_balance`、`s1_stock_reservation_ledger`、`s1_idempotency_record`、`s1_idempotency_failure_log`、`s1_notice_outbox`、`s1_outsource_dispatch`），`md_om_sta_whitelist` 种子 7 行；全部 `CREATE TABLE IF NOT EXISTS` / `INSERT IGNORE`，未 ALTER 任何现有业务表。
+- 仍未落地：`wm_om_notice_h.channel_code`（R4）与 `md_goods.unit_cost_ref` 属共享表外部责任方；`seed_s1_day0_ops_endpoints.sql` 含存储过程，未执行。
+- `init.sh` 的 `s1_python()` 现在按所需模块打分选解释器（调用形如 `s1_python pymysql psycopg`），候选链：`$S1_GATES_PYTHON` → wms-agent venv → `python/python3/py -3` → `$WMS_PYTHON` → `/d/DownloadPackage/environment/python.exe` → `$HOME/AppData/Local/Programs/Python/Python3*/python.exe`。Windows 上 `python`/`python3` 常是 Store 存根，PATH 探测必须落空后回退。
+- `--s1-gates` 的真实结论基线（2026-12-02）：config PASS、写端点护栏 PASS、advice 覆盖 PASS、账本/对账/M3 表体检 PASS、渠道映射 BLOCKED（表 0 行、规则集未导入）、影子窗口 INCOMPLETE（2/7 天）、PG 体检连不上（默认 `wms_agent`，本机库名 `ragent`）。
+- 影子观察运行态数据不入库：`zero-one-10wms/harness/data/shadow-observations/*.json` 与 `.dsh-scratch/` 进 `.gitignore`，本地文件保留；满窗后把验收报告（7 天清单 + sha256）一次性写到 `harness/evidence/`。
+- `feature_list.json` 94 条（93 passing + F-074 blocked）；`PROGRESS.md` 49 行 / 17 KB；`harness/feature-list-behaviors.md` 33 KB。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

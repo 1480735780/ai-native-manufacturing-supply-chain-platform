@@ -428,3 +428,11 @@ PG 服务库 `wms_agent` 连不上（R8）。
 - 用户可见行为：`zero-one-10wms/architecture.md` §5.1 用一张表列出 S1 写端点的四项必过门禁
   （硬鉴权与切面装配、控制器专属 advice、`s1.*` 配置登记、数据库异常 503），每条都写明「不做会怎样」实际上是哪次缺陷。
 - 三条补充规则：模块级 `Exception.class` 兜底不算覆盖；advice 不要用 `basePackages`；bash 的 `command not found` 不会让门禁失败。
+
+## F-093 S1 门禁可信性
+
+执行 S1 迁移件后，`./init.sh --s1-gates` 应能报出真实阻塞（表为 0 行规则集），且自动选中装了驱动的解释器；账本/对账/M3 表体检由 BLOCKED 转 PASS。
+
+## F-094 工作区噪音治理
+
+每轮开工 `git status` 不再被每晚自动改写的影子观察文件弄脏；`feature_list.json` 不再有「证据里存在、清单里没有」的功能；`PROGRESS.md` 回到 80 行以内。

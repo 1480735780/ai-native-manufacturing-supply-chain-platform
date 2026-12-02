@@ -807,6 +807,12 @@ write_snapshot() {
 # 渠道映射依赖 DBA 建表、影子窗口依赖等满七天自然时间，二者当前注定 BLOCKED /
 # INCOMPLETE —— 放进默认路径只会逼人绕过门禁，因此只在 --s1-gates 里报告。
 s1_python() {
+	# 可选参数是要用到的模块名（如 pymysql psycopg）：门禁里有两类工具，
+	# 纯静态的（写端点护栏、advice 覆盖、配置一致性）任意解释器都能跑；
+	# 连库的（渠道映射、建表体检）缺驱动时给出的不是「结论」而是「未安装」。
+	# 所以先挑装齐模块的解释器，挑不到再退回第一个能跑的，由调用方按缺依赖告警——
+	# 顺序不能反过来：先选能跑的不带依赖的，会让连库门禁稳定地报假原因。
+	local -a required=("$@")
 	# Python 解释器的探测顺序（每一档都要**试跑**，因为 Windows 上 PATH 里的
 	# python/python3 常是 Microsoft Store 存根：`command -v` 成功、真正执行却只打
 	# 一行提示就退出；本机 Git Bash 里既没有真 python 也没有 py 启动器）：
@@ -823,15 +829,49 @@ s1_python() {
 		fi
 	done
 	candidates+=(python python3 "py -3")
-
-	local candidate
-	for candidate in "${candidates[@]}"; do
-		# shellcheck disable=SC2086 # candidate 可能是 "py -3"，需要按词拆分
-		if $candidate -c 'import sys' >/dev/null 2>&1; then
-			printf '%s' "$candidate"
-			return 0
+	# 最后再补两类「装在工作目录里但不在 PATH 上」的解释器：本仓文档已经约定
+	# Python 用 D:\DownloadPackage\environment\python.exe，而 Windows 的
+	# Microsoft Store 存根会占住 python/python3 这两个名字，PATH 探测必然落空。
+	if [ -n "${WMS_PYTHON:-}" ]; then
+		candidates+=("$WMS_PYTHON")
+	fi
+	if [ -x /d/DownloadPackage/environment/python.exe ]; then
+		candidates+=(/d/DownloadPackage/environment/python.exe)
+	fi
+	local win_python
+	for win_python in "$HOME"/AppData/Local/Programs/Python/Python3*/python.exe; do
+		if [ -x "$win_python" ]; then
+			candidates+=("$win_python")
 		fi
 	done
+
+	local candidate module
+	local best="" best_score=-1 score
+	for candidate in "${candidates[@]}"; do
+		# shellcheck disable=SC2086 # candidate 可能是 "py -3"，需要按词拆分
+		$candidate -c 'import sys' >/dev/null 2>&1 || continue
+		if [ -z "$best" ]; then
+			best="$candidate"
+		fi
+		score=0
+		for module in "${required[@]+"${required[@]}"}"; do
+			# shellcheck disable=SC2086
+			if $candidate -c "import $module" >/dev/null 2>&1; then
+				score=$((score + 1))
+			fi
+		done
+		if [ "$score" -gt "$best_score" ]; then
+			best_score="$score"
+			best="$candidate"
+		fi
+		if [ "$score" -eq "${#required[@]}" ]; then
+			break
+		fi
+	done
+	if [ -n "$best" ]; then
+		printf '%s' "$best"
+		return 0
+	fi
 	return 1
 }
 
@@ -853,7 +893,7 @@ check_s1_config_binding() {
 check_s1_gates() {
 	say "运行 S1 证据门禁"
 	local interpreter
-	if ! interpreter="$(s1_python)"; then
+	if ! interpreter="$(s1_python pymysql psycopg)"; then
 		skip "没有 python，跳过 S1 证据门禁"
 		return
 	fi
@@ -926,7 +966,7 @@ check_s1_gates() {
 	if [ "$pg_rc" -eq 0 ]; then
 		ok "S1 PostgreSQL 侧表已全部落地"
 	elif [ "$pg_rc" -eq 1 ]; then
-		warn "S1 PG 体检连不上库，已跳过（用 WMS_AGENT_DB_URL/--dsn 指定连接后重试）"
+		warn "S1 PG 体检连不上库，已跳过（默认 postgresql://postgres:123456@127.0.0.1:5432/wms_agent；本机若库名不同，用 WMS_AGENT_DB_URL 或 --dsn 指定，先确认库是否存在）"
 	elif [ "$pg_rc" -eq 3 ]; then
 		warn "S1 PG 体检缺 psycopg，已跳过（用装了 psycopg 的解释器）"
 	elif [ "${S1_GATES_STRICT:-0}" = "1" ]; then

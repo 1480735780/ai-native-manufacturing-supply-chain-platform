@@ -37,6 +37,13 @@ venv/
 # 本地 harness 快照（受限于当前工作区权限，默认放仓库内但不入库）
 .wms-harness-state/
 
+# Agent 轮次临时脚本与日志（不属交付物，每轮清理）
+.dsh-scratch/
+
+# 影子观察运行态数据：计划任务每晚改写 JSON，不入库；
+# 满窗后由 harness/evidence/ 一次性固化 7 天清单与 sha256 作为不可变证据。
+zero-one-10wms/harness/data/shadow-observations/*.json
+
 # 本地 ACL 修复产物（ACL 备份/报告，只对本机有意义）
 .dsh-acl-recovery/
 
