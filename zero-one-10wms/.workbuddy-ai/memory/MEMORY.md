@@ -813,6 +813,14 @@
 - 真源码基线：S1 写端点 **17 个**，全部带注解（`LoadCheckController` 2、`S1OutboxController` 2、`S1OutsourceCallController` 2、`S1BackfillController` 2，其余各 1）。
 - 工具单测总数基线：`harness/tools/tests` **167 passed**（F-085 前 157）。
 
+### S1 切面装配静态检查（F-086，2026-12-02 09:2x~09:3x）
+
+- 本仓 13 个模块各有一份 `config/ComponentInit.java`（`@Configuration` + `@ComponentScan`），j6/j7 在里面扫 `com.zeroone.star.project.s1`；j2 的 ComponentInit 只扫 `components.fastdfs/easyexcel`，靠 `MsgmwApplication` 的显式 `@ComponentScan` 补上。
+- 判「切面会不会进容器」只需比对 `@ComponentScan` 字面量：等于 `com.zeroone.star.project.s1` 或是其子包即覆盖；`s10` 这类前缀相似名不算。`@ComponentScan` 支持多行写法，必须用 `re.S` 的括号配对正则。
+- 纯库模块（`wms-common`，`S1LedgerService`/`S1HardAuthorizeAspect` 的所在）没有启动类，扫描范围由使用方决定，**不能**参与装配判定，否则必假阳性。
+- `harness/tools/s1_write_guard.py` 现同时判两件事，退出码 1 覆盖「缺注解」与「装配缺口」两种失败。
+- 工具单测总数基线：`harness/tools/tests` **174 passed**。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

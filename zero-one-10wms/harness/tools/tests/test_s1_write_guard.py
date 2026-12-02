@@ -132,16 +132,16 @@ def test_render_mentions_count_and_missing_endpoint():
 
     assert "S1 写端点：2 个" in text
     assert "[缺注解]" in text
-    assert text.rstrip().endswith("有 1 个端点缺注解")
+    assert text.rstrip().endswith("结论: 1 个端点缺注解")
 
 
 def test_render_lists_component_scan_notes():
     endpoints = guard.scan_source(Path("/x/s1/A.java"), GUARDED_BELOW, relative_to=Path("/x"))
 
-    text = guard.render(endpoints, ["j2/MsgmwApplication.java（无 @ComponentScan）"])
+    text = guard.render(endpoints, ["wms-j2-msgmw ← wms-j2-msgmw/.../MsgmwApplication.java"])
 
-    assert "ComponentInit" in text
-    assert "j2/MsgmwApplication.java" in text
+    assert "切面装配依据" in text
+    assert "wms-j2-msgmw" in text
 
 
 def test_scan_tree_ignores_non_s1_sources():
@@ -167,3 +167,130 @@ def test_real_repository_has_no_unguarded_s1_write_endpoint():
     assert len(endpoints) >= 15, "S1 写端点数量异常，检查扫描路径"
     assert guard.violations(endpoints) == []
     assert guard.exit_code(endpoints) == guard.EXIT_OK
+
+ASSEMBLY_OK = """
+@Configuration
+@ComponentScan({"com.zeroone.star.project.components.user",
+        "com.zeroone.star.project.s1"})
+public class ComponentInit { }
+"""
+
+PLAIN_APP = """
+@SpringBootApplication
+public class DemoApplication { }
+"""
+
+ASSEMBLY_ONLY_COMPONENTS = """
+@Configuration
+@ComponentScan({"com.zeroone.star.project.components.fastdfs"})
+public class ComponentInit { }
+"""
+
+
+def _module_tree(raw, files):
+    root = Path(raw)
+    for relative, text in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+def test_scanned_packages_handles_multiline_component_scan():
+    assert guard.scanned_packages(ASSEMBLY_OK) == [
+        "com.zeroone.star.project.components.user",
+        "com.zeroone.star.project.s1",
+    ]
+
+
+def test_covers_s1_matches_prefix_and_rejects_lookalike():
+    assert guard.covers_s1(["com.zeroone.star.project.s1"]) is True
+    assert guard.covers_s1(["com.zeroone.star.project.s1.authorize"]) is True
+    assert guard.covers_s1(["com.zeroone.star.project.s10"]) is False
+    assert guard.covers_s1(["com.zeroone.star.project.components.user"]) is False
+
+
+def test_assembly_report_marks_covered_module_with_its_evidence():
+    with tempfile.TemporaryDirectory() as raw:
+        root = _module_tree(
+            raw,
+            {
+                "m1/src/main/java/a/s1/controller/S1DemoController.java": GUARDED_BELOW,
+                "m1/src/main/java/a/config/ComponentInit.java": ASSEMBLY_OK,
+                "m1/src/main/java/a/DemoApplication.java": PLAIN_APP,
+            },
+        )
+        covered, gaps = guard.assembly_report(root)
+
+    assert gaps == []
+    assert covered == [
+        "m1 ← m1/src/main/java/a/config/ComponentInit.java",
+    ]
+
+
+def test_assembly_report_flags_module_that_never_scans_s1():
+    with tempfile.TemporaryDirectory() as raw:
+        root = _module_tree(
+            raw,
+            {
+                "m1/src/main/java/a/s1/controller/S1DemoController.java": GUARDED_BELOW,
+                "m1/src/main/java/a/config/ComponentInit.java": ASSEMBLY_ONLY_COMPONENTS,
+                "m1/src/main/java/a/DemoApplication.java": PLAIN_APP,
+            },
+        )
+        covered, gaps = guard.assembly_report(root)
+
+    assert covered == []
+    assert len(gaps) == 1
+    assert gaps[0].startswith("m1（ComponentInit/Application 都没扫")
+
+
+def test_application_scan_counts_as_evidence_too():
+    application = """
+@SpringBootApplication
+@ComponentScan(basePackages = {"com.zeroone.star.project.s1.authorize", "com.zeroone.star.msgmw"})
+public class DemoApplication { }
+"""
+    with tempfile.TemporaryDirectory() as raw:
+        root = _module_tree(
+            raw,
+            {
+                "m1/src/main/java/a/s1/controller/S1DemoController.java": GUARDED_BELOW,
+                "m1/src/main/java/a/DemoApplication.java": application,
+            },
+        )
+        covered, gaps = guard.assembly_report(root)
+
+    assert gaps == []
+    assert "DemoApplication.java" in covered[0]
+
+
+def test_render_and_exit_code_count_assembly_gaps_as_failure():
+    with tempfile.TemporaryDirectory() as raw:
+        root = _module_tree(
+            raw,
+            {
+                "m1/src/main/java/a/s1/controller/S1DemoController.java": GUARDED_BELOW,
+                "m1/src/main/java/a/config/ComponentInit.java": ASSEMBLY_ONLY_COMPONENTS,
+                "m1/src/main/java/a/DemoApplication.java": PLAIN_APP,
+            },
+        )
+        endpoints, covered, gaps = guard.evaluate(root)
+
+    text = guard.render(endpoints, covered, gaps)
+
+    assert "[切面未装配]" in text
+    assert "1 个模块的切面没有扫描依据" in text
+    assert guard.exit_code(endpoints, gaps) == guard.EXIT_VIOLATION
+
+
+def test_real_repository_assembly_has_no_gap():
+    root = REPO_ROOT / "wms-java"
+    if not root.is_dir():
+        pytest.skip("wms-java 不在预期位置")
+
+    endpoints, covered, gaps = guard.evaluate(root)
+
+    assert len(covered) >= 2, "应至少覆盖 j6/j7 两个模块"
+    assert gaps == []
+    assert guard.exit_code(endpoints, gaps) == guard.EXIT_OK

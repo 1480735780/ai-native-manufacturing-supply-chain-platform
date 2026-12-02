@@ -377,3 +377,12 @@ PG 服务库 `wms_agent` 连不上（R8）。
   后者由工具打印的模块清单提示（j6/j7 靠 wms-common 的 ComponentInit 装配，静态不判定）。
 - 覆盖面：17 个 S1 写端点，含住在业务 controller 里的 `LoadCheckController` 两个复核端点
   （目录不在 s1 包下、文件名也不含 s1，靠「文本里出现 @S1HardAuthorize」纳入）。
+
+## F-086 S1 切面装配静态检查
+
+- 用户可见行为：`./init.sh --s1-gates` 除了查「写端点有没有 `@S1HardAuthorize`」，
+  还会查「该模块的 `ComponentInit`/`Application` 有没有扫到切面所在包」；
+  两者其一不满足即失败，输出会指出具体文件。
+- 边界：纯库模块（`wms-common`）不参与判定（它的扫描范围由使用方决定）；
+  只认 `@ComponentScan` 字面量，改走 `spring.factories` 装配会误报缺口。
+- 现状：j2 靠 `MsgmwApplication`、j6/j7 靠各自 `config/ComponentInit.java`，三个模块均有依据。

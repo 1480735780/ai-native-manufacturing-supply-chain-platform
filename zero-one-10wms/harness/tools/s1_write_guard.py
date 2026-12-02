@@ -5,10 +5,15 @@
 F-058 就是踩了第二条：j2 的 ``@ComponentScan`` 漏了 ``com.zeroone.star.project.s1.authorize``，
 注解在代码里、切面没进容器，编译和启动都不报错。
 
-本工具把第一条做成可执行检查：扫描 ``wms-java`` 下所有 S1 写端点（POST/PUT/DELETE/PATCH），
-要求方法上方的注解块里出现 ``@S1HardAuthorize``。第二条只做「事实清单」输出——
-j6/j7 走的是 wms-common 的 ``ComponentInit``（它扫 ``com.zeroone.star.project.s1``），
-静态判断装配关系容易误报，所以只报告不判定。
+本工具把两件事都做成可执行检查：
+① 扫描 ``wms-java`` 下所有 S1 写端点（POST/PUT/DELETE/PATCH），要求注解块里出现
+   ``@S1HardAuthorize``；
+② 对含有 S1 源码的模块，要求它自己的 ``config/ComponentInit.java`` 或启动类的
+   ``@ComponentScan`` 覆盖 ``com.zeroone.star.project.s1``（切面所在包），否则注解等于空转。
+
+第 ② 条只认「静态可见的扫描声明」：本仓 13 个模块各有一份 ``config/ComponentInit.java``，
+j6/j7 在里面扫 ``com.zeroone.star.project.s1``，j2 的 ComponentInit 只扫 components，
+靠 ``MsgmwApplication`` 的 ``@ComponentScan`` 补上（F-058）。因此两条依据任一命中即算覆盖。
 
 用法：
     python harness/tools/s1_write_guard.py                 # 默认扫仓库 wms-java
@@ -139,7 +144,67 @@ def violations(endpoints: Sequence[Endpoint]) -> list[Endpoint]:
     return [endpoint for endpoint in endpoints if not endpoint.guarded]
 
 
-def render(endpoints: Sequence[Endpoint], guarded_files: Sequence[str] = ()) -> str:
+SCAN_PACKAGE = "com.zeroone.star.project.s1"
+CONFIG_RE = re.compile(r"@ComponentScan\s*\((?:[^()]|\([^()]*\))*\)", re.S)
+PACKAGE_RE = re.compile(r'"([\w.*]+)"')
+
+
+def scanned_packages(text: str) -> list[str]:
+    """取出所有 @ComponentScan(...) 里的包名（含多行写法）。"""
+
+    packages: list[str] = []
+    for block in CONFIG_RE.findall(text):
+        packages.extend(PACKAGE_RE.findall(block))
+    return packages
+
+
+def covers_s1(packages: Sequence[str]) -> bool:
+    """判断扫描范围是否覆盖切面所在的包（`project.s1` 及其子包）。"""
+
+    for package in packages:
+        if package == SCAN_PACKAGE or package.startswith(SCAN_PACKAGE + "."):
+            return True
+    return False
+
+
+def module_of(path: Path, root: Path) -> str:
+    return path.relative_to(root).parts[0]
+
+
+def assembly_report(root: Path) -> tuple[list[str], list[str]]:
+    """逐模块判断「切面会不会进容器」。
+
+    返回 (covered, gaps)：covered 是「模块 → 依据」的可读行，gaps 是没找到扫描依据的模块。
+    依据只有两种，都是静态可见的：模块自己的 `config/ComponentInit.java`，或启动类的 @ComponentScan。
+    """
+
+    modules = sorted({module_of(path, root) for path in iter_s1_sources(root)})
+    covered: list[str] = []
+    gaps: list[str] = []
+    for module in modules:
+        module_root = root / module
+        applications = sorted(module_root.rglob("*Application.java"))
+        if not applications:
+            # 纯库模块（如 wms-common）：没有启动类，扫描范围由使用它的服务决定，不在这里判。
+            continue
+        sources = sorted(module_root.rglob("ComponentInit.java")) + applications
+        hits: list[str] = []
+        for path in sources:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if covers_s1(scanned_packages(text)):
+                hits.append(path.relative_to(root).as_posix())
+        if hits:
+            covered.append(module + " ← " + ", ".join(hits))
+        else:
+            gaps.append(module + "（ComponentInit/Application 都没扫 " + SCAN_PACKAGE + "）")
+    return covered, gaps
+
+
+def render(
+    endpoints: Sequence[Endpoint],
+    covered: Sequence[str] = (),
+    gaps: Sequence[str] = (),
+) -> str:
     bad = violations(endpoints)
     lines = [
         "S1 写端点：%d 个，带 @S1HardAuthorize 的 %d 个"
@@ -147,35 +212,35 @@ def render(endpoints: Sequence[Endpoint], guarded_files: Sequence[str] = ()) -> 
     ]
     for endpoint in bad:
         lines.append("  [缺注解] " + endpoint.label())
-    if guarded_files:
-        lines.append("  说明：以下模块靠 wms-common 的 ComponentInit 装配切面（静态不判定）")
-        for name in guarded_files:
-            lines.append("    - " + name)
-    lines.append("结论: " + ("OK" if not bad else "有 %d 个端点缺注解" % len(bad)))
+    if covered:
+        lines.append("  切面装配依据（静态可见的 @ComponentScan）：")
+        for line in covered:
+            lines.append("    - " + line)
+    for gap in gaps:
+        lines.append("  [切面未装配] " + gap)
+    problems = []
+    if bad:
+        problems.append("%d 个端点缺注解" % len(bad))
+    if gaps:
+        problems.append("%d 个模块的切面没有扫描依据" % len(gaps))
+    lines.append("结论: " + ("OK" if not problems else "；".join(problems)))
     return "\n".join(lines)
 
 
-def exit_code(endpoints: Sequence[Endpoint]) -> int:
+def exit_code(endpoints: Sequence[Endpoint], gaps: Sequence[str] = ()) -> int:
     if not endpoints:
         return EXIT_NO_ENDPOINTS
-    return EXIT_OK if not violations(endpoints) else EXIT_VIOLATION
+    if violations(endpoints) or gaps:
+        return EXIT_VIOLATION
+    return EXIT_OK
 
 
-def module_applications(root: Path) -> list[str]:
-    """列出含有 S1 源码、且没有显式 @ComponentScan 到 s1 包的启动类（只作事实输出）。"""
+def evaluate(root: Path) -> tuple[list[Endpoint], list[str], list[str]]:
+    """一次性算出端点、装配依据、装配缺口（测试直接调这个）。"""
 
-    modules = {path.relative_to(root).parts[0] for path in iter_s1_sources(root)}
-    notes: list[str] = []
-    for path in sorted(root.rglob("*Application.java")):
-        relative = path.relative_to(root).as_posix()
-        if relative.split("/")[0] not in modules:
-            continue
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if "@ComponentScan" not in text:
-            notes.append(relative + "（无 @ComponentScan，依赖 wms-common ComponentInit）")
-        elif "project.s1" not in text:
-            notes.append(relative + "（有 @ComponentScan 但未含 project.s1）")
-    return notes
+    endpoints = scan_tree(root)
+    covered, gaps = assembly_report(root)
+    return endpoints, covered, gaps
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -190,8 +255,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("找不到 Java 源码根目录：" + str(root))
         return EXIT_NO_ROOT
 
-    endpoints = scan_tree(root)
-    notes = module_applications(root)
+    endpoints, covered, gaps = evaluate(root)
 
     if args.json:
         print(
@@ -211,7 +275,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         }
                         for item in endpoints
                     ],
-                    "scanNotes": list(notes),
+                    "assemblyCovered": list(covered),
+                    "assemblyGaps": list(gaps),
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -222,8 +287,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             for endpoint in endpoints:
                 print(("  OK   " if endpoint.guarded else "  MISS ") + endpoint.label())
             print()
-        print(render(endpoints, notes))
-    return exit_code(endpoints)
+        print(render(endpoints, covered, gaps))
+    return exit_code(endpoints, gaps)
 
 
 if __name__ == "__main__":

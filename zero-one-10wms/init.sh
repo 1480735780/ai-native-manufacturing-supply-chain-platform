@@ -858,11 +858,11 @@ check_s1_gates() {
 	local guard_rc=0
 	$interpreter "$ROOT/harness/tools/s1_write_guard.py" >/dev/null 2>&1 || guard_rc=$?
 	if [ "$guard_rc" -eq 0 ]; then
-		ok "S1 写端点全部带 @S1HardAuthorize"
+		ok "S1 写端点：注解与切面装配依据都齐全"
 	elif [ "$guard_rc" -eq 2 ]; then
 		warn "S1 写端点扫描为 0 个，可能是源码路径变了：运行 harness/tools/s1_write_guard.py --list 确认"
 	else
-		fail "有 S1 写端点缺 @S1HardAuthorize：运行 $interpreter harness/tools/s1_write_guard.py --list 看是哪一行"
+		fail "S1 写端点检查未过（缺 @S1HardAuthorize 或模块 @ComponentScan 没覆盖切面包）：运行 $interpreter harness/tools/s1_write_guard.py --list 看具体文件"
 	fi
 	local strict_args=()
 	if [ "${S1_GATES_STRICT:-0}" = "1" ]; then
