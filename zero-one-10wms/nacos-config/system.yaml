@@ -108,6 +108,10 @@ s1:
       owner-prefix: s1-outbox
   m3:
     write-enabled: false
+    # Per-action live allow list. Empty => every action stays dry_run even if
+    # write-enabled is flipped. Add one code only after that action passed its
+    # own security review (D8: per-action control, not a global switch).
+    enabled-actions: []
     max-headcount: 200
     max-duration-hours: 12.00
     max-unit-price: 500.00

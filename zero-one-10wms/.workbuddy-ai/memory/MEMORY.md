@@ -903,6 +903,15 @@
 - `S1LedgerService.post` 在 `op.isComposite()` 时走 `postMove`：展开两笔、幂等键派生 `:OUT`/`:IN`、同一个事务；`postOne` 是从原 `post` 拆出的单笔实现。
 - 移库只允许换 `location_code`；仓库/货主/商品/批次/效期/托盘/桶必须一致；源行占用合计必须为 0（`assertNoOccupation`）。
 - `TRANSFER_IN` 仍只接受 `IN_TRANSIT`，不要拿它表达同桶转移（这是 F-074 曾经阻塞的原因）。
+### M3 逐动作放行闸（F-097，2026-12-02）
+
+- M3 写动作现在有**两把锁**：`s1.m3.write-enabled`（总闸）与 `s1.m3.enabled-actions`（动作码白名单）。两把都满足才 live，任一不满足仍是 dry_run。
+- 判定入口在 `com.zeroone.star.outgoodsmanage.s1.exec.S1M3Properties`：`isLiveAllowed(String actionCode)` 与 `describeMode(String actionCode)`；动作码 null/空白一律拒绝，大小写与首尾空白不敏感。
+- `S1OutsourceCallService` 的派工与补偿都用 `isLiveAllowed(S1OutsourceCallService.ACTION_CODE)`；dry_run 的返回文案写明是哪一把锁没开。
+- 加动作白名单时必须同时改 `zero-one-10wms/nacos-config/system.yaml` 的 `s1.m3.enabled-actions`，否则 `s1_config_parity.py` 会报 MISSING（该文件必须 ASCII-only）。
+- 还没接的：`agent_s1_capability_switches.execution_mode` 跨库读取、`app/s1/policy_guard.py` 的生产调用点、前端与逐动作评审卡不展示 mode。
+- j7 模块测试：`mvn -o -pl wms-j7-outgoodsmanage -am -DskipTests=false test` → 204 tests。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

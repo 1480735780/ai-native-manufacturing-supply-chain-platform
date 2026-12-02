@@ -109,13 +109,14 @@ public class S1OutsourceCallService {
         S1IdempotencyContext context = S1IdempotencyContext.current();
         String idempotencyKey = context == null ? null : context.getIdempotencyKey();
 
-        if (!m3Properties.isWriteEnabled()) {
-            LOGGER.info("[S1Outsource] dry_run 受理：warehouse={}, waveId={}, executionId={}, jti={}, dispatchId={}",
+        if (!m3Properties.isLiveAllowed(ACTION_CODE)) {
+            LOGGER.info("[S1Outsource] dry_run 受理：mode={}, warehouse={}, waveId={}, executionId={}, jti={}, dispatchId={}",
+                    m3Properties.describeMode(ACTION_CODE),
                     request.getWarehouse(), request.getWaveId(), claims.getExecutionId(),
                     claims.getJti(), dispatchId);
             return buildVo(request, claims, dispatchId, estimatedCost, STATUS_PLANNED,
                     Boolean.FALSE, Boolean.TRUE, STAGE_DRY_RUN, idempotencyKey,
-                    "已受理：s1.m3.write-enabled=false，本次为 dry_run，未写任何业务表");
+                    "已受理：" + m3Properties.describeMode(ACTION_CODE) + "，未写任何业务表");
         }
 
         S1OutsourceDispatchRow row = new S1OutsourceDispatchRow();
@@ -166,12 +167,13 @@ public class S1OutsourceCallService {
         S1IdempotencyContext context = S1IdempotencyContext.current();
         String idempotencyKey = context == null ? null : context.getIdempotencyKey();
 
-        if (!m3Properties.isWriteEnabled()) {
-            LOGGER.info("[S1Outsource] dry_run 补偿受理：dispatchId={}, executionId={}, jti={}",
+        if (!m3Properties.isLiveAllowed(ACTION_CODE)) {
+            LOGGER.info("[S1Outsource] dry_run 补偿受理：mode={}, dispatchId={}, executionId={}, jti={}",
+                    m3Properties.describeMode(ACTION_CODE),
                     request.getDispatchId(), claims.getExecutionId(), claims.getJti());
             return buildCompensationVo(request, claims, STATUS_PLANNED, Boolean.FALSE, Boolean.TRUE,
                     STAGE_DRY_RUN, idempotencyKey,
-                    "已受理：s1.m3.write-enabled=false，本次为 dry_run，未撤销任何派工");
+                    "已受理：" + m3Properties.describeMode(ACTION_CODE) + "，未撤销任何派工");
         }
         S1OutsourceDispatchRow existing = dispatchMapper.selectByDispatchId(request.getDispatchId());
         if (existing == null) {

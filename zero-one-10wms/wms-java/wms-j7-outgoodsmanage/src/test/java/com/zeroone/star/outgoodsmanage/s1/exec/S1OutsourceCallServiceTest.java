@@ -148,6 +148,7 @@ class S1OutsourceCallServiceTest {
     @DisplayName("write-enabled=true 时插入 DISPATCHED，并把操作人写进 created_by")
     void writeEnabledInsertsDispatched() {
         properties.setWriteEnabled(true);
+        properties.setEnabledActions(Collections.singletonList(S1OutsourceCallService.ACTION_CODE));
 
         S1OutsourceCallVO vo = service.dispatch(request(), claims);
 
@@ -232,6 +233,7 @@ class S1OutsourceCallServiceTest {
     @DisplayName("撞唯一键 → 不可重试终态失败，错误码写进失败账本")
     void duplicateKeyMapsToTerminalFailure() {
         properties.setWriteEnabled(true);
+        properties.setEnabledActions(Collections.singletonList(S1OutsourceCallService.ACTION_CODE));
         mapper.failNextInsertWithDuplicate = true;
         S1OutsourceDispatchRow existing = new S1OutsourceDispatchRow();
         existing.setDispatchId("OSD-existing");
@@ -263,6 +265,7 @@ class S1OutsourceCallServiceTest {
     @DisplayName("补偿：单据不存在 → NOT_FOUND 终态失败（重试一万次也不会有）")
     void compensateMissingDispatchIsTerminal() {
         properties.setWriteEnabled(true);
+        properties.setEnabledActions(Collections.singletonList(S1OutsourceCallService.ACTION_CODE));
         S1OutsourceCompensateRequest request = compensateRequest();
         request.setDispatchId("OSD-missing");
 
@@ -275,6 +278,7 @@ class S1OutsourceCallServiceTest {
     @DisplayName("补偿：仓库不符时拒绝，不去撤销别人的单")
     void compensateWarehouseMismatchIsForbidden() {
         properties.setWriteEnabled(true);
+        properties.setEnabledActions(Collections.singletonList(S1OutsourceCallService.ACTION_CODE));
         mapper.seed(row("OSD-1", "DISPATCHED"));
         mapper.rows.get(0).setWarehouseCode("WH-09");
         S1OutsourceCompensateRequest request = compensateRequest();
@@ -288,6 +292,7 @@ class S1OutsourceCallServiceTest {
     @DisplayName("补偿成功：状态置 CANCELLED，并把正向幂等记录置 COMPENSATED")
     void compensateCancelsAndMarksForward() {
         properties.setWriteEnabled(true);
+        properties.setEnabledActions(Collections.singletonList(S1OutsourceCallService.ACTION_CODE));
         mapper.seed(row("OSD-1", "DISPATCHED"));
         when(gate.markCompensated(anyString())).thenReturn(true);
         S1OutsourceCompensateRequest request = compensateRequest();
@@ -306,6 +311,7 @@ class S1OutsourceCallServiceTest {
     @DisplayName("补偿：已经撤销过 → 幂等成功（executed=false），不当失败")
     void compensateOnAlreadyCancelledIsIdempotent() {
         properties.setWriteEnabled(true);
+        properties.setEnabledActions(Collections.singletonList(S1OutsourceCallService.ACTION_CODE));
         mapper.seed(row("OSD-1", "CANCELLED"));
         S1OutsourceCompensateRequest request = compensateRequest();
         request.setDispatchId("OSD-1");
@@ -321,6 +327,7 @@ class S1OutsourceCallServiceTest {
     @DisplayName("补偿：状态既不是 DISPATCHED 也不是 CANCELLED → NOT_CANCELLABLE")
     void compensateOnForeignStatusIsTerminal() {
         properties.setWriteEnabled(true);
+        properties.setEnabledActions(Collections.singletonList(S1OutsourceCallService.ACTION_CODE));
         mapper.seed(row("OSD-1", "SETTLED"));
         S1OutsourceCompensateRequest request = compensateRequest();
         request.setDispatchId("OSD-1");
@@ -334,6 +341,7 @@ class S1OutsourceCallServiceTest {
     @DisplayName("补偿：缺少 stepSeq 时跳过正向回写，但撤销本身仍然成功")
     void compensateWithoutStepSeqSkipsForwardMark() {
         properties.setWriteEnabled(true);
+        properties.setEnabledActions(Collections.singletonList(S1OutsourceCallService.ACTION_CODE));
         mapper.seed(row("OSD-1", "DISPATCHED"));
         S1OutsourceCompensateRequest request = compensateRequest();
         request.setDispatchId("OSD-1");

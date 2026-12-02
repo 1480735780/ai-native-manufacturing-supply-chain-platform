@@ -123,6 +123,7 @@
     {"id":"F-093","priority":93,"area":"harness","title":"S1 门禁可信性：dev 真库落地迁移件 + 解释器按依赖能力挑选","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-093.md"],"updated_at":"2026-12-02"},
     {"id":"F-094","priority":94,"area":"harness","title":"工作区噪音治理：运行态数据退出跟踪、F-074 登记、热路径压回上限","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-094.md"],"updated_at":"2026-12-02"},
     {"id":"F-095","priority":95,"area":"ai-agent","title":"对账 2 收严（A9）：单位换算不一致只出修复单、不冻结整仓","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-095.md"],"updated_at":"2026-12-02"},
-    {"id":"F-096","priority":96,"area":"ai-agent","title":"账本同桶移库 LOCATION_MOVE（会签 A1）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-096.md"],"notes":"S1LedgerOp 新增 LOCATION_MOVE/LOCATION_MOVE_OUT/LOCATION_MOVE_IN；post 展开两笔并派生幂等键；源行必须无占用；只允许换库位。","updated_at":"2026-12-02"}
+    {"id":"F-096","priority":96,"area":"ai-agent","title":"账本同桶移库 LOCATION_MOVE（会签 A1）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-096.md"],"notes":"S1LedgerOp 新增 LOCATION_MOVE/LOCATION_MOVE_OUT/LOCATION_MOVE_IN；post 展开两笔并派生幂等键；源行必须无占用；只允许换库位。","updated_at":"2026-12-02"},
+    {"id":"F-097","priority":97,"area":"s1-m3","title":"M3 逐动作放行闸（总闸之外的白名单）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-097.md"],"notes":"S1M3Properties 增 enabledActions 与 isLiveAllowed/describeMode：write-enabled 之外再要求动作码登记；S1OutsourceCallService 的派工与补偿改用 isLiveAllowed；默认空白名单 ⇒ 即便总闸打开也不写。","updated_at":"2026-12-02"}
   ]
 }
