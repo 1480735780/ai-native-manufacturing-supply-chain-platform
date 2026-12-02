@@ -104,10 +104,11 @@ class S1OutboxCrashRecoveryMySqlIT {
 
     @BeforeAll
     static void boot() throws Exception {
-        assertNoOutboxTableInSharedSchema();
+        assertTemporarySchemaOnly("before-boot");
         runStatement("DROP DATABASE IF EXISTS `" + SCHEMA + "`");
         runStatement("CREATE DATABASE `" + SCHEMA + "` DEFAULT CHARACTER SET utf8mb4");
         runMigration();
+        assertTemporarySchemaOnly("after-boot");
 
         context = new AnnotationConfigApplicationContext(ItConfig.class);
         mapper = context.getBean(S1OutboxMapper.class);
@@ -126,7 +127,7 @@ class S1OutboxCrashRecoveryMySqlIT {
             context.close();
         }
         runStatement("DROP DATABASE IF EXISTS `" + SCHEMA + "`");
-        assertNoOutboxTableInSharedSchema();
+        assertTemporarySchemaOnly("after-drop");
     }
 
     @BeforeEach
@@ -322,16 +323,28 @@ class S1OutboxCrashRecoveryMySqlIT {
         }
     }
 
-    /** 任何一次误连共享库都会在 zo_wms 里留下痕迹——这里正反都用它兜底。 */
-    private static void assertNoOutboxTableInSharedSchema() throws SQLException {
+    /**
+     * 守的是"迁移件只落在临时 schema 上"，而不是"共享库里不该有这张表"。
+     *
+     * <p>原来的写法是断言 {@code zo_wms} 里不存在 {@code s1_notice_outbox}——它成立的前提是
+     * 没人对共享库跑过迁移件。F-093 在 dev 上执行了迁移件，这个前提已经破了，
+     * 于是本类会永久失败；而 {@code *IT} 当时不在门禁里，没人发现（F-105 补上 --s1-it 后才暴露）。</p>
+     */
+    private static void assertTemporarySchemaOnly(String stage) throws SQLException {
+        if ("zo_wms".equals(SCHEMA)) {
+            throw new IllegalStateException(stage + "：临时 schema 不能是共享库 zo_wms");
+        }
         try (Connection connection = DriverManager.getConnection(
                 "jdbc:mysql://" + HOST + ":" + PORT + "/information_schema?useSSL=false",
                 USER, PASSWORD);
              PreparedStatement ps = connection.prepareStatement(
-                     "SELECT COUNT(*) FROM tables WHERE table_schema = 'zo_wms' AND table_name = 's1_notice_outbox'")) {
+                     "SELECT COUNT(*) FROM tables WHERE table_schema = ? AND table_name = 's1_notice_outbox'")) {
+            ps.setString(1, SCHEMA);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                assertEquals(0, rs.getInt(1), "共享库 zo_wms 里不应出现 s1_notice_outbox（来自 " + UUID.randomUUID() + "）");
+                int expected = "after-boot".equals(stage) ? 1 : 0;
+                assertEquals(expected, rs.getInt(1),
+                        stage + "：临时 schema " + SCHEMA + " 的 s1_notice_outbox 数量不对");
             }
         }
     }

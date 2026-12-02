@@ -18,6 +18,7 @@ DO_JAVA=0
 DO_AGENT=0
 DO_JAVA_TEST=0
 DO_S1_GATES=0
+DO_S1_IT=0
 FAILED=0
 
 usage() {
@@ -92,6 +93,9 @@ while [ "$#" -gt 0 ]; do
 			;;
 		--s1-gates)
 			DO_S1_GATES=1
+			;;
+		--s1-it | --s1-integration)
+			DO_S1_IT=1
 			;;
 		--frontend)
 			DO_FRONTEND=1
@@ -984,6 +988,82 @@ check_s1_gates() {
 	fi
 }
 
+
+# S1 集成测试（真库）。与 --java-test 分开的原因：--java-test 必须在没有数据库
+# 的机器上也能跑通，而 *IT 需要可达的 dev MySQL；合在一起会让门禁要么拖慢要么假绿。
+check_s1_it() {
+	say "运行 S1 集成测试（需要可达的 dev MySQL）"
+	if [ "${WMS_SKIP_S1_IT:-0}" = "1" ]; then
+		skip "WMS_SKIP_S1_IT=1，已跳过 S1 集成测试（跳过不等于通过）"
+		return 0
+	fi
+	if ! have mvn; then
+		fail "缺少 mvn，无法运行 S1 集成测试"
+		return 0
+	fi
+
+	# surefire 默认只收 *Test/*Tests/Test*/*TestCase，*IT 必须显式点名，
+	# 否则"跑了 0 个类"也会 BUILD SUCCESS。
+	local it_filter="S1OutboxMySqlIT,S1OutboxSendIT,S1OutboxCrashRecoveryMySqlIT,S1BackfillMySqlIT,S1IdempotencyMySqlIT,S1LedgerMySqlIT,S1GrayClearanceTransferMySqlIT,S1ReconcileMySqlIT,S1HardAuthorizeEndpointMySqlIT,S1IdempotencyConcurrencyMySqlIT,S1OutsourceCallMySqlIT,S1AllocateLedgerMySqlIT,S1DeductLedgerMySqlIT,S1TransferLedgerMySqlIT,S1OmStaWhitelistMySqlIT"
+
+	local marker log
+	marker=$(mktemp)
+	log=$(mktemp)
+	if ! (cd "$ROOT/wms-java" && mvn -o -B -pl wms-j2-msgmw,wms-j6-stockln,wms-j7-outgoodsmanage -am \
+		-DskipTests=false -Dtest="$it_filter" -DfailIfNoTests=false test) >"$log" 2>&1; then
+		grep -E '^\[ERROR\]|Tests run:.*Failures: [1-9]|Tests run:.*Errors: [1-9]' "$log" | head -n 20
+		fail "S1 集成测试失败（需要可达的 dev MySQL；连接参数见各 IT 的默认值，可用 -Ds1.it.* 覆盖）"
+		rm -f "$marker" "$log"
+		return 0
+	fi
+
+	local report missing=0 total=0 runs
+	for report in \
+		"$ROOT/wms-java/wms-j2-msgmw/target/surefire-reports/"*S1OutboxMySqlIT.txt \
+		"$ROOT/wms-java/wms-j2-msgmw/target/surefire-reports/"*S1OutboxSendIT.txt \
+		"$ROOT/wms-java/wms-j2-msgmw/target/surefire-reports/"*S1OutboxCrashRecoveryMySqlIT.txt \
+		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1BackfillMySqlIT.txt \
+		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1IdempotencyMySqlIT.txt \
+		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1LedgerMySqlIT.txt \
+		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1GrayClearanceTransferMySqlIT.txt \
+		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1ReconcileMySqlIT.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1HardAuthorizeEndpointMySqlIT.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1IdempotencyConcurrencyMySqlIT.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1OutsourceCallMySqlIT.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1AllocateLedgerMySqlIT.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1DeductLedgerMySqlIT.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1TransferLedgerMySqlIT.txt \
+		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1OmStaWhitelistMySqlIT.txt; do
+		runs=$(ls $report 2>/dev/null | head -n 1)
+		if [ -z "$runs" ]; then
+			warn "缺少集成测试报告: $report"
+			missing=1
+			continue
+		fi
+		if ! grep -Eq "Tests run: [1-9][0-9]*" "$runs"; then
+			warn "集成测试报告为 0 tests: $runs"
+			missing=1
+			continue
+		fi
+		if ! grep -Eq "Skipped: 0[,)]" "$runs"; then
+			warn "集成测试存在被跳过的用例（Skipped > 0），不能作为执行证据: $runs"
+			missing=1
+		fi
+		if [ "$runs" -ot "$marker" ]; then
+			warn "集成测试报告不是本次运行生成: $runs"
+			missing=1
+		fi
+		total=$((total + $(sed -n 's/.*Tests run: \([0-9][0-9]*\).*/\1/p' "$runs" | head -n 1)))
+	done
+	rm -f "$marker" "$log"
+
+	if [ "$missing" = 0 ]; then
+		ok "S1 集成测试全部通过：15 个 IT 类 / ${total} tests（真库，未跳过）"
+	else
+		fail "S1 集成测试记录不完整（缺报告 / 0 tests / 有跳过 / 旧报告）"
+	fi
+}
+
 say "root: $ROOT"
 check_tools
 check_key_files
@@ -1016,6 +1096,10 @@ fi
 
 if [ "$DO_S1_GATES" = 1 ]; then
 	check_s1_gates
+fi
+
+if [ "$DO_S1_IT" = 1 ]; then
+	check_s1_it
 fi
 
 if [ "$DO_SNAPSHOT" = 1 ]; then

@@ -963,6 +963,13 @@
 - 手工建上下文验证条件注解时，属性必须在 `refresh()` 之前放进 `Environment`（用 `getEnvironment().getPropertySources().addFirst(new MapPropertySource(...))`），`MockEnvironment` 替换 `setEnvironment` 对已构造的 reader 无效。
 - `AnnotationConfigApplicationContext` 里直接 `register(Xxx.class)` 也会评估类上的条件注解，因此可以只测装配不测业务。
 
+### S1 集成测试门禁（F-105，2026-12-02 14:4x）
+
+- surefire 默认只收 `*Test`/`*Tests`/`Test*`/`*TestCase`，`*IT` 必须用 `-Dtest=` 点名，否则"跑 0 个类"也 BUILD SUCCESS。
+- `./init.sh --s1-it` 是独立模式（需可达 dev MySQL），不要并进 `--quick`（无库机器会整段失败）。
+- 写 IT 时不要断言"共享库 `zo_wms` 里没有某表"：一旦有人对共享库跑过迁移件，断言就永久失效。要断言的是"临时 schema ≠ 共享库"以及"表只落在临时 schema 里"。
+- 同类守卫可能散落在多个 IT 里：修好一个不代表全都修好，纳入门禁才会暴露第二个。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
