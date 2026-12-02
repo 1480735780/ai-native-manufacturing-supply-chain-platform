@@ -501,3 +501,7 @@ tests/skipped/failures/errors；用例数异常偏少时判失败，避免「只
 
 把 config parity、advice coverage、shadow coverage 三条门禁当黑盒跑：伪造坏仓库，
 断言退出码与关键输出。坏输入必须非零退出，否则门禁只是绿色装饰。
+
+## F-108 写端点护栏与聚合门禁的退出码取证
+
+把 `s1_write_guard`、`s1_gates`、`channel_mapping_gate` 当黑盒跑：端点缺注解、切面未被扫描、门禁 id 打错、数据库连不上，都必须非零退出。

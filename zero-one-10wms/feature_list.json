@@ -6,7 +6,7 @@
   "rules_ref": "harness/feature-list-rules.json",
   "evidence_policy_ref": "harness/feature-list-rules.json",
   "behavior_ref": "harness/feature-list-behaviors.md",
-  "next_candidate": "F-108",
+  "next_candidate": "F-109",
   "features": [
     {"id": "F-001", "area": "harness", "title": "建立可执行的初始化、状态与验证入口", "status": "passing", "verification_level": "static_pass", "evidence_file": "harness/evidence/F-001.md"},
     {"id": "F-006", "area": "ai-agent", "title": "wms-agent Python 服务骨架与 /agent/health 健康检查", "status": "passing", "verification_level": "e2e_pass", "adr_refs": ["ADR-001", "ADR-013", "ADR-015"], "evidence_file": "harness/evidence/F-006.md"},
@@ -114,6 +114,7 @@
     {"id": "F-104", "area": "ai-agent", "title": "发信实现按通道模式互斥注册（修默认配置无发信实现）", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-104.md §5：S1NoticeSenderWiringTest 6 例 + 两个 IT 回归 25 tests", "evidence_file": "harness/evidence/F-104.md", "notes": "只在显式注册的上下文里验证；生产组件扫描顺序与 Nacos 刷新后行为未测"},
     {"id": "F-105", "area": "harness", "title": "把 S1 集成测试纳入独立门禁（--s1-it），修第二处陈旧守卫", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-105.md §4：--s1-it 15 类 123 tests PASS、SKIP 路径 PASS、--java-test/--quick 未受影响", "evidence_file": "harness/evidence/F-105.md", "notes": "需要可达 dev MySQL；15 个 IT 串行跑约 2~4 分钟；只覆盖 S1 相关 IT"},
     {"id": "F-106", "area": "harness", "title": "Python-Agent 全量用例纳入门禁（--agent-test）", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-106.md §3：--agent-test 1139 tests / skipped=12 PASS", "evidence_file": "harness/evidence/F-106.md", "notes": "需可达 PG；约 4 分钟；只跑 tests/，未与 harness 工具单测合并计数"},
-    {"id": "F-107", "area": "harness", "title": "门禁退出码的进程级取证", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-107.md §5：9 例 / harness 工具 197 passed / --quick PASS", "evidence_file": "harness/evidence/F-107.md", "notes": "只覆盖 3 条门禁；退出码 2 无法区分目录缺失与参数错误"}
+    {"id": "F-107", "area": "harness", "title": "门禁退出码的进程级取证", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-107.md §5：9 例 / harness 工具 197 passed / --quick PASS", "evidence_file": "harness/evidence/F-107.md", "notes": "只覆盖 3 条门禁；退出码 2 无法区分目录缺失与参数错误"},
+    {"id": "F-108", "area": "harness", "title": "写端点护栏与聚合门禁的退出码取证", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-108.md §4：8 例 / harness 工具 205 passed / --quick PASS", "evidence_file": "harness/evidence/F-108.md", "notes": "渠道门禁只覆盖连不上；s1_gates 未验证子门禁失败向上传递"}
   ]
 }

@@ -982,6 +982,12 @@
 - `harness/tools/tests/test_gate_exit_codes.py` 用 `subprocess` 跑 `s1_config_parity` / `s1_advice_coverage` / `shadow_coverage`，只断言退出码与关键输出；函数级单测管不到 `raise SystemExit(main())` 这一段。
 - `shadow_coverage` 的口径：`usable=false` 的天**不计入已观察**，所以「文件齐全但都不可用」返回 1（缺天优先），不是 2。
 
+### 门禁退出码（F-108，2026-12-02 15:3x）
+
+- 子进程跑门禁时必须传 `PYTHONIOENCODING=utf-8`；Windows 控制台是 GBK，捕获到的中文是乱码，但**退出码仍然是对的**——别把编码问题当成门禁失败。
+- `channel_mapping_gate.py` 连不上库时 traceback 走 **stderr**，stdout 为空；断言要合并两路。
+- `s1_write_guard.py` 三档退出码：3=根目录不存在、2=没有端点、1=缺注解或有模块未装配切面。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
