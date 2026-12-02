@@ -19,6 +19,7 @@ DO_AGENT=0
 DO_JAVA_TEST=0
 DO_S1_GATES=0
 DO_S1_IT=0
+DO_AGENT_TEST=0
 FAILED=0
 
 usage() {
@@ -96,6 +97,9 @@ while [ "$#" -gt 0 ]; do
 			;;
 		--s1-it | --s1-integration)
 			DO_S1_IT=1
+			;;
+		--agent-test | --agent-tests)
+			DO_AGENT_TEST=1
 			;;
 		--frontend)
 			DO_FRONTEND=1
@@ -1064,6 +1068,50 @@ check_s1_it() {
 	fi
 }
 
+
+# Python-Agent 全量用例（wms-agent/tests）。与 --agent 分开：--agent 只查依赖与关键文件，
+# 不跑 1100+ 用例；而这条门禁要跑几分钟，且需要可达的 PG 测试库。
+check_agent_test() {
+	say "运行 wms-agent 全量用例"
+	local py="$ROOT/wms-agent/.venv/Scripts/python.exe"
+	if [ ! -x "$py" ]; then
+		py="$ROOT/wms-agent/.venv/bin/python"
+	fi
+	if [ ! -x "$py" ]; then
+		fail "缺少 wms-agent/.venv，先执行：cd wms-agent && uv sync"
+		return 0
+	fi
+
+	local dsn="${WMS_AGENT_TEST_DB_URL:-postgresql://postgres:123456@127.0.0.1:5432/wms_agent_scan_test}"
+	local log xml
+	log=$(mktemp)
+	mkdir -p "$ROOT/.runtime_tmp"
+	xml="$ROOT/.runtime_tmp/agent-junit.xml"
+	# 不要再传 -q：pyproject 的 addopts 已经是 -q，重复一次变成 -qq，连 "N passed" 汇总行都不打印了。
+	# 用 junit xml 读计数，比 grep 汇总行稳（PowerShell 重定向还会截断输出）。
+	# PYTHONIOENCODING：Windows 控制台默认 GBK，用例里有断言中文文案的。
+	if ! (cd "$ROOT/wms-agent" && PYTHONIOENCODING=utf-8 WMS_AGENT_TEST_DB_URL="$dsn" \
+		"$py" -m pytest tests -p no:cacheprovider --junitxml="$xml") >"$log" 2>&1; then
+		grep -E '^(FAILED|ERROR)' "$log" | head -n 15
+		tail -n 5 "$log"
+		fail "wms-agent 用例失败（需要可达的 PG：$dsn；可用 WMS_AGENT_TEST_DB_URL 覆盖）"
+		rm -f "$log" "$xml"
+		return 0
+	fi
+	local counts total skipped failures errors
+	counts=$(grep -m 1 -o '<testsuite [^>]*' "$xml")
+	rm -f "$log" "$xml"
+	total=$(printf '%s' "$counts" | sed -n 's/.*tests="\([0-9]*\)".*/\1/p')
+	skipped=$(printf '%s' "$counts" | sed -n 's/.*skipped="\([0-9]*\)".*/\1/p')
+	failures=$(printf '%s' "$counts" | sed -n 's/.*failures="\([0-9]*\)".*/\1/p')
+	errors=$(printf '%s' "$counts" | sed -n 's/.*errors="\([0-9]*\)".*/\1/p')
+	if [ -z "$total" ] || [ "$total" -lt 100 ]; then
+		fail "wms-agent 用例数异常（tests=${total:-未知}），无法确认整套真的跑了"
+		return 0
+	fi
+	ok "wms-agent 全量用例通过：${total} tests / skipped=${skipped:-0} / failures=${failures:-0} / errors=${errors:-0}"
+}
+
 say "root: $ROOT"
 check_tools
 check_key_files
@@ -1100,6 +1148,10 @@ fi
 
 if [ "$DO_S1_IT" = 1 ]; then
 	check_s1_it
+fi
+
+if [ "$DO_AGENT_TEST" = 1 ]; then
+	check_agent_test
 fi
 
 if [ "$DO_SNAPSHOT" = 1 ]; then

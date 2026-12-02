@@ -970,6 +970,13 @@
 - 写 IT 时不要断言"共享库 `zo_wms` 里没有某表"：一旦有人对共享库跑过迁移件，断言就永久失效。要断言的是"临时 schema ≠ 共享库"以及"表只落在临时 schema 里"。
 - 同类守卫可能散落在多个 IT 里：修好一个不代表全都修好，纳入门禁才会暴露第二个。
 
+### Python 用例门禁（F-106，2026-12-02 15:0x）
+
+- `wms-agent/pyproject.toml` 的 `addopts = "-q"`；命令行再传 `-q` 会变成 `-qq`，**连 `N passed` 汇总行都不打印**，用 grep 找汇总是错的，读 `--junitxml` 更稳。
+- PowerShell 的 `*>` 重定向在长输出下会截断（只留前 25% 进度点），判断 pytest 结果要在 bash 里重定向。
+- Git Bash 的 `mktemp` 路径交给 Windows 上的 Python 写文件会 `PermissionError`；写到 `$ROOT/.runtime_tmp/` 下。
+- `feature_list.json` 不再逐条写 `priority` / `updated_at`：数组顺序即优先级，时间以顶层 `updated_at` 与 git 提交为准（规则见 `harness/feature-list-rules.json` 的 `derivations`）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

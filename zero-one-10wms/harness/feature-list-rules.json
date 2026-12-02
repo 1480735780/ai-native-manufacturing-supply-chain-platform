@@ -18,7 +18,12 @@
     ],
     "rule": "同一时间只能有一个 in_progress；passing 必须有 evidence；C++ 没有运行时证据时 verification_level 只能是 static_pass，并注明 runtime_unverified。unit_pass 表示仅单元/契约测试通过，不代表运行时或端到端通过。",
     "agent_track_order_ref": "harness/feature-list-order.json",
-    "priority_rule_ref": "harness/feature-list-rules.md"
+    "priority_rule_ref": "harness/feature-list-rules.md",
+    "derivations": {
+      "order": "features 数组顺序即优先级顺序（历史排序见 harness/feature-list-order.json）",
+      "updated_at": "不再逐条记录；以顶层 updated_at 与 git 提交时间为准",
+      "evidence_file": "固定为 harness/evidence/<ID>.md，不再逐条重复声明时必须显式写出"
+    }
   },
   "evidence_policy": "已结项功能（passing/blocked）的验证步骤、验证证据与长备注全文外置到 harness/evidence/<ID>.md；feature_list.json 只保留状态字段与一行摘要，evidence 数组的唯一元素就是该文件的指针，不再重复写同值的 verification / notes。in_progress 功能与 next_candidate 功能的验证步骤保留在 feature_list.json 内。"
 }

@@ -491,3 +491,8 @@ provider 回执号、暂时不可用保持 PENDING 且推后重试、明确拒�
 
 `./init.sh --s1-it` 一条命令跑完 15 个 S1 集成测试类（真库），并逐个核对报告：存在、非 0 个用例、
 无跳过、不是旧报告。没有数据库时用 `WMS_SKIP_S1_IT=1` 跳过，输出会明说「跳过不等于通过」。
+
+## F-106 Python-Agent 用例门禁
+
+`./init.sh --agent-test` 跑 wms-agent 全量 pytest（真 PG），从 junit xml 读计数并核对
+tests/skipped/failures/errors；用例数异常偏少时判失败，避免「只跑了几个文件也算通过」。
