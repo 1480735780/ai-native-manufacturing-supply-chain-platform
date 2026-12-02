@@ -16,6 +16,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
+import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Callable
@@ -113,6 +115,9 @@ class S1TickRunner:
         # 租约持有者标识沿用巡检 worker 的约定（主机 + 进程 + 随机后缀）。
         self._owner = owner or worker_identity()
         self._clock = clock or (lambda: datetime.now().astimezone())
+        # 单拍分段计时。runner 是每仓一份、靠租约保证同一时刻只有一拍在跑，
+        # 所以用实例字段记分段点即可；并发场景由租约挡在门外。
+        self._phase_marks: dict[str, float] = {}
 
     @property
     def owner(self) -> str:
@@ -123,6 +128,57 @@ class S1TickRunner:
         return self._warehouse
 
     async def run_once(self, tick_at: datetime | None = None) -> TickRunOutcome:
+        """跑一拍，并把这一拍的结果记一行（ok / degraded / skipped / failed 都记）。
+
+        记账本身不参与业务判断：写失败只打日志，绝不改变这一拍的返回值。
+        """
+        self._phase_marks = {"start": time.perf_counter()}
+        started_at = datetime.now(timezone.utc)
+        outcome = await self._run_once(tick_at)
+        finished_at = datetime.now(timezone.utc)
+        await self._record_tick_run(outcome, started_at, finished_at)
+        return outcome
+
+    async def _record_tick_run(
+        self,
+        outcome: TickRunOutcome,
+        started_at: datetime,
+        finished_at: datetime,
+    ) -> None:
+        marks = self._phase_marks
+
+        def span(begin: str, end: str) -> int | None:
+            if begin in marks and end in marks:
+                return max(0, int(round((marks[end] - marks[begin]) * 1000)))
+            return None
+
+        row = {
+            "tick_run_id": uuid.uuid4().hex,
+            "warehouse": outcome.warehouse or self._warehouse,
+            "tick_at": outcome.tick_at,
+            "started_at": started_at,
+            "finished_at": finished_at,
+            "duration_ms": max(0, int(round((finished_at - started_at).total_seconds() * 1000))),
+            "fetch_ms": span("start", "fetch"),
+            "eval_ms": span("fetch", "eval"),
+            "persist_ms": span("eval", "persist"),
+            "status": outcome.status,
+            "reason": outcome.reason,
+            "snapshot_saved": outcome.snapshot_saved,
+            "cards_created": outcome.cards_created,
+            "cards_replayed": outcome.cards_replayed,
+            "blocked": outcome.blocked,
+            "owner": self._owner,
+        }
+        save = getattr(self._store, "save_tick_run", None)
+        if save is None:
+            return
+        try:
+            await save(row)
+        except Exception:  # noqa: BLE001 - 记账失败不影响调度
+            logger.warning("S1 单拍记账异常（不影响调度）：仓库=%s", row["warehouse"], exc_info=True)
+
+    async def _run_once(self, tick_at: datetime | None = None) -> TickRunOutcome:
         """跑一拍。
 
         ``tick_at`` 是快照的业务时刻（调度器给槽位对齐值）；租约与熔断判断用真实当前时刻。
@@ -230,6 +286,7 @@ class S1TickRunner:
                 warehouse=warehouse,
                 tick_at=moment,
             )
+        self._phase_marks["fetch"] = time.perf_counter()
 
         snapshot = freeze_snapshot(
             warehouse=warehouse,
@@ -258,9 +315,12 @@ class S1TickRunner:
             badge=result.badge,
         )
 
+        self._phase_marks["eval"] = time.perf_counter()
+
         if degraded:
             # 只采不推：熔断闸拉响时冻结并落快照，但不建任何新卡。
             await self._store.save_snapshot(build_snapshot_row(snapshot))
+            self._phase_marks["persist"] = time.perf_counter()
             logger.warning(
                 "S1 tick 处于降级态（只采不推）：仓库=%s 原因=%s", warehouse, degrade_reason or "degraded"
             )
@@ -274,6 +334,7 @@ class S1TickRunner:
             )
 
         persisted = await self._card_service.persist_tick(result)
+        self._phase_marks["persist"] = time.perf_counter()
         created = sum(1 for item in persisted.cards if item.created)
         replayed = sum(1 for item in persisted.cards if not item.created)
         return TickRunOutcome(

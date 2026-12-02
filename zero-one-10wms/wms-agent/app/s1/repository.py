@@ -127,6 +127,18 @@ class PostgresS1CardStore:
     async def save_snapshot(self, snapshot: Mapping[str, Any]) -> dict[str, Any]:
         return await asyncio.to_thread(self._save_snapshot_sync, dict(snapshot))
 
+    async def save_tick_run(self, row: Mapping[str, Any]) -> bool:
+        """记一行单拍运行结果。
+
+        与快照不同，这一行**不参与任何业务判断**，只是把「这一拍跑了没有、
+        为什么没出卡、慢在哪一段」留下来。写不进去返回 False，绝不中断调度。
+        """
+        try:
+            return await asyncio.to_thread(self._save_tick_run_sync, dict(row))
+        except Exception:  # noqa: BLE001 - 记账失败不得影响 tick
+            logger.warning("S1 单拍记账写入失败（不影响调度）", exc_info=True)
+            return False
+
     async def find_active_card(self, warehouse: str, fingerprint: str) -> dict[str, Any] | None:
         return await asyncio.to_thread(self._find_active_card_sync, warehouse, fingerprint)
 
@@ -376,6 +388,23 @@ class PostgresS1CardStore:
                     request_hash=digest,
                 )
                 return TransitionResult(updated, event, False)
+
+    def _save_tick_run_sync(self, row: dict[str, Any]) -> bool:
+        columns = (
+            "tick_run_id", "warehouse", "tick_at", "started_at", "finished_at",
+            "duration_ms", "fetch_ms", "eval_ms", "persist_ms", "status", "reason",
+            "snapshot_saved", "cards_created", "cards_replayed", "blocked", "owner",
+        )
+        params = [row.get(column) for column in columns]
+        placeholders = ", ".join(["%s"] * len(columns))
+        with self._connect() as conn:
+            conn.execute(
+                f"INSERT INTO {SCHEMA}.agent_s1_tick_runs ({', '.join(columns)}) "
+                f"VALUES ({placeholders}) ON CONFLICT (tick_run_id) DO NOTHING",
+                tuple(params),
+            )
+            conn.commit()
+        return True
 
     def _save_snapshot_sync(self, snapshot: dict[str, Any]) -> dict[str, Any]:
         columns = (

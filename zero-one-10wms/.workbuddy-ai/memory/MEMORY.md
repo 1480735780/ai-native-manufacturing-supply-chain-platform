@@ -1002,6 +1002,16 @@
 - `./init.sh --s1-gates` 的 PG 段落名为「S1 PostgreSQL 侧表已全部落地」，通过时说明 24 张表都在；
   剩下的 WARN 只有 channel（规则集 0 行）与 shadow（2/7 天）。
 
+### S1 单拍运行记账（F-110，2026-12-02）
+
+- 表：`wms_agent.agent_s1_tick_runs`（V023），每拍必落一行，`ok/degraded/skipped/failed` 四态，`CHECK` 约束在库里。
+- 口径：分段耗时 `fetch_ms/eval_ms/persist_ms` 允许为空——租约被占的拍根本没取数，补 0 会把 P50 拉低。
+- 记账不得影响调度：`save_tick_run()` 吞异常返回 `False`；`_record_tick_run()` 再兜一层。
+- `S1TickRunner.run_once` 现在是"记账外壳"，真正的逻辑在 `_run_once`；改逻辑别改错层。
+- `_phase_marks` 是实例字段，依赖"同一时刻只有一拍在跑"（由租约保证）；改成并行复用 runner 会互相覆盖。
+- 真 PG：`ragent` 与 `wms_agent_scan_test` 均已应用 V023；迁移件在 `wms-agent/app/scan/migrations/`。
+- 常驻进程（pid 64932）仍是旧代码：重启后才会开始记 `tick_runs`；A7 的 P50/P95 必须等满窗，不得提前记通过。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

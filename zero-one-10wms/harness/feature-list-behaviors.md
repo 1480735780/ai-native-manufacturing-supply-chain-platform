@@ -510,3 +510,10 @@ tests/skipped/failures/errors；用例数异常偏少时判失败，避免「只
 
 - 运维跑 `s1_pg_schema_preflight.py`/`s1_deploy_checklist.py` 时，工具会自己找到真实库（优先 `WMS_AGENT_DB_URL`，否则探测已有库）并打印目标与来源，不再静默连错库报「database does not exist」。
 - 迁移件里以 `--` 注释给出的「先建 *_backup 表」建议不再被当成迁移目标，已执行的迁移件不会假报「缺表待执行」。
+
+## F-110 单拍运行记账
+
+每一拍都会在 `wms_agent.agent_s1_tick_runs` 留下一行，无论结果是成功、降级、跳过还是失败：
+失败与跳过此前只进控制台日志，既算不出 15 秒预算的 P50/P95，也回答不了「这一拍为什么没出卡」。
+行里带 `status / reason / duration_ms / fetch_ms / eval_ms / persist_ms`，能直接区分「慢在取数」还是「慢在落库」。
+记账写失败只打日志，不改变这一拍的返回结果。
