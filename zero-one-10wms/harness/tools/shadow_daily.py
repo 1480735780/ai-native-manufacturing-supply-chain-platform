@@ -45,6 +45,23 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 #: 默认使用的 dev 专用只读账号。
 DEFAULT_ACCOUNT = "s1_shadow_ro"
 
+#: 快照连续性校验用的默认 DSN（本机 dev PG；库名 ragent，schema wms_agent）。
+DEFAULT_DSN = "postgresql://postgres:123456@127.0.0.1:5432/ragent"
+
+
+def resolve_dsn(value: str | None) -> str:
+    """命令行 > 环境变量 > 本机默认库。空串按未提供处理。"""
+    for candidate in (value, os.environ.get("WMS_AGENT_DB_URL")):
+        if candidate and candidate.strip():
+            return candidate.strip()
+    return DEFAULT_DSN
+
+
+def _mask(dsn: str) -> str:
+    """日志里不打印口令：只保留 host:port/db。"""
+    tail = dsn.rsplit("@", 1)[-1]
+    return f"***@{tail}" if "@" in dsn else tail
+
 
 def _log(message: str) -> None:
     stamp = datetime.now(tz=timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S%z")
@@ -124,6 +141,11 @@ def main(argv: list[str] | None = None) -> int:
         help="显式允许用 admin 账号取证（会覆写 admin:token，顶掉管理员浏览器会话）",
     )
     parser.add_argument("--redis-host", default=os.environ.get("WMS_SHADOW_REDIS_HOST", "192.168.89.128"))
+    parser.add_argument(
+        "--dsn",
+        default=None,
+        help="PG 连接串（用于校验当日快照连续性）；缺省取 WMS_AGENT_DB_URL，再缺省用本机 dev 库",
+    )
     args = parser.parse_args(argv)
 
     os.chdir(REPO_ROOT)
@@ -165,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     out_dir = Path(args.out_dir)
+    dsn = resolve_dsn(args.dsn)
+    _log(f"快照连续性校验目标：{_mask(dsn)}")
     code = shadow_observe.main(
         [
             "capture",
@@ -176,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
             args.warehouse,
             "--out-dir",
             str(out_dir),
+            "--dsn",
+            dsn,
         ]
     )
     if code != 0:

@@ -517,3 +517,11 @@ tests/skipped/failures/errors；用例数异常偏少时判失败，避免「只
 失败与跳过此前只进控制台日志，既算不出 15 秒预算的 P50/P95，也回答不了「这一拍为什么没出卡」。
 行里带 `status / reason / duration_ms / fetch_ms / eval_ms / persist_ms`，能直接区分「慢在取数」还是「慢在落库」。
 记账写失败只打日志，不改变这一拍的返回结果。
+
+## F-112 影子观测补当日快照连续性判据
+
+Shadow observation files no longer judge "the link is up" alone: when the day's tick
+stopped (last beat older than 30 minutes, or more than 10% of the 5-minute slots missing),
+that day is marked `usable=false` with the reason written into the file and the index.
+A run with no DSN or a failed query is also not usable - it fails closed instead of
+silently passing.

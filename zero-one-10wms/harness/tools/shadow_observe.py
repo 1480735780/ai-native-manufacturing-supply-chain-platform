@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -43,6 +44,137 @@ def _guard_healthy(guard: dict[str, Any]) -> bool:
     return guard.get("degraded") is not True
 
 
+#: 快照节奏：tick 每 5 分钟一拍。
+SLOT_MINUTES = 5
+
+#: 当日缺拍容忍度：超过 10% 的槽位没落快照，这一天不能算「影子在跑」。
+MAX_MISSING_RATIO = 0.1
+
+#: 最近一拍离现在超过这么久，说明 loop 已经停了（哪怕历史条数够）。
+MAX_GAP_MINUTES = 30
+
+
+def snapshot_continuity(
+    *,
+    dsn: str | None,
+    warehouse: str,
+    now: datetime,
+    probe: Callable[[str, str, datetime, datetime], dict[str, Any]] | None = None,
+    slot_minutes: int = SLOT_MINUTES,
+    max_gap_minutes: int = MAX_GAP_MINUTES,
+    max_missing_ratio: float = MAX_MISSING_RATIO,
+) -> dict[str, Any]:
+    """当日快照连续性：光看「四端点非空」会把断流的日子记成可用。
+
+    判据（任一不满足即 `usable=false`，理由写进 `reason`）：
+
+    - 能查到当日快照（`checked=true`）——查不到就是"没证据"，不能默认通过；
+    - 当日实落槽位 / 应落槽位 的缺口不超过 `max_missing_ratio`；
+    - 最近一拍离 `now` 不超过 `max_gap_minutes`。
+
+    「当日」按 `now` 自身时区的零点切分（与快照写入的本地时区一致）。
+    `expected` 从当日 00:00 数到 `now`（当天没结束时数到 `now`），因此「早上跑过、
+    下午停了」的日子会立刻暴露：缺口会一直累计到当天结束，不会被尾部几条掩盖。
+    """
+    moment = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    start = moment.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = start + _one_day()
+    effective_end = min(moment, end)
+    now = moment
+    expected = max(0, int((effective_end - start).total_seconds() // 60) // max(1, slot_minutes))
+    runner = probe or _default_probe
+    try:
+        rows = runner(dsn or "", warehouse, start, effective_end)
+    except _ProbeUnavailable as exc:
+        return _continuity(False, str(exc), 0, expected, None, None)
+    except Exception as exc:  # noqa: BLE001 —— 证据工具：任何查询失败都记成"没证据"
+        return _continuity(False, f"查询当日快照失败：{exc}", 0, expected, None, None)
+
+    count = int(rows.get("count") or 0)
+    last = rows.get("last")
+    last_at = _parse_instant(last)
+    gap_minutes = None
+    if last_at is not None:
+        gap_minutes = int((now - last_at).total_seconds() // 60)
+    missing_ratio = 0.0 if expected <= 0 else max(0.0, (expected - count) / expected)
+    reason = None
+    if gap_minutes is None:
+        reason = "当日没有任何快照：tick 没有成功落库"
+    elif gap_minutes > max_gap_minutes:
+        reason = f"最近一拍距今 {gap_minutes} 分钟（> {max_gap_minutes}）：tick 已停"
+    elif missing_ratio > max_missing_ratio:
+        reason = (
+            f"当日缺拍 {expected - count}/{expected} 个槽位（缺口 {missing_ratio:.1%} > "
+            f"{max_missing_ratio:.0%}）：这一天不能作为连续影子的证据"
+        )
+    return _continuity(True, reason, count, expected, _iso(last_at), gap_minutes)
+
+
+class _ProbeUnavailable(RuntimeError):
+    """没有可用的数据库连接/驱动——「没证据」而不是「证据合规」。"""
+
+
+def _continuity(
+    checked: bool,
+    reason: str | None,
+    count: int,
+    expected: int,
+    last_snapshot_at: str | None,
+    gap_minutes: int | None,
+) -> dict[str, Any]:
+    return {
+        "checked": checked,
+        "reason": reason,
+        "count": count,
+        "expected": expected,
+        "missingRatio": 0.0 if expected <= 0 else max(0.0, (expected - count) / expected),
+        "lastSnapshotAt": last_snapshot_at,
+        "gapMinutes": gap_minutes,
+    }
+
+
+def _one_day():
+    from datetime import timedelta
+
+    return timedelta(days=1)
+
+
+def _parse_instant(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    try:
+        text = str(value)
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return None if moment is None else moment.astimezone().isoformat()
+
+
+def _default_probe(dsn: str, warehouse: str, start: datetime, end: datetime) -> dict[str, Any]:
+    """查 `agent_s1_snapshots` 在窗口内的条数与首末时间；没驱动/没 DSN 就明确说没有。"""
+    if not dsn:
+        raise _ProbeUnavailable("未配置 PostgreSQL 连接串（--dsn 或 WMS_AGENT_DB_URL），无法校验当日快照连续性")
+    try:
+        import psycopg  # type: ignore[import-not-found]
+    except ModuleNotFoundError as exc:  # pragma: no cover - 依赖缺失只在真机触发
+        raise _ProbeUnavailable("缺少 psycopg，无法校验当日快照连续性") from exc
+    with psycopg.connect(dsn, connect_timeout=5) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*), max(tick_at) FROM wms_agent.agent_s1_snapshots "
+                "WHERE warehouse = %s AND tick_at >= %s AND tick_at < %s",
+                (warehouse, start, end),
+            )
+            count, last = cur.fetchone()
+    return {"count": int(count or 0), "last": last}
+
+
 @dataclass(frozen=True)
 class Observation:
     """一天的影子观测（只存事实，不下结论）。"""
@@ -54,6 +186,7 @@ class Observation:
     metrics: dict[str, Any]
     shadow: dict[str, Any]
     exit_evidence: dict[str, Any] | None
+    continuity: dict[str, Any]
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -64,6 +197,7 @@ class Observation:
             "metrics": self.metrics,
             "shadow": self.shadow,
             "exitEvidence": self.exit_evidence,
+            "continuity": self.continuity,
             "usable": _usable(self),
             "reasons": _reasons(self),
         }
@@ -79,7 +213,13 @@ def _usable(observation: Observation) -> bool:
         isinstance(snapshot, dict) and snapshot
         for snapshot in (observation.guard, observation.feed, observation.metrics, observation.shadow)
     )
-    return snapshots_ok and observation.guard.get("degraded") is not True
+    continuity = observation.continuity or {}
+    return (
+        snapshots_ok
+        and observation.guard.get("degraded") is not True
+        and bool(continuity.get("checked"))
+        and continuity.get("reason") is None
+    )
 
 
 def _reasons(observation: Observation) -> list[str]:
@@ -96,6 +236,9 @@ def _reasons(observation: Observation) -> list[str]:
         reasons.append("降级总闸处于 degraded：影子当日只采不推，TBD-3 需重跑该日窗口")
     if observation.shadow.get("status") == "INSUFFICIENT":
         reasons.append("影子窗口样本不足（不足以作为 TBD-3 证据）")
+    continuity = observation.continuity or {}
+    if continuity.get("reason"):
+        reasons.append(str(continuity["reason"]))
     return reasons
 
 
@@ -113,6 +256,11 @@ def capture(
     warehouse: str,
     out_dir: Path,
     fetcher: Callable[[str, str], dict[str, Any]] | None = None,
+    dsn: str | None = None,
+    continuation_probe: Callable[[str, str, datetime, datetime], dict[str, Any]] | None = None,
+    now: datetime | None = None,
+    max_gap_minutes: int = MAX_GAP_MINUTES,
+    max_missing_ratio: float = MAX_MISSING_RATIO,
 ) -> tuple[Path, dict[str, Any]]:
     """抓一次当日观测并写文件；返回 (文件路径, 观测 dict)。"""
     fetch = fetcher or (lambda url, tok: _fetch(url, tok))
@@ -129,14 +277,25 @@ def capture(
         # TBD-1 端点权限或数据缺失不该让整份影子观测失败，但要在文件里留痕。
         exit_evidence = None
 
+    observed_at = (now or datetime.now(timezone.utc)).astimezone()
+    continuity = snapshot_continuity(
+        dsn=dsn,
+        warehouse=warehouse,
+        now=observed_at,
+        probe=continuation_probe,
+        max_gap_minutes=max_gap_minutes,
+        max_missing_ratio=max_missing_ratio,
+    )
+
     observation = Observation(
-        observed_at=datetime.now(timezone.utc).astimezone().isoformat(),
+        observed_at=observed_at.isoformat(),
         warehouse=warehouse,
         guard=_data(guard),
         feed=_summary_of_feed(feed),
         metrics=_summary_of_metrics(metrics),
         shadow=_data(shadow),
         exit_evidence=_data(exit_evidence) if exit_evidence else None,
+        continuity=continuity,
     )
     payload = observation.as_dict()
     day = observation.observed_at[:10]
@@ -194,6 +353,10 @@ def _register(out_dir: Path, target: Path, payload: dict[str, Any]) -> None:
         "usable": payload["usable"],
         "degraded": payload["guard"].get("degraded"),
         "shadowStatus": payload["shadow"].get("status"),
+        "continuity": {
+            key: (payload.get("continuity") or {}).get(key)
+            for key in ("checked", "count", "expected", "missingRatio", "gapMinutes")
+        },
     }
     files = [item for item in index.get("files", []) if item.get("file") != entry["file"]]
     files.append(entry)
@@ -234,6 +397,13 @@ def main(argv: list[str] | None = None) -> int:
     capture_parser.add_argument("--token-file", required=True)
     capture_parser.add_argument("--warehouse", default="W01")
     capture_parser.add_argument("--out-dir", default="harness/data/shadow-observations")
+    capture_parser.add_argument(
+        "--dsn",
+        default=os.environ.get("WMS_AGENT_DB_URL", ""),
+        help="PostgreSQL 连接串（默认取 WMS_AGENT_DB_URL）；查不到快照就当当天不可用",
+    )
+    capture_parser.add_argument("--max-gap-minutes", type=int, default=MAX_GAP_MINUTES)
+    capture_parser.add_argument("--max-missing-ratio", type=float, default=MAX_MISSING_RATIO)
 
     verify_parser = sub.add_parser("verify", help="校验已有观测文件与 index")
     verify_parser.add_argument("--out-dir", default="harness/data/shadow-observations")
@@ -250,6 +420,9 @@ def main(argv: list[str] | None = None) -> int:
                 token=token,
                 warehouse=args.warehouse,
                 out_dir=Path(args.out_dir),
+                dsn=args.dsn,
+                max_gap_minutes=args.max_gap_minutes,
+                max_missing_ratio=args.max_missing_ratio,
             )
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
             print(f"[FAIL] 抓取失败：{exc}", file=sys.stderr)

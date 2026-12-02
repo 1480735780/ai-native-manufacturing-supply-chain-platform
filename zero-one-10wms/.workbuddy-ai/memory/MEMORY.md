@@ -1012,6 +1012,16 @@
 - 真 PG：`ragent` 与 `wms_agent_scan_test` 均已应用 V023；迁移件在 `wms-agent/app/scan/migrations/`。
 - 常驻进程（pid 64932）仍是旧代码：重启后才会开始记 `tick_runs`；A7 的 P50/P95 必须等满窗，不得提前记通过。
 
+### 影子观测的「可用」判据（F-112，2026-12-02）
+
+- `harness/tools/shadow_observe.py` 的 `usable` 现在要求四件事同时成立：四端点快照非空、`guard.degraded` 不为真、`continuity.checked` 为真、`continuity.reason` 为空。少一样都不能当 TBD-3 当日样本。
+- `continuity.checked=false` 只会出现在「没给 DSN / 没装 psycopg / 查询报错」，这是**失败关闭**，不是通过：缺库不代表那天没问题。
+- 「当日」按 `now` 的本地时区零点切分；先按 UTC 切日会差 8 小时，实测会查到 `count=0` 并误判。
+- `expected` 从当日 00:00 数到当前，所以「早上跑过、下午停了」会持续累计缺口；只看「最后一拍还新」会漏掉整段断流。
+- 2026-12-02 实测：`count=117 / expected=247`、`gapMinutes=658`、`missingRatio=0.526` ⇒ 判不可用，满窗顺延。
+- 计划任务入口 `harness/tools/shadow_daily.py` 必须透传 `--dsn`（缺省 `WMS_AGENT_DB_URL` → 本机 `arg` 库 `ragent`），否则每天都会因 `checked=false` 判不可用。
+- **编号冲突教训**：工作区有多条并行工作流时，`feature_list.json` 与 `harness/evidence/F-0xx.md` 是共享资源；登记前必须先 `grep` 一遍已用编号，写完立刻登记，别先写证据后补登记（本次 F-111 被 S2-Pre 审计占用，本片改号 F-112）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
