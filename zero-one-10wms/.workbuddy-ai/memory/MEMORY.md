@@ -950,6 +950,13 @@
 - `s1_config_parity.py` 的 `BEAN_PREFIX_RE` 已兼容 `@ConfigurationProperties("s1.x")` 与 `prefix = "s1.x"` 两种写法；此前只认后者，会把合法绑定判成 EXTRA。
 - `feature_list.json` 已去掉 50 条"evidence 与 evidence_file 完全重复"的字段（省 1450 字符），新条目统一用 `verification` 摘要 + `evidence_file`。
 
+### Outbox 发信闭环（F-103，2026-12-02 14:0x）
+
+- `*IT` 不在 `./init.sh --java-test` 的 `test_filter` 里（只收 `*Test`），所以 IT 可以长期失败而门禁全绿——F-103 就是这么发现的。
+- `S1OutboxMySqlIT` 原先断言「`zo_wms` 里不应存在 `s1_notice_outbox`」，前提是没人对共享库跑过迁移件；F-093 已跑过，该断言永久失效。新守卫：临时 schema ≠ zo_wms + 表只落在临时 schema + teardown 清干净。
+- MySQL 驱动可能把 `DATETIME(3)` 映射成 `LocalDateTime` 而不是 `Timestamp`，`JdbcTemplate.queryForMap` 取值要两种都接。
+- 真库用例里 `worker.runOnce()` 会 `sweepExpiredLeases()` 全局扫描，**同一 schema 内的其他 SENDING 行会被一起收走**，用例之间必须清表。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

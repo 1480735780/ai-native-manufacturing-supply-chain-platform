@@ -474,3 +474,9 @@ PG 服务库 `wms_agent` 连不上（R8）。
 `phone`/`mobile`/`tel` 取收件人，邮件从 `email`/`mail`/`to` 取；拿不到收件人直接判永久失败
 （不重试），对端 4xx 判永久失败、5xx 与连接失败判可重试、读超时判不可判定并转人工裁决。
 `mode=noop`（默认）时行为与原来完全一致：不发送，行停在 MANUAL_CHECK。
+
+## F-103 Outbox 发信闭环
+
+往 `s1_notice_outbox` 插一行 PENDING，worker 抢到后经真实翻译层发出：成功落 SENT 并记住
+provider 回执号、暂时不可用保持 PENDING 且推后重试、明确拒绝进 DEAD 并留原因、缺收件人
+一次都不打 provider、读超时进 MANUAL_CHECK。真库用例同时证明租约在发信后被释放。
