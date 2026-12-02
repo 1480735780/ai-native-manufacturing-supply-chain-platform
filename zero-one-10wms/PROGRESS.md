@@ -34,6 +34,7 @@
 - **F-002 已解除**：本机具备 cmake + ninja + MSVC 14.44，`wms-c3-chuweiguanli` 已真实编译并在 8103 运行；详情/托盘删除/列错位/透传/仓库属性/导入结果六处缺陷修复后，四页在真实浏览器中正常渲染。
 - **F-004 已解除**：本机 cmake + Ninja + MSVC 14.44 可真实编译 C++；Nacos/MySQL/Redis 可用，gateway/login/C++ 8103 已启动，真实登录与 `/chuweiguanli/**` 业务查询经网关返回 200，状态 `passing / e2e_pass`（证据 `harness/evidence/F-004.md`）。
 - **F-074（灰区→清货区同桶转移）登记为 blocked**：`S1LedgerOp.TRANSFER_IN` 只接受源桶 `IN_TRANSIT`，灰区与清货同属 `ON_HAND`，同桶移库动作待会签（`harness/plans/s1-open-signoffs.md` A1）后再实现；证据 `harness/evidence/F-074.md`。
+- **S1 tick 自 2026-12-02 09:40 起不再落快照**（租约仍在每个 5 分钟槽位轮转；网关 10001、j7 10710、login 10200 均在线且不带令牌返回 401 而非 503）：取证与恢复步骤见 `harness/plans/s1-tick-outage-2026-12-02.md`；待带 `WMS_AGENT_SERVICE_API_KEY` 的终端跑探针并用 `24e78d6` 新代码重启 11200 定性。
 - **生产上线待办（与 dev 收口无关）**：业务确认 prod 温度词表/阈值/间隔；518 接口角色矩阵落库后开启 `deny-unregistered`；prod 独立凭据初始化与轮换；定时巡检 / 失败恢复 / 监控 / 保留期观察。
 
 ## 下一步
