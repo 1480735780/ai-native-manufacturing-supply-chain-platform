@@ -29,6 +29,11 @@ public final class S1LedgerCommand {
 
     private final S1LedgerOp op;
     private final S1LotKey key;
+    /**
+     * 同桶移库的目标库位主键，仅 {@link S1LedgerOp#LOCATION_MOVE} 使用；
+     * 其它操作必须为 {@code null}（自杀式换库位最容易在这里混进来）。
+     */
+    private final S1LotKey targetKey;
     private final BigDecimal qty;
     private final String baseUnit;
     private final String channelCode;
@@ -41,6 +46,7 @@ public final class S1LedgerCommand {
     private S1LedgerCommand(Builder builder) {
         this.op = builder.op;
         this.key = builder.key;
+        this.targetKey = builder.targetKey;
         this.qty = builder.qty;
         this.baseUnit = builder.baseUnit;
         this.channelCode = builder.channelCode;
@@ -61,6 +67,11 @@ public final class S1LedgerCommand {
 
     public S1LotKey getKey() {
         return key;
+    }
+
+    /** 同桶移库的目标库位主键；非移库命令为 {@code null}。 */
+    public S1LotKey getTargetKey() {
+        return targetKey;
     }
 
     public BigDecimal getQty() {
@@ -109,6 +120,7 @@ public final class S1LedgerCommand {
 
         private S1LedgerOp op;
         private S1LotKey key;
+        private S1LotKey targetKey;
         private BigDecimal qty;
         private String baseUnit;
         private String channelCode;
@@ -125,6 +137,12 @@ public final class S1LedgerCommand {
 
         public Builder key(S1LotKey value) {
             this.key = value;
+            return this;
+        }
+
+        /** 同桶移库的目标库位；只有 {@link S1LedgerOp#LOCATION_MOVE} 需要。 */
+        public Builder targetKey(S1LotKey value) {
+            this.targetKey = value;
             return this;
         }
 

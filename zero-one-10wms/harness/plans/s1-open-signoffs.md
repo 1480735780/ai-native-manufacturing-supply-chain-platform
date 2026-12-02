@@ -8,7 +8,7 @@
 
 | # | 事项 | 现状 | 卡住什么 | 依据 |
 |---|---|---|---|---|
-| A1 | 「灰区」与「清货区」用哪个 `storage_bucket` | 两者当前都在 `ON_HAND` | F-074 `GRAY_CLEARANCE_TRANSFER` 无法落地：`S1LedgerPosting` 强校验 `TRANSFER_IN` **只接受 `IN_TRANSIT`** | `harness/evidence/F-074.md` |
+| A1 | 同桶移库动作（灰区→清货） | **已落地（2026-12-02，F-096）**：新增 `LOCATION_MOVE` 复合 op + `LOCATION_MOVE_OUT/IN` 半笔；只搬无占用实物、只换库位；`TRANSFER_IN` 保持专指发运在途 | 该会签项已闭环；残留是"带预留的实物能否换库位"仍按拒绝处理 | `harness/evidence/F-074.md` |
 | A2 | RELEASE 的触发点是否只限「撤销出库通知单」 | 已实现（`removeNoticeH` 前释放 `bin_sta='N'` 行） | 若还有其他删单路径，占用会漏减 | `harness/evidence/F-063.md` |
 | A3 | `TRANSFER_REVERT` 是否要做 | 未实现 | 需要「转移撤销」的账本口径（冲销 vs 反向两笔） | 实施方案 §6.5 |
 | A4 | 渠道映射初版导入阈值（≥95% / UNMAPPED ≤10%） | 门禁工具已就绪；dev 表已于 2026-12-02 建好（F-093）但**规则集 0 行**，四条覆盖率判据无分母 | 需要业务回收并导入规则集（`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md`），否则轴四渠道判定只能吃 `UNKNOWN` | `harness/evidence/F-048.md`、`F-093.md` |

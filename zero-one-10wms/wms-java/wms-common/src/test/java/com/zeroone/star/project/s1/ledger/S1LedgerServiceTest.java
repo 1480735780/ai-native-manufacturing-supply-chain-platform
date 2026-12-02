@@ -170,6 +170,108 @@ class S1LedgerServiceTest {
     // 辅助
     // ------------------------------------------------------------------
 
+    @Test
+    @DisplayName("同桶移库：一条命令展开成 OUT/IN 两笔流水，幂等键带后缀")
+    void locationMoveExpandsIntoTwoDerivedPostings() {
+        when(mapper.selectForUpdate(any(S1LotKey.class))).thenAnswer(invocation -> {
+            S1LotKey key = invocation.getArgument(0);
+            S1LotBalanceRow row = S1LotBalanceRow.zeroOf(key, "个");
+            row.setPhysicalQty(new BigDecimal("A-01-01".equals(key.getLocationCode()) ? "10" : "0"));
+            row.setVersion(1L);
+            return row;
+        });
+        when(mapper.updateByVersion(any(S1LotBalanceRow.class), eq(1L))).thenReturn(1);
+        stubLedgerInsert(77L);
+
+        S1LedgerResult result = service.post(moveCommand("A-01-01", "B-02-02", "4", "MV-1"));
+
+        ArgumentCaptor<S1LedgerRecord> captor = ArgumentCaptor.forClass(S1LedgerRecord.class);
+        org.mockito.Mockito.verify(mapper, org.mockito.Mockito.times(2)).insertLedger(captor.capture());
+        S1LedgerRecord out = captor.getAllValues().get(0);
+        S1LedgerRecord in = captor.getAllValues().get(1);
+        assertEquals(S1LedgerOp.LOCATION_MOVE_OUT.name(), out.getOpType());
+        assertEquals(S1LedgerOp.LOCATION_MOVE_IN.name(), in.getOpType());
+        assertEquals("MV-1:OUT", out.getBizIdemKey());
+        assertEquals("MV-1:IN", in.getBizIdemKey());
+        assertEquals("A-01-01", out.getLocationCode());
+        assertEquals("B-02-02", in.getLocationCode());
+        assertEquals(77L, result.getLedgerId());
+        assertFalse(result.isReplayed());
+    }
+
+    @Test
+    @DisplayName("同桶移库：源库位与目标库位相同直接拒绝，不落任何流水")
+    void locationMoveRejectsSameLocation() {
+        S1LedgerViolationException ex = assertThrows(S1LedgerViolationException.class,
+                () -> service.post(moveCommand("A-01-01", "A-01-01", "4", "MV-2")));
+
+        assertTrue(ex.getMessage().contains("相同"), ex.getMessage());
+        verify(mapper, never()).insertLedger(any(S1LedgerRecord.class));
+    }
+
+    @Test
+    @DisplayName("同桶移库：只允许换库位，货主不同即拒绝")
+    void locationMoveRejectsDifferentOwner() {
+        S1LedgerCommand base = moveCommand("A-01-01", "B-02-02", "4", "MV-3");
+        S1LotKey target = S1LotKey.builder()
+                .warehouseCode("WH01")
+                .storageBucket(S1LedgerPosting.BUCKET_ON_HAND)
+                .locationCode("B-02-02")
+                .palletId("P001")
+                .cusCode("C999")
+                .goodsId("G001")
+                .goodsBatch("B20261201")
+                .build();
+        S1LedgerCommand cmd = S1LedgerCommand.builder()
+                .op(S1LedgerOp.LOCATION_MOVE)
+                .key(base.getKey())
+                .targetKey(target)
+                .qty("4")
+                .baseUnit("个")
+                .executionId("exec-mv")
+                .orderId("D-MV")
+                .operatorId("tester")
+                .bizIdemKey("MV-3")
+                .build();
+
+        S1LedgerViolationException ex = assertThrows(S1LedgerViolationException.class,
+                () -> service.post(cmd));
+
+        assertTrue(ex.getMessage().contains("只允许换库位"), ex.getMessage());
+    }
+
+    private static S1LedgerCommand moveCommand(String from, String to, String qty, String bizKey) {
+        S1LotKey source = S1LotKey.builder()
+                .warehouseCode("WH01")
+                .storageBucket(S1LedgerPosting.BUCKET_ON_HAND)
+                .locationCode(from)
+                .palletId("P001")
+                .cusCode("C001")
+                .goodsId("G001")
+                .goodsBatch("B20261201")
+                .build();
+        S1LotKey target = S1LotKey.builder()
+                .warehouseCode("WH01")
+                .storageBucket(S1LedgerPosting.BUCKET_ON_HAND)
+                .locationCode(to)
+                .palletId("P001")
+                .cusCode("C001")
+                .goodsId("G001")
+                .goodsBatch("B20261201")
+                .build();
+        return S1LedgerCommand.builder()
+                .op(S1LedgerOp.LOCATION_MOVE)
+                .key(source)
+                .targetKey(target)
+                .qty(qty)
+                .baseUnit("个")
+                .executionId("exec-mv")
+                .orderId("D-MV")
+                .operatorId("tester")
+                .bizIdemKey(bizKey)
+                .build();
+    }
+
     private void stubLedgerInsert(final long ledgerId) {
         doAnswer(invocation -> {
             S1LedgerRecord record = invocation.getArgument(0);

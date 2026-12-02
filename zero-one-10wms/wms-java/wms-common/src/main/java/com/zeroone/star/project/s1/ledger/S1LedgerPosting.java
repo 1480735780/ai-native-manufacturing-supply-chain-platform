@@ -115,6 +115,17 @@ public final class S1LedgerPosting {
             case DEDUCT:
                 physical = physical.subtract(qty);
                 break;
+            case LOCATION_MOVE_OUT:
+                // 同桶移库的源库位半笔：只搬"干净"的实物，带占用不许换库位
+                assertNoOccupation(high, mid, locked, allocated, key);
+                physical = physical.subtract(qty);
+                break;
+            case LOCATION_MOVE_IN:
+                physical = physical.add(qty);
+                break;
+            case LOCATION_MOVE:
+                throw new S1LedgerViolationException("LOCATION_MOVE 是复合操作，必须经 "
+                        + "S1LedgerService.post 展开成 OUT/IN 两笔，不能当单行记账算");
             case RESERVE_HIGH:
                 high = high.add(qty);
                 break;
@@ -229,6 +240,20 @@ public final class S1LedgerPosting {
         if (op == S1LedgerOp.RESERVE_HIGH && CHANNEL_UNKNOWN.equalsIgnoreCase(channelCode.trim())) {
             throw new S1LedgerViolationException("高门槛预留不允许使用 " + CHANNEL_UNKNOWN
                     + " 渠道（不变量 I-5）");
+        }
+    }
+
+    /**
+     * 同桶移库的源行必须"干净"：把带占用的实物换个库位，占用就会悬在旧库位上，
+     * 之后无论对账还是分波次都会对不上。要搬有占用的货，先释放占用再移。
+     */
+    private static void assertNoOccupation(BigDecimal high, BigDecimal mid, BigDecimal locked,
+                                           BigDecimal allocated, S1LotKey key) {
+        BigDecimal occupied = high.add(mid).add(locked).add(allocated);
+        if (occupied.signum() > 0) {
+            throw new S1LedgerViolationException("同桶移库只允许搬迁未被占用/预留/锁定的实物：占用合计="
+                    + occupied + "（" + high + "+" + mid + "+" + locked + "+" + allocated + "），主键 "
+                    + key.toHumanKey());
         }
     }
 

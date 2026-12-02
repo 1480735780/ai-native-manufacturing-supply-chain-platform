@@ -97,8 +97,8 @@ class S1GrayClearanceTransferServiceTest {
         assertEquals(2, posted.size());
         S1LedgerCommand out = posted.get(0);
         S1LedgerCommand in = posted.get(1);
-        assertEquals(S1LedgerOp.TRANSFER_OUT, out.getOp());
-        assertEquals(S1LedgerOp.TRANSFER_IN, in.getOp());
+        assertEquals(S1LedgerOp.LOCATION_MOVE_OUT, out.getOp());
+        assertEquals(S1LedgerOp.LOCATION_MOVE_IN, in.getOp());
         assertEquals("GRAY-01", out.getKey().getLocationCode());
         assertEquals("CLEAR-09", in.getKey().getLocationCode());
         assertEquals("GRAY_CLEARANCE_TRANSFER:EXEC-1:1:out", out.getBizIdemKey());

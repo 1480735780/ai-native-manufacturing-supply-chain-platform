@@ -38,7 +38,9 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 灰区清货转移的真库取证：两笔账落地、第二笔失败时整笔回滚。
@@ -184,19 +186,39 @@ class S1GrayClearanceTransferMySqlIT {
     }
 
     @Test
-    void targetOnHandIsRejectedBecauseTransferInOnlyAcceptsInTransit() throws Exception {
+    void sameBucketMoveMovesPhysicalWithoutTouchingAllocation() throws Exception {
+        truncate();
+        seed("GRAY-01", "EA", "50", "0");
+        seed("CLEAR-09", "EA", "0", "0");
+
+        S1GrayClearanceTransferVO vo = service.transfer(request("12"), claims());
+
+        assertEquals(S1GrayClearanceTransferService.STAGE_EXECUTED, vo.getStage());
+        assertTrue(vo.isExecuted());
+        assertFalse(vo.isDryRun());
+        String[] source = balanceOf("GRAY-01");
+        assertEquals(0, new BigDecimal("38").compareTo(new BigDecimal(source[0])), "源库位实物应减 12");
+        assertEquals(0, BigDecimal.ZERO.compareTo(new BigDecimal(source[1])), "移库不得动占用量");
+        String[] target = balanceOf("CLEAR-09");
+        assertEquals(0, new BigDecimal("12").compareTo(new BigDecimal(target[0])), "目标库位实物应加 12");
+        assertEquals(0, BigDecimal.ZERO.compareTo(new BigDecimal(target[1])));
+    }
+
+    @Test
+    void occupiedSourceIsRejectedBecauseMoveRequiresCleanStock() throws Exception {
         truncate();
         seed("GRAY-01", "EA", "50", "20");
         seed("CLEAR-09", "EA", "0", "0");
 
-        com.zeroone.star.project.s1.ledger.S1LedgerViolationException error =
-                assertThrows(com.zeroone.star.project.s1.ledger.S1LedgerViolationException.class,
+        com.zeroone.star.project.s1.idempotency.S1TerminalFailureException error =
+                assertThrows(com.zeroone.star.project.s1.idempotency.S1TerminalFailureException.class,
                         () -> service.transfer(request("12"), claims()));
-        // 账本只允许把 TRANSFER_IN 记在 IN_TRANSIT 桶；ON_HAND→ON_HAND 的「灰区转清货」
-        // 用当前 op 集合表达不出来 —— 这是本片暴露的账本口径缺口，已登记会签。
-        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("IN_TRANSIT"));
+        // 同桶移库只搬"干净"实物：源行还有 20 的占用，换库位会让占用悬在旧库位
+        assertEquals(S1GrayClearanceTransferService.CODE_EXCEEDS_PHYSICAL, error.getCode());
+        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("占用"), error.getMessage());
         String[] source = balanceOf("GRAY-01");
-        assertEquals(0, new BigDecimal("50").compareTo(new BigDecimal(source[0])));
+        assertEquals(0, new BigDecimal("50").compareTo(new BigDecimal(source[0])), "被拒绝时源库位不能动");
+        assertEquals(0, new BigDecimal("20").compareTo(new BigDecimal(source[1])));
     }
 
     @Test

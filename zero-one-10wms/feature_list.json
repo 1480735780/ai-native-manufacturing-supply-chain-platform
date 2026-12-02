@@ -22,7 +22,7 @@
     "agent_track_order_ref": "harness/feature-list-order.json",
     "priority_rule_ref": "harness/feature-list-rules.md"
   },
-  "next_candidate": "F-096",
+  "next_candidate": "F-097",
   "behavior_ref": "harness/feature-list-behaviors.md",
   "evidence_policy": "已结项功能（passing/blocked）的验证步骤、验证证据与长备注全文外置到 harness/evidence/<ID>.md；feature_list.json 只保留状态字段与一行摘要，evidence 数组的唯一元素就是该文件的指针，不再重复写同值的 verification / notes。in_progress 功能与 next_candidate 功能的验证步骤保留在 feature_list.json 内。",
   "template_ref": "harness/feature-list-rules.md",
@@ -101,7 +101,7 @@
     {"id":"F-071","priority":71,"area":"ai-agent","title":"M3 放行闸门：能力开关的 live 守卫真库验证","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-071.md"],"updated_at":"2026-12-02"},
     {"id":"F-072","priority":72,"area":"ai-agent","title":"能力开关写入路径：改 execution_mode 必须留审计","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-072.md"],"updated_at":"2026-12-02"},
     {"id":"F-073","priority":73,"area":"ai-agent","title":"执行前策略指纹复核（9996 POLICY_CHANGED_REDECIDE）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-073.md"],"updated_at":"2026-12-02"},
-    {"id":"F-074","priority":74,"area":"ai-agent","title":"灰区→清货区同桶转移（TRANSFER_IN 桶约束待会签 A1）","status":"blocked","verification_level":"blocked","evidence":["harness/evidence/F-074.md"],"notes":"阻塞：S1LedgerOp.TRANSFER_IN 只接受源桶 IN_TRANSIT，而灰区与清货同属 ON_HAND，需会签新增同桶移库动作后重实现（见 harness/plans/s1-open-signoffs.md A1）。","updated_at":"2026-12-02"},
+    {"id":"F-074","priority":74,"area":"ai-agent","title":"灰区→清货区同桶移库（GRAY_CLEARANCE_TRANSFER，会签 A1 已落地）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-074.md"],"notes":"走账本同桶移库 LOCATION_MOVE_OUT/IN（会签 A1）：只搬无占用实物、两笔同事务、第二笔失败整体回滚；默认 dry_run，s1.m3.write-enabled=false。","updated_at":"2026-12-02"},
     {"id":"F-075","priority":75,"area":"frontend","title":"前端 S1 动作端点接口层（src/apis/s1）","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-075.md"],"updated_at":"2026-12-02"},
     {"id":"F-076","priority":76,"area":"frontend","title":"前端 S1 执行台只读页（views/s1/execution）","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-076.md"],"updated_at":"2026-12-02"},
     {"id":"F-077","priority":77,"area":"ai-agent","title":"恢复台只读步骤视图（GET /agent/s1/executions/{id}/steps）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-077.md"],"updated_at":"2026-12-02"},
@@ -122,6 +122,7 @@
     {"id":"F-092","priority":92,"area":"harness","title":"把 S1 的四项必过门禁写进 architecture.md §5.1","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-092.md"],"updated_at":"2026-12-02"},
     {"id":"F-093","priority":93,"area":"harness","title":"S1 门禁可信性：dev 真库落地迁移件 + 解释器按依赖能力挑选","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-093.md"],"updated_at":"2026-12-02"},
     {"id":"F-094","priority":94,"area":"harness","title":"工作区噪音治理：运行态数据退出跟踪、F-074 登记、热路径压回上限","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-094.md"],"updated_at":"2026-12-02"},
-    {"id":"F-095","priority":95,"area":"ai-agent","title":"对账 2 收严（A9）：单位换算不一致只出修复单、不冻结整仓","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-095.md"],"updated_at":"2026-12-02"}
+    {"id":"F-095","priority":95,"area":"ai-agent","title":"对账 2 收严（A9）：单位换算不一致只出修复单、不冻结整仓","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-095.md"],"updated_at":"2026-12-02"},
+    {"id":"F-096","priority":96,"area":"ai-agent","title":"账本同桶移库 LOCATION_MOVE（会签 A1）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-096.md"],"notes":"S1LedgerOp 新增 LOCATION_MOVE/LOCATION_MOVE_OUT/LOCATION_MOVE_IN；post 展开两笔并派生幂等键；源行必须无占用；只允许换库位。","updated_at":"2026-12-02"}
   ]
 }

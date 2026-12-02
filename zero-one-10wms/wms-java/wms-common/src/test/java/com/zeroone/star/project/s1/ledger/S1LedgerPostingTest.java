@@ -280,6 +280,46 @@ class S1LedgerPostingTest {
                 .build();
     }
 
+    @Test
+    @DisplayName("同桶移库：源库位实物减少，占用不受影响")
+    void locationMoveOutReducesPhysicalOnly() {
+        S1LotBalanceRow row = S1LedgerPosting.apply(withPhysical(onHand("A-01-01"), "10"),
+                command(S1LedgerOp.LOCATION_MOVE_OUT, onHand("A-01-01"), "4", "个"));
+
+        assertQty("6", row.getPhysicalQty());
+        assertQty("0", row.getAllocatedOutboundQty());
+        assertQty("0", row.getReservedHighQty());
+    }
+
+    @Test
+    @DisplayName("同桶移库：目标库位实物增加")
+    void locationMoveInAddsPhysical() {
+        S1LotBalanceRow row = S1LedgerPosting.apply(withPhysical(onHand("B-02-02"), "1"),
+                command(S1LedgerOp.LOCATION_MOVE_IN, onHand("B-02-02"), "4", "个"));
+
+        assertQty("5", row.getPhysicalQty());
+    }
+
+    @Test
+    @DisplayName("同桶移库：源行带占用时拒绝，避免占用悬在旧库位")
+    void locationMoveOutRejectsOccupiedSource() {
+        S1LedgerViolationException ex = assertThrows(S1LedgerViolationException.class,
+                () -> S1LedgerPosting.apply(withAllocated(onHand("A-01-01"), "10", "3"),
+                        command(S1LedgerOp.LOCATION_MOVE_OUT, onHand("A-01-01"), "4", "个")));
+
+        assertTrue(ex.getMessage().contains("同桶移库"), ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("同桶移库：复合 op 不允许当单行记账算")
+    void locationMoveCompositeRejectedInPosting() {
+        S1LedgerViolationException ex = assertThrows(S1LedgerViolationException.class,
+                () -> S1LedgerPosting.apply(withPhysical(onHand("A-01-01"), "10"),
+                        command(S1LedgerOp.LOCATION_MOVE, onHand("A-01-01"), "4", "个")));
+
+        assertTrue(ex.getMessage().contains("复合操作"), ex.getMessage());
+    }
+
     private static S1LotBalanceRow withPhysical(S1LotKey key, String physical) {
         S1LotBalanceRow row = S1LotBalanceRow.zeroOf(key, "个");
         row.setPhysicalQty(new BigDecimal(physical));

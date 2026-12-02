@@ -23,10 +23,10 @@ import java.util.TreeSet;
 /**
  * 灰区清货转移（GRAY_CLEARANCE_TRANSFER）。
  *
- * <p>账本语义（已核对 {@code S1LedgerPosting}）：{@code TRANSFER_OUT} 让源库位实物减少
- * **并同时吃掉该行占用**，{@code TRANSFER_IN} 让目标库位实物增加。因此转移不是
- * 「减一处、加一处」的对称操作，而是「出货侧连占用一起结清」。两笔都在同一个事务里，
- * 第二笔失败则第一笔回滚。
+ * <p>账本语义（会签 A1 之后）：同桶移库 {@code LOCATION_MOVE_OUT} 让源库位实物减少、
+ * {@code LOCATION_MOVE_IN} 让目标库位实物增加，**两笔都不动占用/预留/锁定**。
+ * 因此移库要求源行是"干净"的实物——带占用的货必须先释放占用再搬，
+ * 否则占用会悬在旧库位上。两笔都在同一个事务里，第二笔失败则第一笔回滚。</p>
  */
 @Service
 public class S1GrayClearanceTransferService {
@@ -113,11 +113,11 @@ public class S1GrayClearanceTransferService {
     }
 
     static S1LedgerCommand outCommand(S1GrayClearanceTransferRequest request) {
-        return command(request, request.getFromLocationCode(), S1LedgerOp.TRANSFER_OUT, "out");
+        return command(request, request.getFromLocationCode(), S1LedgerOp.LOCATION_MOVE_OUT, "out");
     }
 
     static S1LedgerCommand inCommand(S1GrayClearanceTransferRequest request) {
-        return command(request, request.getToLocationCode(), S1LedgerOp.TRANSFER_IN, "in");
+        return command(request, request.getToLocationCode(), S1LedgerOp.LOCATION_MOVE_IN, "in");
     }
 
     private static S1LedgerCommand command(S1GrayClearanceTransferRequest request, String location,
@@ -150,7 +150,8 @@ public class S1GrayClearanceTransferService {
 
     static boolean mentionsPhysical(S1LedgerViolationException ex) {
         String message = ex.getMessage() == null ? "" : ex.getMessage();
-        return message.contains("physical_qty") || message.contains("allocated_outbound_qty");
+        return message.contains("physical_qty") || message.contains("allocated_outbound_qty")
+                || message.contains("占用合计");
     }
 
     private static String requireText(String value, String label) {

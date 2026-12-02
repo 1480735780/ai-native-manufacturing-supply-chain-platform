@@ -69,6 +69,72 @@ public class S1LedgerService {
             throw new S1LedgerDisabledException(
                     "账本未开启（s1.ledger.enabled=false），本次不记账：" + cmd.getOp());
         }
+        if (cmd.getOp() != null && cmd.getOp().isComposite()) {
+            return postMove(cmd);
+        }
+        return postOne(cmd);
+    }
+
+    /**
+     * <p>
+     * 同桶移库：把一条 {@code LOCATION_MOVE} 命令展开成源库位 OUT、目标库位 IN 两笔流水。
+     * </p>
+     *
+     * <p>
+     * 两笔共用调用方同一个事务（本类不再开新事务），任一笔失败整体回滚——
+     * 这正是"搬家"要的原子性：不允许出现"源头减了、目标没加"的中间态。
+     * 两笔的幂等键由原键加 {@code :OUT} / {@code :IN} 后缀派生，重复提交时两笔都命中重放。
+     * </p>
+     */
+    private S1LedgerResult postMove(S1LedgerCommand cmd) {
+        S1LotKey source = cmd.getKey();
+        S1LotKey target = cmd.getTargetKey();
+        if (source == null || target == null) {
+            throw new S1LedgerViolationException("LOCATION_MOVE 必须同时带 key（源库位）与 targetKey（目标库位）：" + cmd);
+        }
+        if (source.getLocationCode() != null && source.getLocationCode().equals(target.getLocationCode())) {
+            throw new S1LedgerViolationException("同桶移库的源库位与目标库位相同：" + source.getLocationCode());
+        }
+        if (!eq(source.getWarehouseCode(), target.getWarehouseCode())
+                || !eq(source.getCusCode(), target.getCusCode())
+                || !eq(source.getGoodsId(), target.getGoodsId())
+                || !eq(source.getGoodsBatch(), target.getGoodsBatch())
+                || !eq(source.getProData(), target.getProData())
+                || !eq(source.getPalletId(), target.getPalletId())
+                || !eq(source.getStorageBucket(), target.getStorageBucket())) {
+            throw new S1LedgerViolationException("同桶移库只允许换库位：仓库/货主/商品/批次/效期/托盘/桶必须一致，源 "
+                    + source.toHumanKey() + " / 目标 " + target.toHumanKey());
+        }
+        S1LedgerResult out = postOne(derive(cmd, S1LedgerOp.LOCATION_MOVE_OUT, source, ":OUT"));
+        S1LedgerResult in = postOne(derive(cmd, S1LedgerOp.LOCATION_MOVE_IN, target, ":IN"));
+        boolean replayed = out.isReplayed() && in.isReplayed();
+        LOG.info("同桶移库完成 {} → {} qty={} {}", source.getLocationCode(), target.getLocationCode(),
+                cmd.getQty(), replayed ? "（重放）" : "");
+        return replayed
+                ? S1LedgerResult.replayed(out.getLedgerId(), cmd.getBizIdemKey())
+                : S1LedgerResult.posted(out.getLedgerId(), cmd.getBizIdemKey());
+    }
+
+    private static S1LedgerCommand derive(S1LedgerCommand cmd, S1LedgerOp op, S1LotKey key, String suffix) {
+        return S1LedgerCommand.builder()
+                .op(op)
+                .key(key)
+                .qty(cmd.getQty())
+                .baseUnit(cmd.getBaseUnit())
+                .channelCode(cmd.getChannelCode())
+                .counter(cmd.getCounter())
+                .executionId(cmd.getExecutionId())
+                .orderId(cmd.getOrderId())
+                .operatorId(cmd.getOperatorId())
+                .bizIdemKey(cmd.getBizIdemKey() + suffix)
+                .build();
+    }
+
+    private static boolean eq(String left, String right) {
+        return left == null ? right == null : left.equals(right);
+    }
+
+    private S1LedgerResult postOne(S1LedgerCommand cmd) {
         String operator = resolveOperator(cmd);
         int maxAttempts = Math.max(1, properties.getMaxOptimisticRetries());
 

@@ -897,6 +897,12 @@
 - 代码位置：`wms-j6-stockln/.../s1/reconcile/S1ReconcileService.java#applyDriftControl`；冻结条件为 `if (drift)`，末段 `if (unitMismatch)` 返回 `STATUS_OK` 且摘要含「不冻结整仓」；私有 `unitMismatchNote()` 给冻结/解冻四个分支补修复单可见性。
 - 测试：j6 全量 131 tests、`S1ReconcileMySqlIT` 12 tests；三个组合各有用例（仅不一致不冻 / 漂移+不一致仍冻 / 冻结态解冻不被阻断）。
 - 仍待办：`chl_shl` 真实含义要有生产样本；文档 §6.6「命中即冻结关联储位/批次」与新行为不一致，需评审同步；修复单未落库、无工单号。
+### 账本同桶移库（会签 A1，F-096，2026-12-02）
+
+- 新增 `S1LedgerOp.LOCATION_MOVE`（复合，不落流水）+ `LOCATION_MOVE_OUT` / `LOCATION_MOVE_IN`（均 `onHandOnly`）；`S1LedgerCommand` 增加 `targetKey`。
+- `S1LedgerService.post` 在 `op.isComposite()` 时走 `postMove`：展开两笔、幂等键派生 `:OUT`/`:IN`、同一个事务；`postOne` 是从原 `post` 拆出的单笔实现。
+- 移库只允许换 `location_code`；仓库/货主/商品/批次/效期/托盘/桶必须一致；源行占用合计必须为 0（`assertNoOccupation`）。
+- `TRANSFER_IN` 仍只接受 `IN_TRANSIT`，不要拿它表达同桶转移（这是 F-074 曾经阻塞的原因）。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
