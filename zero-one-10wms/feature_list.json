@@ -92,7 +92,8 @@
     {"id":"F-078","priority":78,"area":"frontend","title":"执行台步骤与守卫抽屉（只读）","status":"passing","verification_level":"static_pass","evidence":["harness/evidence/F-078.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-078","updated_at":"2026-12-02"},
     {"id":"F-079","priority":79,"area":"frontend","title":"S1 动作级权限与敏感前缀登记（前端）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-079.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-079","updated_at":"2026-12-02"},
     {"id":"F-080","priority":80,"area":"harness","title":"单位换算一致性诊断（对账 2 误报取证）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-080.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-080","updated_at":"2026-12-02"},
-    {"id":"F-081","priority":81,"area":"ai-agent","title":"仓库对账状态只读查询（GET /stock/s1/reconcile/status）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-081.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-081","updated_at":"2026-12-02"}
+    {"id":"F-081","priority":81,"area":"ai-agent","title":"仓库对账状态只读查询（GET /stock/s1/reconcile/status）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-081.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-081","updated_at":"2026-12-02"},
+    {"id":"F-082","priority":82,"area":"harness","title":"S1 表落地体检（information_schema 只读体检 + 门禁只报告区）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-082.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-082","updated_at":"2026-12-02"}
   ],
   "template_ref": "harness/feature-list-rules.md",
   "source_of_truth_ref": "harness/feature-list-rules.md"

@@ -785,6 +785,12 @@
 - 冻结按仓整体生效：一条 `freezeWarehouse` UPDATE 覆盖该仓所有余额行，故按 `(warehouse_code, reconcile_status)` 分组才能看出影响范围。
 - **R7（新）**：`zo_wms` 里 `s1_stock_lot_balance` 不存在（`table_exists=0`，`1146 Table ... doesn't exist`）⇒ M2 账本表从未在该库落地；F-046 的 IT 用临时 schema 自建 DDL，故此前未暴露。责任方 DBA/部署方。
 - 推论：A8（7 天影子满窗）不能只靠等时间，需先让账本/对账表在该库存在，否则影子观测与对账都无数据可观测。
+### S1 表落地体检（F-082，2026-12-02）
+
+- `harness/tools/s1_schema_preflight.py`：一次 `SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=%s`，与 8 张表的手写 `EXPECTED` 比对；退出码 `0/1/2/3` = 就绪/连不上/有缺项/缺 pymysql。
+- 真库 `zo_wms` **2/8 就绪**：只有 `s1_exec_grant_used`、`wm_ops_state_event` 存在；`s1_stock_lot_balance`、`s1_stock_reservation_ledger`、`s1_idempotency_record`、`s1_notice_outbox`、`s1_channel_mapping`、`md_om_sta_whitelist` 全缺。
+- **仓库 venv（`wms-agent/.venv`）没有 pymysql** ⇒ `--s1-gates` 里渠道映射与表体检都会以「缺依赖」跳过；要看真结果须 `S1_GATES_PYTHON=/d/DownloadPackage/environment/python.exe`（Git Bash 路径）或 `D:\DownloadPackage\environment\python.exe`（PowerShell）。
+- 门禁分流约定：已注定不达标的项（渠道映射/影子窗口/表落地）默认只 WARN，`S1_GATES_STRICT=1` 才 FAIL——目的是让事实可见但不卡住所有人的提交。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

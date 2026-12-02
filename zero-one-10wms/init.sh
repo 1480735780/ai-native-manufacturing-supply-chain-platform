@@ -863,6 +863,23 @@ check_s1_gates() {
 	else
 		fail "S1 证据门禁未通过"
 	fi
+	# 账本/对账/M3 表是否真的落地（只读体检，F-082）。
+	# 本仓只交迁移脚本、没有自动执行入口，所以「表不存在」必须能被看见：
+	# 它在真库上的表现是 1146（Unknown table）/ 1054（Unknown column），
+	# 很容易被误判成代码缺陷。与渠道映射/影子窗口一样按只报告处理。
+	local schema_rc=0
+	$interpreter "$ROOT/harness/tools/s1_schema_preflight.py" >/dev/null 2>&1 || schema_rc=$?
+	if [ "$schema_rc" -eq 0 ]; then
+		ok "S1 账本/对账/M3 表已全部落地"
+	elif [ "$schema_rc" -eq 1 ]; then
+		warn "S1 表体检连不上库，已跳过（用 WMS_GATE_DB_* 指定连接后重试）"
+	elif [ "$schema_rc" -eq 3 ]; then
+		warn "S1 表体检缺 pymysql，已跳过（用装了 pymysql 的解释器或 pip install pymysql）"
+	elif [ "${S1_GATES_STRICT:-0}" = "1" ]; then
+		fail "S1 有表未落地：运行 $interpreter harness/tools/s1_schema_preflight.py 看缺哪些表"
+	else
+		warn "S1 有表未落地（BLOCKED）：运行 harness/tools/s1_schema_preflight.py 看清单"
+	fi
 }
 
 say "root: $ROOT"
