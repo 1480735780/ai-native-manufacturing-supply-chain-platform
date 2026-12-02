@@ -3,6 +3,7 @@ package com.zeroone.star.stockln.s1.idempotency;
 import com.zeroone.star.project.vo.JsonVO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -81,5 +82,18 @@ class S1IdempotencyExceptionAdviceTest {
                 .getStatusCode().value();
 
         assertTrue(status >= 500, "依赖不可用必须是 5xx，实际 " + status);
+    }
+
+    @Test
+    @DisplayName("数据库连接中断：503，而不是伪装成「键没写过」")
+    void dataAccessFailureBecomesServiceUnavailable() {
+        ResponseEntity<JsonVO<Void>> response =
+                advice.handleDataAccess(new DataAccessResourceFailureException("connection refused"));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(503, response.getBody().getCode());
+        assertTrue(response.getBody().getMessage().startsWith("幂等存储暂不可用"),
+                "message 应说明是存储不可用，实际：" + response.getBody().getMessage());
     }
 }

@@ -838,6 +838,16 @@
 - 测试里出现 `Caused by: java.lang.IllegalStateException: table missing` 是 503 用例故意触发的 `LOGGER.error` 堆栈，
   **判据看 surefire 的 `Tests run: 5, Failures: 0, Errors: 0`**。
 - `mvn` 收尾只看 `Tests run:` 汇总行与 `BUILD SUCCESS`；`-q` 会把它们一起吞掉，排障时不要加 `-q`。
+### 运维端点依赖异常 503（F-088，2026-12-02 09:5x~10:0x）
+
+- `DataAccessException` 是 Spring 数据访问异常的抽象基类，`DataAccessResourceFailureException`（连接断了）、
+  `BadSqlGrammarException`（表/SQL 问题）、`QueryTimeoutException` 都在其下；用基类捕获可一次覆盖，
+  代价是「SQL 写错」也报 503 —— 只读/运维端点可接受（SQL 是常量且有真库用例），写端点不套用。
+- j6 幂等查询与 j2 Outbox 恢复台的两个 advice 现在都是 400/409/404/503 四态；body code 分别是 503 与 50301。
+- j7 `S1ExceptionAdvice` 覆盖 3 个 M3 写端点，**故意未加** `DataAccessException` → 503：会改变既有写端点契约，需评审。
+- `@RestControllerAdvice` 的 `assignableTypes` 与模块 `GlobalExceptionHandler` 的 `@ExceptionHandler(Exception.class)`
+  会争抢异常；子类异常在具体 handler 上优先，但「挂宽了」会连带改掉别的端点的兜底行为——每个 S1 advice 都要有作用域断言。
+- `S1OutboxAdvice` 原本 body code 用 40401/40901/40001（带业务意义的四位数），新增 503 时顺延为 50301，别写成裸 503。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

@@ -3,6 +3,7 @@ package com.zeroone.star.stockln.s1.idempotency;
 import com.zeroone.star.project.vo.JsonVO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -60,5 +61,21 @@ public class S1IdempotencyExceptionAdvice {
         LOGGER.error("[S1Idempotency] 幂等表不可读：{}", e.getMessage(), e);
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(JsonVO.create(null, HttpStatus.SERVICE_UNAVAILABLE.value(), e.getMessage()));
+    }
+
+    /**
+     * 数据库连接中断、SQL 超时等 Spring 数据访问异常：503。
+     * <p>
+     * 原来这类异常落进模块的 {@code Exception} 兜底，HTTP 200 + 错误码，
+     * 调用方会当成「服务已应答、就是查不到」，于是把「基础设施不可用」
+     * 当成「键没写过」继续往下走。幂等查询的回答是布防决策依据，
+     * 不能拿一个伪装成成功的空结果。
+     * </p>
+     */
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<JsonVO<Void>> handleDataAccess(DataAccessException e) {
+        LOGGER.error("[S1Idempotency] 数据访问失败：{}", e.getMessage(), e);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(JsonVO.create(null, HttpStatus.SERVICE_UNAVAILABLE.value(), "幂等存储暂不可用：" + e.getMessage()));
     }
 }

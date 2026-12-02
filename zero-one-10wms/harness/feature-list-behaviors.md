@@ -394,3 +394,11 @@ PG 服务库 `wms_agent` 连不上（R8）。
 - 边界：只覆盖 j6 的 `S1IdempotencyController`；j7 / j2 的同类端点未动。
 - 一致性：与 j7 `S1ExceptionAdvice` 的 400/409/503 语义对齐，三服务不再各说一套。
 - 未验证：未跑真 HTTP 链路；`DataAccessException` 仍走 j6 兜底（HTTP 200 + 错误码）。
+
+## F-088 运维端点依赖异常 503
+
+- 用户可见行为：幂等查询与 Outbox 恢复台在数据库不可用时返回 503，
+  不再用 HTTP 200 + 空结果让调用方误以为「键没写过 / 裁决成功」。
+- 口径：`DataAccessException` 一把抓（连接中断、SQL 超时、表不存在都在其下）；
+  只读与运维端点可接受「SQL 写错也报 503」的代价，写端点不套用。
+- 边界：j7 `S1ExceptionAdvice` 故意未改（会改变 3 个 M3 写端点的既有契约，需评审）。
