@@ -368,3 +368,12 @@ Outbox 的取消与人工裁决是写动作（RETRY_ONCE 会把已停止的通�
 
 当前事实：MySQL `zo_wms` **6/7 个迁移件待执行**（唯一落地的是 `migrate_s1_day0_ops_state_event.sql`）；
 PG 服务库 `wms_agent` 连不上（R8）。
+
+## F-085 S1 写端点硬鉴权护栏
+
+- 用户可见行为：S1 的写端点（POST/PUT/DELETE/PATCH）一旦漏掉 `@S1HardAuthorize`，
+  `./init.sh --s1-gates` 直接失败并指到具体文件行号；扫描不到任何端点时只告警不误判。
+- 边界：只判「方法上有没有注解」，不判「切面有没有装配到该模块的 Spring 上下文」；
+  后者由工具打印的模块清单提示（j6/j7 靠 wms-common 的 ComponentInit 装配，静态不判定）。
+- 覆盖面：17 个 S1 写端点，含住在业务 controller 里的 `LoadCheckController` 两个复核端点
+  （目录不在 s1 包下、文件名也不含 s1，靠「文本里出现 @S1HardAuthorize」纳入）。

@@ -803,6 +803,16 @@
 - 实测 `zo_wms` **1/7 落地**：只有 `migrate_s1_day0_ops_state_event.sql`；6 个待执行（channel_mapping / exec_grant_used 备份 / m3_exec_safety / md_om_sta_whitelist / stock_lot_balance / stock_reservation_ledger）。
 - 迁移件目录：MySQL `zero-one-10wms/documents/02、项目需求/数据库/migrate_s1_*.sql`（7 个）；PG `zero-one-10wms/wms-agent/app/scan/migrations/*.up.sql`（V013 起含 S1）。
 - 备份表（`*_backup`）被计入必需项：迁移件自己建它们，缺就说明该文件没跑完。
+### S1 写端点硬鉴权护栏（F-085，2026-12-02 09:1x~09:2x）
+
+- `@S1HardAuthorize` 是注解不是拦截器：生效要同时满足「方法上有注解」与「模块上下文装配了 `S1HardAuthorizeAspect`」。F-058 踩的是后者（j2 的 `@ComponentScan` 漏了 `com.zeroone.star.project.s1.authorize`），F-085 把前者做成静态门禁。
+- `harness/tools/s1_write_guard.py`：正则 `^\s*@(Post|Put|Delete|Patch)Mapping` 命中即为写端点；注解块 = mapping 行**上方 + 下方**连续 `@` 行（跳过 javadoc）。本仓风格是 `@PostMapping` 在前、`@S1HardAuthorize` 在其下方，**只向上收集会 17/17 全误报**。
+- 源码范围必须包含「文本里出现 `@S1HardAuthorize`」的文件：`LoadCheckController` 的两个复核端点住在 `wms-j7-outgoodsmanage/.../controller/`，目录不在 s1 包、文件名也不含 s1；只看路径会漏成 15 个。
+- 退出码：0 全带 / 1 有缺 / 2 扫到 0 个（路径坏了要当失败）/ 3 根目录不存在。`init.sh --s1-gates` 里 0→PASS、1→FAIL、2→WARN。
+- 切面装配事实：`wms-common/.../ComponentInit.java:22` 扫 `com.zeroone.star.project.s1`（含 authorize）；`MsgmwApplication.java:32` 显式列出 `...s1.authorize`；`StocklnApplication`/`OutGoodsManageApplication` 无 `@ComponentScan`，走 ComponentInit。静态判断装配关系易误报，工具只打印清单不判定。
+- 真源码基线：S1 写端点 **17 个**，全部带注解（`LoadCheckController` 2、`S1OutboxController` 2、`S1OutsourceCallController` 2、`S1BackfillController` 2，其余各 1）。
+- 工具单测总数基线：`harness/tools/tests` **167 passed**（F-085 前 157）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

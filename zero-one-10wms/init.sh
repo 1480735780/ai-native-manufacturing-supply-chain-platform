@@ -853,6 +853,17 @@ check_s1_gates() {
 		skip "没有 python，跳过 S1 证据门禁"
 		return
 	fi
+	# 写端点硬鉴权（F-085）：纯静态、判定确定，缺注解就是 fail，不是只报告。
+	# 只查「方法上有没有注解」；「切面有没有装配」静态判断易误报，由工具清单打印不判定。
+	local guard_rc=0
+	$interpreter "$ROOT/harness/tools/s1_write_guard.py" >/dev/null 2>&1 || guard_rc=$?
+	if [ "$guard_rc" -eq 0 ]; then
+		ok "S1 写端点全部带 @S1HardAuthorize"
+	elif [ "$guard_rc" -eq 2 ]; then
+		warn "S1 写端点扫描为 0 个，可能是源码路径变了：运行 harness/tools/s1_write_guard.py --list 确认"
+	else
+		fail "有 S1 写端点缺 @S1HardAuthorize：运行 $interpreter harness/tools/s1_write_guard.py --list 看是哪一行"
+	fi
 	local strict_args=()
 	if [ "${S1_GATES_STRICT:-0}" = "1" ]; then
 		strict_args=(--strict)

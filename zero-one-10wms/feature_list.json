@@ -96,7 +96,8 @@
     {"id":"F-082","priority":82,"area":"harness","title":"S1 表落地体检（information_schema 只读体检 + 门禁只报告区）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-082.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-082","updated_at":"2026-12-02"},
     {"id":"F-083","priority":83,"area":"harness","title":"S1 PostgreSQL 侧建表体检（解析迁移件 + 门禁只报告区）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-083.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-083","updated_at":"2026-12-02"},
     {"id":"F-084","priority":84,"area":"harness","title":"S1 部署清单（迁移件 → 表/列 → 待执行清单）","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-084.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-084","updated_at":"2026-12-02"}
-  ],
+,
+    {"id":"F-085","priority":85,"area":"harness","title":"S1 写端点硬鉴权护栏：17 个 POST 全带 @S1HardAuthorize","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-085.md"],"behavior_ref":"harness/feature-list-behaviors.md#f-085","updated_at":"2026-12-02"}  ],
   "template_ref": "harness/feature-list-rules.md",
   "source_of_truth_ref": "harness/feature-list-rules.md"
 }
