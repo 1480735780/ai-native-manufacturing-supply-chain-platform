@@ -934,6 +934,14 @@
 - 提取目标值**只认带 `%` 或 `s` 的数字**：`rec_{20m}` 的 20、`R3` 的 3、`10000` 这个分母都会造成假报警。
 - 12 项 KPI 键同时是 PG `agent_s1_metric_daily` 的 CHECK 约束内容（V018），所以这条门禁实质是「写入侧约束与文档不许分叉」。
 
+### S1 通知真实发信出口（F-101，2026-12-02 13:1x）
+
+- `POST /message/s1/send`（`wms-j2-message`）是 outbox 的唯一真实出口：短信走 `SmsComponent.sendSms(phone, signName, templateCode, params)`（成功码 `OK`，`bizId` 是 provider 流水号），邮件走 `MailComponent.sendMail(MailMessage)`（成功 `status=ok`）。
+- `SmsResult` **没有公开构造器**（4 参构造是包内可见），单测里只能 `mock(SmsResult.class)` 后桩 `getCode()`/`getBizId()`；直接 `new` 会报「构造器不是公共的」。
+- 状态码语义固定：请求错误 400、通道不可用 503；503 的响应体不回传 provider 细节（可能含账号/模板信息），原始错误只进日志。
+- `nacos-config/system.yaml` 里 `s1.notice` 已同时承载 `worker.*` 与 `sms-sign`，**不要**再加第二个 `notice:` 块——YAML 重复键会让前一个块整体被覆盖。
+- `init.sh --java-test` 有两个必改点：`local modules=`（不加模块则测试根本没跑）与 surefire 报告路径列表（插入行必须以 ` \` 结尾，否则语法错误）；计数文案在 `ok "已确认巡检前置 N 个 Java 测试类…"`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

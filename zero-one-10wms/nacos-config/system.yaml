@@ -98,6 +98,9 @@ s1:
     warehouse: W01
     cron: "0 5 * * * ?"
   notice:
+    # SMS signature for the S1 outbox sender (POST /message/s1/send).
+    # Empty = SMS channel unavailable: the endpoint answers 503 and the outbox backs off.
+    sms-sign: ""
     worker:
       enabled: false
       interval-ms: 5000

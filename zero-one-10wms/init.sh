@@ -435,7 +435,7 @@ check_java_test() {
 		return
 	fi
 
-	local modules="wms-login,wms-j3-daycheck,wms-oauth2,wms-j1-dashboard,wms-gateway,wms-common,wms-j7-outgoodsmanage,wms-j5-basezl,wms-j6-stockln,wms-j2-msgmw"
+	local modules="wms-login,wms-j3-daycheck,wms-oauth2,wms-j1-dashboard,wms-gateway,wms-common,wms-j7-outgoodsmanage,wms-j5-basezl,wms-j6-stockln,wms-j2-msgmw,wms-j2-message"
 	# 只跑新增的巡检前置测试类：
 	# - 既有 test.java / test2.java 是 @SpringBootTest 手工联调用例，依赖 Nacos/MySQL，不属于 harness 门禁；
 	# - wms-oauth2 仅编译其在 reactor 中的产物，不在本门禁内启动上下文；
@@ -484,11 +484,14 @@ check_java_test() {
 #   S1CustomerNoticeServiceTest（wms-j2）锁死 Outbox 入队侧：PENDING 行字段、24h 去重命中复用、冲突读不到必终结、dry-run 不入队；
 #   S1TtlPromoLockServiceTest（wms-j6）锁死促销锁的字段归属：记得是 locked_temp_qty 而不是 reserved_high_qty；
 #   S1TtlRestoreServiceTest（wms-j6）锁死归还方向：TTL_RESTORE 减的是 locked_temp_qty，超锁定量判终结；
+#   S1MessageSendServiceTest / S1MessageAdviceTest（wms-j2-message）锁死真实发信出口：
+#   请求错误立刻 400、通道不可用一律 503（outbox 只看状态码决定退避）、短信参数为空按空 map 传给组件、
+#   未知通道与缺必填字段在打 provider 前就被拒、provider 失败要带出它自己的码便于对账。
 #   S1OwnerClearanceNoticeServiceTest（wms-j2）锁死两个通知业务互不干扰：动作码不同、主键前缀不同、混用 403；
 #   S1OutsourceCallServiceTest（wms-j7）锁死 M3 首个真实写端点的四类边界：票据为空或范围不一致一律 403、
 	#   开关关闭时一行都不写（dry_run 仍算费用与单号）、撞 uk_outsource_exec 转不可重试终态失败、
 	#   补偿三条分支（撤销 / 已撤销按幂等成功且 executed=false / 其它状态 NOT_CANCELLABLE）。
-	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,LoadCheckServiceImplDeductTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,S1BackfillServiceTest,S1LedgerFrozenGuardTest,S1ReconcileServiceTest,S1ReconcileWarehouseStatusTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest,S1DeductLedgerHookTest,S1OmStaWhitelistResolverTest,S1IdempotencyLookupServiceTest,S1OutboxRetryPolicyTest,S1OutboxServiceTest,S1OutboxWorkerTest,S1OutsourceCallServiceTest,S1OutboxAuthorizationWiringTest,S1ReleaseLedgerHookTest,S1TtlReleaseServiceTest,S1CustomerNoticeServiceTest,S1TtlPromoLockServiceTest,S1TtlRestoreServiceTest,S1OwnerClearanceNoticeServiceTest,S1PromoLockConservationTest,S1GrayClearanceTransferServiceTest,S1IdempotencyExceptionAdviceTest,S1OutboxAdviceTest,S1StockOpsAdviceTest,S1ExceptionAdviceTest,S1M3PropertiesTest"
+	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,LoadCheckServiceImplDeductTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,S1BackfillServiceTest,S1LedgerFrozenGuardTest,S1ReconcileServiceTest,S1ReconcileWarehouseStatusTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest,S1DeductLedgerHookTest,S1OmStaWhitelistResolverTest,S1IdempotencyLookupServiceTest,S1OutboxRetryPolicyTest,S1OutboxServiceTest,S1OutboxWorkerTest,S1OutsourceCallServiceTest,S1OutboxAuthorizationWiringTest,S1ReleaseLedgerHookTest,S1TtlReleaseServiceTest,S1CustomerNoticeServiceTest,S1TtlPromoLockServiceTest,S1TtlRestoreServiceTest,S1OwnerClearanceNoticeServiceTest,S1PromoLockConservationTest,S1GrayClearanceTransferServiceTest,S1IdempotencyExceptionAdviceTest,S1OutboxAdviceTest,S1StockOpsAdviceTest,S1ExceptionAdviceTest,S1M3PropertiesTest,S1MessageSendServiceTest,S1MessageAdviceTest"
 
 	# F-016 v0.2.1: 运行前清除上次残留的 Surefire XML，防止本次被过滤掉的测试类
 	# 借用旧报告制造「假通过」。只触及 wms-java 下 target/surefire-reports/*.xml。
@@ -550,6 +553,8 @@ check_java_test() {
 		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1StockOpsAdviceTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1ExceptionAdviceTest.txt \
 		"$ROOT/wms-java/wms-j7-outgoodsmanage/target/surefire-reports/"*S1M3PropertiesTest.txt \
+		"$ROOT/wms-java/wms-j2-message/target/surefire-reports/"*S1MessageSendServiceTest.txt \
+		"$ROOT/wms-java/wms-j2-message/target/surefire-reports/"*S1MessageAdviceTest.txt \
 		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1IdempotencyExceptionAdviceTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerPostingTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerServiceTest.txt \
@@ -596,7 +601,7 @@ check_java_test() {
 	done
 	rm -f "$marker"
 	if [ "$missing" = 0 ]; then
-		ok "已确认巡检前置 66 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
+		ok "已确认巡检前置 68 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
 	else
 		fail "巡检前置 Java 测试执行记录不完整（surefire 报告缺失、0 tests 或被跳过）"
 	fi
