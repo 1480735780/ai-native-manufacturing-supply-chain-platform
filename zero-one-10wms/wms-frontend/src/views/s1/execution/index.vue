@@ -8,7 +8,7 @@
 // 等 M3 逐动作放行并由网关注入票据之后，再单独开「执行/恢复台」。
 import { computed, onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
-import { describeExecution, fetchOpsSnapshot } from "@/apis/s1";
+import { describeExecution, fetchExecutionGuard, fetchExecutionSteps, fetchOpsSnapshot } from "@/apis/s1";
 
 definePage({
 	meta: {
@@ -73,6 +73,67 @@ async function load(): Promise<void> {
 }
 
 onMounted(load);
+
+// ---- 步骤与守卫（只读，F-077 / F-052） --------------------------------------
+//
+// 两个端点的语义不同，必须在界面上分开显示，否则会把「不能续跑」读成「没有步骤」：
+// - `/executions/{id}/guard`：回答「现在能不能续跑」，只有 PARTIAL_FAILED 放行；
+// - `/executions/{id}/steps`：回答「已经走到哪一步」，空表是 200 + stepCount 0。
+const drawerVisible = ref(false);
+const activeExecutionId = ref("");
+const stepsLoading = ref(false);
+const steps = ref<Array<Record<string, any>>>([]);
+const stepsError = ref("");
+const guard = ref<Record<string, any> | null>(null);
+const guardError = ref("");
+
+/** 卡片上的执行号可能叫 executionId 也可能叫 sagaId，两种都认 */
+function executionIdOf(row: SnapshotCard): string {
+	return String(row?.executionId ?? row?.sagaId ?? "");
+}
+
+function canResume(): boolean {
+	return guard.value?.resumable === true;
+}
+
+function openSteps(row: SnapshotCard): void {
+	const executionId = executionIdOf(row);
+	if (!executionId) {
+		ElMessage.warning("这张卡片没有执行号，无法查看步骤");
+		return;
+	}
+	activeExecutionId.value = executionId;
+	drawerVisible.value = true;
+	void loadSteps();
+}
+
+async function loadSteps(): Promise<void> {
+	const executionId = activeExecutionId.value;
+	if (!executionId) return;
+	stepsLoading.value = true;
+	stepsError.value = "";
+	guardError.value = "";
+	// 两个请求互相独立：一个有数据不代表另一个也有，不能用 Promise.all 互相拖垮
+	const [stepsResult, guardResult] = await Promise.allSettled([
+		fetchExecutionSteps(executionId),
+		fetchExecutionGuard(executionId),
+	]);
+	if (stepsResult.status === "fulfilled") {
+		const payload: any = stepsResult.value ?? {};
+		const rows = payload.steps ?? payload.stepList ?? [];
+		steps.value = Array.isArray(rows) ? rows : [];
+	} else {
+		steps.value = [];
+		stepsError.value = stepsResult.reason?.message ?? String(stepsResult.reason);
+	}
+	if (guardResult.status === "fulfilled") {
+		guard.value = (guardResult.value ?? null) as Record<string, any> | null;
+	} else {
+		guard.value = null;
+		guardError.value = guardResult.reason?.message ?? String(guardResult.reason);
+	}
+	stepsLoading.value = false;
+}
 </script>
 
 <template>
@@ -131,7 +192,55 @@ onMounted(load);
 					</template>
 				</el-table-column>
 				<el-table-column prop="updatedAt" label="更新时间" min-width="180" show-overflow-tooltip />
+				<el-table-column label="操作" width="96" fixed="right">
+					<template #default="{ row }">
+						<el-button
+							link
+							type="primary"
+							:disabled="!executionIdOf(row)"
+							@click="openSteps(row)"
+						>
+							步骤
+						</el-button>
+					</template>
+				</el-table-column>
 			</el-table>
+
+			<el-drawer v-model="drawerVisible" size="62%" :title="`执行步骤 ${activeExecutionId}`">
+				<div v-loading="stepsLoading" class="steps-panel">
+					<el-alert
+						v-if="stepsError"
+						type="error"
+						:closable="false"
+						show-icon
+						:title="`步骤读取失败：${stepsError}`"
+					/>
+					<el-alert
+						v-if="guardError"
+						type="warning"
+						:closable="false"
+						show-icon
+						:title="`守卫读取失败：${guardError}`"
+					/>
+
+					<div v-if="guard" class="guard">
+						<el-tag :type="canResume() ? 'success' : 'danger'">
+							{{ canResume() ? "可续跑" : "不可续跑" }}
+						</el-tag>
+						<span class="guard-text">{{ guard.reason ?? guard.message ?? "—" }}</span>
+					</div>
+
+					<el-empty v-if="!stepsLoading && !steps.length && !stepsError" description="还没有步骤记录" />
+					<el-table v-if="steps.length" :data="steps" border stripe size="small">
+						<el-table-column prop="stepSeq" label="序号" width="80" />
+						<el-table-column prop="actionCode" label="动作" min-width="180" show-overflow-tooltip />
+						<el-table-column prop="status" label="状态" width="150" />
+						<el-table-column prop="idempotencyKey" label="幂等键" min-width="200" show-overflow-tooltip />
+						<el-table-column prop="errorCode" label="失败码" width="150" show-overflow-tooltip />
+						<el-table-column prop="errorMessage" label="失败信息" min-width="200" show-overflow-tooltip />
+					</el-table>
+				</div>
+			</el-drawer>
 
 			<el-collapse class="raw">
 				<el-collapse-item title="原始快照（排查用）" name="raw">
@@ -169,5 +278,22 @@ onMounted(load);
 	overflow: auto;
 	font-size: 12px;
 	line-height: 1.4;
+}
+
+.steps-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.guard {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.guard-text {
+	color: #606266;
+	font-size: 13px;
 }
 </style>

@@ -6,7 +6,7 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**75 条 passing，1 条 in_progress（F-074）**，0 blocked；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）、F-066~F-069（Outbox 入队 + 客户通知 / `TTL_PROMO_LOCK` / `TTL_RESTORE` / 货主清货通知）、F-070~F-073（守恒性质用例 / M3 放行闸门验证 / 能力开关写入 / 执行前策略复核）、F-074（灰区清货转移，in_progress：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，同桶转移口径待会签）、F-075（前端 S1 动作端点接口层 `src/apis/s1`）、F-076（前端 S1 执行台只读页 `views/s1/execution`）、F-077（恢复台只读步骤视图 `GET /agent/s1/executions/{id}/steps`）。
+- 登记队列：**76 条 passing，1 条 in_progress（F-074）**，0 blocked；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）、F-066~F-069（Outbox 入队 + 客户通知 / `TTL_PROMO_LOCK` / `TTL_RESTORE` / 货主清货通知）、F-070~F-073（守恒性质用例 / M3 放行闸门验证 / 能力开关写入 / 执行前策略复核）、F-074（灰区清货转移，in_progress：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，同桶转移口径待会签）、F-075（前端 S1 动作端点接口层 `src/apis/s1`）、F-076（前端 S1 执行台只读页 `views/s1/execution`）、F-077（恢复台只读步骤视图 `GET /agent/s1/executions/{id}/steps`）、F-078（执行台步骤与守卫抽屉）。
 - 门禁基线（2026-12-02 07:46 复跑）：全绿 —— Java `./init.sh --java-test` **60 类 592 tests**（surefire 聚合 files=60 / tests=592 / failures=0 / errors=0 / skipped=0）、Python 带真实 PG **1103 passed / 12 skipped**（2026-12-02 07:53 复跑）、harness 工具 **120 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1222, endpoints=364, baseline=349, newDeclared=15, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
@@ -167,3 +167,11 @@
 - **口径**：空表返回 200 + `stepCount: 0`（执行是否存在由 `/guard` 回答）；鉴权与 `/guard` 一致（服务令牌 403、非 `AUDIT_ROLES` 403、仓库范围不符 403）；读库异常只回异常类型名，不回 SQL。
 - **验证**：新文件 `tests/test_s1_execution_steps_api.py` **7 passed**；全量带真实 PG **1103 passed / 12 skipped**；`./init.sh --quick` PASS。
 - **未验证**：路由用例用假 store（真库 `steps()` 路径由 F-054 覆盖但未经此路由）、未经网关与 JWT、步骤无时间戳与分页、权限未按主责岗细分 —— 见 `harness/evidence/F-077.md` §5。
+
+## 本轮执行台步骤与守卫抽屉（F-078，2026-12-02 08:0x）
+
+- **补的是什么**：执行台只能看卡片状态，答不了「卡在哪一步」「现在能不能续跑」。抽屉把 F-077 的 `/steps`（逐步骤状态与失败码）与 F-052 的 `/guard`（只有 `PARTIAL_FAILED` 放行）并排放，二者语义不同必须分开显示 —— 把「不能续跑」画成「没有步骤」会把人往错误方向排查。
+- **改动**：`src/apis/s1/index.js` 增 `fetchExecutionGuard`/`fetchExecutionSteps`；`views/s1/execution/index.vue` 增「操作 → 步骤」列（无执行号禁用）与 `el-drawer`（守卫标签 + 挂起步骤表 + 空态 + 两个独立错误块）。
+- **实现要点**：`Promise.allSettled` 并发取两个端点，任一失败只影响自己那块；执行号兼容 `executionId`/`sagaId`，步骤载荷兼容 `steps`/`stepList`；空步骤不是错误。
+- **验证**：`corepack pnpm build` → `✓ built in 25.77s`，产物 `dist/static/execution-DZxh1mUE.js` 含「不可续跑」；构建前该 chunk 不含此文案。
+- **未验证**：两个端点未经网关与真实登录态联调（响应信封解包假设沿用 F-075/F-076）、快照卡片是否有执行号未核实、无浏览器端到端证据、步骤无时间戳列 —— 见 `harness/evidence/F-078.md` §5。

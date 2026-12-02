@@ -756,6 +756,13 @@
 - 测试：`wms-agent/tests/test_s1_execution_steps_api.py`（7 例，`TestClient` + `app.dependency_overrides[require_principal]`）；全量 `uv run pytest tests`（带 `WMS_AGENT_TEST_DB_URL`）**1103 passed / 12 skipped**。
 - `tests/test_s1_guard_runtime.py` 未设 DSN 时在 setup 阶段 `pytest.fail`（不是 skip），属该文件既有约定，与本片无关。
 
+
+### 执行台步骤与守卫抽屉（F-078，2026-12-02 08:0x）
+
+- 前端：`src/apis/s1/index.js` 增 `fetchExecutionGuard`/`fetchExecutionSteps`；`views/s1/execution/index.vue` 增「操作 → 步骤」列与 `el-drawer`（守卫标签 + 步骤表 + 空态 + 两个独立错误块）。
+- 语义分开是硬要求：`/guard` 回答「能不能续跑」（只有 `PARTIAL_FAILED` 放行），`/steps` 回答「走到哪一步」（空表 200 + stepCount 0）；把前者画成后者会误导排查方向。
+- 实现：`Promise.allSettled` 并发取两个端点，任一失败只影响自己那块；执行号兼容 `executionId`/`sagaId`；步骤载荷兼容 `steps`/`stepList`。
+- 验证：`corepack pnpm build` → `✓ built in 25.77s`，产物 `dist/static/execution-DZxh1mUE.js` 含「不可续跑」。`pnpm build` 尾部 `[exit code: 1]` 是 PowerShell 把 vite 的 chunk 体积 stderr 当 NativeCommandError，判据看 `✓ built`。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

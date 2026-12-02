@@ -27,6 +27,24 @@ export function fetchIdempotency(service, key) {
 	return Request.requestForm(Request.GET, path + encodeURIComponent(key), {});
 }
 
+// 恢复台守卫（Python）：只有 PARTIAL_FAILED 放行 resume，其余给阻断原因
+export function fetchExecutionGuard(executionId, data) {
+	return Request.requestForm(
+		Request.GET,
+		`/agent/s1/executions/${encodeURIComponent(executionId)}/guard`,
+		data ?? {},
+	);
+}
+
+// 恢复台步骤（Python，F-077）：逐步骤的状态与失败码，只读
+export function fetchExecutionSteps(executionId, data) {
+	return Request.requestForm(
+		Request.GET,
+		`/agent/s1/executions/${encodeURIComponent(executionId)}/steps`,
+		data ?? {},
+	);
+}
+
 // —— 动作类（全部默认 dry_run） ——
 
 // M3 首个真实写端点（j7）：外包派工
