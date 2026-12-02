@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**81 条 passing，1 条 in_progress（F-074）**，0 blocked；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）、F-066~F-069（Outbox 入队 + 客户通知 / `TTL_PROMO_LOCK` / `TTL_RESTORE` / 货主清货通知）、F-070~F-073（守恒性质用例 / M3 放行闸门验证 / 能力开关写入 / 执行前策略复核）、F-074（灰区清货转移，in_progress：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，同桶转移口径待会签）、F-075（前端 S1 动作端点接口层 `src/apis/s1`）、F-076（前端 S1 执行台只读页 `views/s1/execution`）、F-077（恢复台只读步骤视图 `GET /agent/s1/executions/{id}/steps`）、F-078（执行台步骤与守卫抽屉）、F-079（S1 动作级权限 `use-s1-permission.ts`）、F-080（对账 2 单位换算误报取证，只读工具 + A9 会签项）、F-081（仓库对账状态只读查询 `GET /stock/s1/reconcile/status`）、F-082（S1 表落地体检 `harness/tools/s1_schema_preflight.py`，接 `--s1-gates` 只报告区）、F-083（PG 侧建表体检 `harness/tools/s1_pg_schema_preflight.py`，解析迁移件自动同步清单）。
-- 门禁基线（2026-12-02 07:46 复跑）：全绿 —— Java `./init.sh --java-test` **61 类 596 tests**（surefire 聚合 files=60 / tests=592 / failures=0 / errors=0 / skipped=0）、Python 带真实 PG **1103 passed / 12 skipped**（2026-12-02 07:53 复跑）、harness 工具 **147 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1242, endpoints=370, baseline=349, newDeclared=21, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**82 条 passing，1 条 in_progress（F-074）**，0 blocked；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）、F-066~F-069（Outbox 入队 + 客户通知 / `TTL_PROMO_LOCK` / `TTL_RESTORE` / 货主清货通知）、F-070~F-073（守恒性质用例 / M3 放行闸门验证 / 能力开关写入 / 执行前策略复核）、F-074（灰区清货转移，in_progress：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，同桶转移口径待会签）、F-075（前端 S1 动作端点接口层 `src/apis/s1`）、F-076（前端 S1 执行台只读页 `views/s1/execution`）、F-077（恢复台只读步骤视图 `GET /agent/s1/executions/{id}/steps`）、F-078（执行台步骤与守卫抽屉）、F-079（S1 动作级权限 `use-s1-permission.ts`）、F-080（对账 2 单位换算误报取证，只读工具 + A9 会签项）、F-081（仓库对账状态只读查询 `GET /stock/s1/reconcile/status`）、F-082（S1 表落地体检 `harness/tools/s1_schema_preflight.py`，接 `--s1-gates` 只报告区）、F-082（S1 表落地体检）、F-083（PG 侧建表体检）、F-084（部署清单 `harness/tools/s1_deploy_checklist.py`：迁移件 → 表/列 → 待执行）。
+- 门禁基线（2026-12-02 07:46 复跑）：全绿 —— Java `./init.sh --java-test` **61 类 596 tests**（surefire 聚合 files=60 / tests=592 / failures=0 / errors=0 / skipped=0）、Python 带真实 PG **1103 passed / 12 skipped**（2026-12-02 07:53 复跑）、harness 工具 **157 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1242, endpoints=370, baseline=349, newDeclared=21, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -121,14 +121,7 @@
 
 ## 本轮对账 2 误报取证（F-080，正文已外置到 `harness/progress-archive/2026-12-02.md`）
 
-## 本轮仓库对账状态查询（F-081，2026-12-02 08:3x）
-
-- **动机**：F-046 只有 `POST /stock/s1/reconcile/run`，冻结是按仓整体生效的，运维在接口层看不到「哪个仓被冻、覆盖多少行、最后一次对账何时」。F-080 已量化「跑一次对账就会冻整仓」，可见性缺席就是**没人会发现自己被冻了**。
-- **交付**：`S1ReconcileWarehouseStatus`（VO，`frozen` 为派生字段）+ `S1ReconcileMapper.selectWarehouseStatus()`（`GROUP BY warehouse_code, reconcile_status` + `MAX(updated_at)`）+ `S1ReconcileService.warehouseStatus()` + `GET /stock/s1/reconcile/status`（继承类级 `@ResourcePermission(s1_sup)`，**不加** `@S1HardAuthorize`：只读、不消费执行票据）。
-- **口径**：`frozen=true` 只对应 `DRIFT_FROZEN`（与账本守卫同源），`UNFREEZE_*` 是可写中间态**不得**标成冻结；方法只读不触发对账。
-- **验证**：`S1ReconcileWarehouseStatusTest` 4 例全绿；`./init.sh --java-test` PASS **61 类**；`./init.sh --quick` PASS（`Java files=1242, endpoints=370, newDeclared=21`）。
-- **真库现状（新登记 R7）**：`zo_wms` 里 **`s1_stock_lot_balance` 不存在**（`table_exists=0`，查询报 `1146 Table ... doesn't exist`）⇒ M2 账本表从未在该库执行，F-046 的 IT 是在临时 schema 自建 DDL 跑的。已写入整改台账 R7：责任方 DBA/部署方，完成判据「5 个 `migrate_s1_*.sql` 在 `zo_wms` 执行成功」。这同时说明 A8 影子满窗不是「等时间」能解决的。
-- **未验证**：无真实数据（表缺失）、未经网关与真实登录态、无分页、`lastUpdatedAt` 依赖 `updated_at` 维护正确。
+## 本轮仓库对账状态查询（F-081，正文已外置到 `harness/progress-archive/2026-12-02.md`）
 
 ## 本轮 S1 表落地体检（F-082，2026-12-02 08:4x）
 
@@ -145,3 +138,10 @@
 - **交付**：`harness/tools/s1_pg_schema_preflight.py`（**清单不手写**，直接解析迁移件 `CREATE TABLE IF NOT EXISTS` 与列定义；退出码 0 就绪 / 1 连不上 / 2 缺项 / 3 缺 psycopg）+ **10 例单测** + `init.sh check_s1_gates()` 追加 PG 只报告块。
 - **实现缺陷**：`TableGap.state` 初版只有 MISSING/PARTIAL 两分支，列全的表永远不算 OK ⇒ `ready_count` 恒 0；已补 `if missing_columns: PARTIAL else OK`。另把 `extra_tables` 限制为名字含 `_s1_` 的表，否则 scan 的 `agent_*` 表会把输出刷满。
 - **门禁**：默认解释器（venv 无 psycopg/pymysql）两项都显示「缺依赖，已跳过」——这是真实的可观测性缺口；`S1_GATES_PYTHON` 指向系统 python 时才看得到真结论。
+
+## 本轮 S1 部署清单（F-084，2026-12-02 09:0x）
+
+- **动机**：F-082/F-083 只说「缺哪些表」，运维要的是「哪个文件还没跑」。两者不一一对应：一个迁移件建多张表、还会 `RENAME` 出备份表；PG 的 V020~V022 只做 `ALTER ADD COLUMN`，只看表会把「加列没跑」判成已落地。
+- **交付**：`harness/tools/s1_deploy_checklist.py`（解析 `CREATE TABLE` / `ALTER ADD COLUMN` / `RENAME TO`）+ **10 例单测**；退出码 0 全落地 / 1 有库连不上 / 2 有待执行 / 3 缺驱动。
+- **真库实测**：MySQL `zo_wms` **1/7 落地**（只有 `migrate_s1_day0_ops_state_event.sql`），6 个文件待执行；PG 服务库 `wms_agent` 连不上（R8）。
+- **自测抓到的两个缺陷**：① `TableGap.state` 漏 `OK` 分支；② PG 侧把 `V001__scan_queue_columns.up.sql`（对 `agent_scan_queue` 的 ALTER）也算进 S1 清单，已按 `agent_s1*` 前缀过滤。

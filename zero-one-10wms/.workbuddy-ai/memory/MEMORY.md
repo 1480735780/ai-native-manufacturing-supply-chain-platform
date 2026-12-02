@@ -797,6 +797,12 @@
 - 实测：`wms_agent_scan_test` **24/24 就绪**；`wms_agent`（服务库）**数据库不存在** → 登记 **R8**（DBA/部署方）。
 - 迁移件目录固定为 `zero-one-10wms/wms-agent/app/scan/migrations/`（V001~V022，其中 V013 起是 S1）。
 - `./init.sh --s1-gates` 默认解释器（`wms-agent/.venv`）既没有 pymysql 也没有 psycopg，故 MySQL 与 PG 两项都显示「缺依赖，已跳过」；要看真结果必须 `S1_GATES_PYTHON=/d/DownloadPackage/environment/python.exe`。
+### S1 部署清单（F-084，2026-12-02）
+
+- `harness/tools/s1_deploy_checklist.py`：解析迁移件的 `CREATE TABLE` / `ALTER TABLE ... ADD COLUMN` / `RENAME TO`，判定「迁移件已落地 = 其全部表与列都在」，输出待执行清单；退出码 0/1/2/3。
+- 实测 `zo_wms` **1/7 落地**：只有 `migrate_s1_day0_ops_state_event.sql`；6 个待执行（channel_mapping / exec_grant_used 备份 / m3_exec_safety / md_om_sta_whitelist / stock_lot_balance / stock_reservation_ledger）。
+- 迁移件目录：MySQL `zero-one-10wms/documents/02、项目需求/数据库/migrate_s1_*.sql`（7 个）；PG `zero-one-10wms/wms-agent/app/scan/migrations/*.up.sql`（V013 起含 S1）。
+- 备份表（`*_backup`）被计入必需项：迁移件自己建它们，缺就说明该文件没跑完。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

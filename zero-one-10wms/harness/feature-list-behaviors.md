@@ -359,3 +359,12 @@ Outbox 的取消与人工裁决是写动作（RETRY_ONCE 会把已停止的通�
 `./init.sh --s1-gates` 里以只报告方式接入（`S1_GATES_STRICT=1` 才阻断）。
 
 当前事实：测试库 `wms_agent_scan_test` 24/24 就绪；服务库 **`wms_agent` 不存在**（登记 R8）。
+
+## F-084 S1 部署清单
+
+`python harness/tools/s1_deploy_checklist.py` 直接列出**哪个迁移件还没跑**：解析迁移件里的
+`CREATE TABLE` / `ALTER TABLE ... ADD COLUMN` / `RENAME TO`，再看库里对应表与列在不在，
+输出 `[待执行] 文件名 → 缺什么`。MySQL 与 PG 两侧各一份，退出码 0 全落地、1 有库连不上、2 有待执行、3 缺驱动。
+
+当前事实：MySQL `zo_wms` **6/7 个迁移件待执行**（唯一落地的是 `migrate_s1_day0_ops_state_event.sql`）；
+PG 服务库 `wms_agent` 连不上（R8）。
