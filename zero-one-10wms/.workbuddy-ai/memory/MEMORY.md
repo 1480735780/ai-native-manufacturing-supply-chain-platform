@@ -928,6 +928,12 @@
 - `rules` 与 `evidence_policy` 已外置到 `zero-one-10wms/harness/feature-list-rules.json`，JSON 里只留 `rules_ref` / `evidence_policy_ref`。`init.sh` 与 `harness/tools` 都没有读取这两个键，改动安全。
 - 当前 99 条 / 29702 字节 / 上限 30720，余量约 1000 字节；再加功能前仍要先外置一块。
 
+### KPI 口径门禁（F-100，2026-12-02）
+
+- `tests/test_s1_kpi_conformance.py` 直接解析设计文档 §4.3 的编号列表，断言 `metrics.KPI_KEYS` 的顺序与文档逐位一致、`TARGETS` 的键集合相同、带单位目标值（`8%`/`300s`…）都出现在代码目标串里、`MIN_SOFT_HEARTBEAT_CARDS=30` 与 `MIN_CONTROL_SAMPLES=10` 与文档相符。
+- 提取目标值**只认带 `%` 或 `s` 的数字**：`rec_{20m}` 的 20、`R3` 的 3、`10000` 这个分母都会造成假报警。
+- 12 项 KPI 键同时是 PG `agent_s1_metric_daily` 的 CHECK 约束内容（V018），所以这条门禁实质是「写入侧约束与文档不许分叉」。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
