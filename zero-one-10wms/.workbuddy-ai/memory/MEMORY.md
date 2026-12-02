@@ -858,6 +858,15 @@
 - `feature_list.json` 的 88 条 `behavior_ref` 已抽成顶层 `"behavior_ref": "harness/feature-list-behaviors.md"`（30240 → 25336 字节）；全仓无消费者，只有旧的 `.dsh-scratch/add_feature_*.js` 引用。
 - 逐行编辑 `feature_list.json` 时，最后一条 feature 与数组收尾可能同处一行（`...}  ]`），行级 `JSON.parse` 会报 `Unexpected non-whitespace character after JSON`；要用花括号配对切出对象再解析。
 
+
+### j7 写端点的数据库异常语义（F-090，2026-12-02 10:2x~10:4x）
+
+- j7 的 `GlobalExceptionHandler` 在本模块里被注释掉（`//@RestControllerAdvice`），所以任何未被 `S1ExceptionAdvice` 覆盖的异常都会落到 Spring 默认 500 页面（无 `JsonVO` 形状）。
+- `S1ExceptionAdvice` 作用域是 `assignableTypes = {S1OutboundOpsController, S1GrayHoldController, S1OutsourceCallController}`，**不要改成 `basePackages`**，否则会顺手改掉 j7 其它端点的 500 行为。
+- 数据库类异常一律 503：`S1UnavailableException`（业务判定未就绪）与 `DataAccessException`（JDBC 已抛出）分开成两条 handler，但状态码相同。
+- 回传给客户端的文案不能带 `e.getMessage()`：Spring data-access 消息常含 SQL 片段与表名；原始异常只进 `LOGGER.error`。
+- j7 有 `spring-boot-starter-test`（来自父 pom），因此可以用 `org.springframework.mock.web.MockHttpServletResponse` 断言 advice 状态码；j6 没有，只能用 `ResponseEntity`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

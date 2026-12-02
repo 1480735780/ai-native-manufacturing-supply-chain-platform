@@ -9,6 +9,7 @@ import com.zeroone.star.project.s1.idempotency.S1TerminalFailureException;
 import com.zeroone.star.project.vo.JsonVO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -80,6 +81,33 @@ public class S1ExceptionAdvice {
         response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
         LOGGER.error("[S1] 依赖不可用：{}", e.getMessage(), e);
         return JsonVO.create(null, HttpServletResponse.SC_SERVICE_UNAVAILABLE, e.getMessage());
+    }
+
+    /**
+     * 数据库访问失败：503。
+     *
+     * <p>
+     * 与 {@link S1UnavailableException} 的区别只在「谁先发现」：那个是业务代码自己判定
+     * 「依赖没准备好」（表未迁移、开关未开），这个是 JDBC 已经抛出来了（连接断、超时、
+     * 锁等待超限）。对调用方而言两者都是「现在做不了、过会儿重试」，因此同为 503。
+     * </p>
+     *
+     * <p>
+     * 不回传 {@code e.getMessage()}：Spring 的 {@code DataAccessException} 消息里常带
+     * SQL 片段与表名，写进响应体等于把库结构送给调用方。原始异常只进日志。
+     * </p>
+     *
+     * <p>
+     * 与 j2 / j6 的口径对齐（F-088）：任何模块的运维端点都不该用 500 或 200 表示
+     * 「库连不上」。j7 此前缺这一条，DataAccessException 会落到 Spring 默认的 500 页面，
+     * 前端拿不到可判别的错误体。
+     * </p>
+     */
+    @ExceptionHandler(DataAccessException.class)
+    public JsonVO<Void> handleDataAccess(DataAccessException e, HttpServletResponse response) {
+        response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        LOGGER.error("[S1] 数据库访问失败：{}", e.getMessage(), e);
+        return JsonVO.create(null, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "数据库不可用，请稍后重试");
     }
 
     /**
