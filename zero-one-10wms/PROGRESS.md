@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**103 条全部 passing**（F-074 已转 passing），0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）、F-066~F-069（Outbox 入队 + 客户通知 / `TTL_PROMO_LOCK` / `TTL_RESTORE` / 货主清货通知）、F-070~F-073（守恒性质用例 / M3 放行闸门验证 / 能力开关写入 / 执行前策略复核）、F-074（灰区清货转移，in_progress：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，同桶转移口径待会签）、F-075（前端 S1 动作端点接口层 `src/apis/s1`）、F-076（前端 S1 执行台只读页 `views/s1/execution`）、F-077（恢复台只读步骤视图 `GET /agent/s1/executions/{id}/steps`）、F-078（执行台步骤与守卫抽屉）、F-079（S1 动作级权限 `use-s1-permission.ts`）、F-080（对账 2 单位换算误报取证，只读工具 + A9 会签项）、F-081（仓库对账状态只读查询 `GET /stock/s1/reconcile/status`）、F-082（S1 表落地体检 `harness/tools/s1_schema_preflight.py`，接 `--s1-gates` 只报告区）、F-083（PG 侧建表体检）、F-084（部署清单 `harness/tools/s1_deploy_checklist.py`：迁移件 → 表/列 → 待执行）、F-085（S1 写端点硬鉴权静态护栏：17 个 POST 全带 `@S1HardAuthorize`，接 `--s1-gates` 必过项）、F-086（S1 切面装配静态检查：三个含写端点的模块都有 `@ComponentScan` 依据）、F-087（j6 幂等查询端点异常语义：参数错 400 / 表未建 503，作用域钉死只挂幂等控制器）、F-088（运维端点依赖异常一律 503：j6 幂等查询与 j2 Outbox 恢复台）、F-089（每个 S1 控制器都必须有专属异常 advice：静态体检接 `--s1-gates` 必过项，j6 回填/对账补 400/409/503）、F-090（j7 写端点数据库异常 503 与六种出口契约）、F-091（S1 门禁结论可归因：解释器播报、缺依赖提示、修复被拼掉的函数调用）、F-092（四项必过门禁写进 `architecture.md` §5.1）、F-093（S1 门禁可信性：dev 真库落地 8 张迁移表 + 解释器按依赖能力挑选，表体检由 BLOCKED 转 PASS）、F-094（工作区噪音治理：运行态数据退出 Git 跟踪、F-074 登记为 blocked、热路径压回 49 行）、F-095（对账 2 收严：单位换算不一致只出修复单、不冻结整仓）、F-096（会签 A1：账本同桶移库 LOCATION_MOVE，F-074 随之转 passing）、F-097（M3 逐动作放行闸：总闸之外的 `s1.m3.enabled-actions` 白名单，默认即便总闸打开也仍是 dry_run）、F-098（`OUTSOURCE_CALL` 逐动作评审卡）、F-099（M3 执行票据签发闸：模式 → 策略 → 签票，未接线）、F-100（KPI 口径一致性门禁）。
-- 门禁基线（2026-12-02 13:2x 复跑）：全绿 —— Java `./init.sh --java-test` **69 类 671 tests**（surefire 聚合 files=68 / tests=657 / failures=0 / errors=0 / skipped=0）、Python 带真实 PG **1103 passed / 12 skipped**（2026-12-02 13:5x 复跑）、harness 工具 **188 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1242, endpoints=370, baseline=349, newDeclared=21, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**104 条全部 passing**（F-074 已转 passing），0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）、F-066~F-069（Outbox 入队 + 客户通知 / `TTL_PROMO_LOCK` / `TTL_RESTORE` / 货主清货通知）、F-070~F-073（守恒性质用例 / M3 放行闸门验证 / 能力开关写入 / 执行前策略复核）、F-074（灰区清货转移，in_progress：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，同桶转移口径待会签）、F-075（前端 S1 动作端点接口层 `src/apis/s1`）、F-076（前端 S1 执行台只读页 `views/s1/execution`）、F-077（恢复台只读步骤视图 `GET /agent/s1/executions/{id}/steps`）、F-078（执行台步骤与守卫抽屉）、F-079（S1 动作级权限 `use-s1-permission.ts`）、F-080（对账 2 单位换算误报取证，只读工具 + A9 会签项）、F-081（仓库对账状态只读查询 `GET /stock/s1/reconcile/status`）、F-082（S1 表落地体检 `harness/tools/s1_schema_preflight.py`，接 `--s1-gates` 只报告区）、F-083（PG 侧建表体检）、F-084（部署清单 `harness/tools/s1_deploy_checklist.py`：迁移件 → 表/列 → 待执行）、F-085（S1 写端点硬鉴权静态护栏：17 个 POST 全带 `@S1HardAuthorize`，接 `--s1-gates` 必过项）、F-086（S1 切面装配静态检查：三个含写端点的模块都有 `@ComponentScan` 依据）、F-087（j6 幂等查询端点异常语义：参数错 400 / 表未建 503，作用域钉死只挂幂等控制器）、F-088（运维端点依赖异常一律 503：j6 幂等查询与 j2 Outbox 恢复台）、F-089（每个 S1 控制器都必须有专属异常 advice：静态体检接 `--s1-gates` 必过项，j6 回填/对账补 400/409/503）、F-090（j7 写端点数据库异常 503 与六种出口契约）、F-091（S1 门禁结论可归因：解释器播报、缺依赖提示、修复被拼掉的函数调用）、F-092（四项必过门禁写进 `architecture.md` §5.1）、F-093（S1 门禁可信性：dev 真库落地 8 张迁移表 + 解释器按依赖能力挑选，表体检由 BLOCKED 转 PASS）、F-094（工作区噪音治理：运行态数据退出 Git 跟踪、F-074 登记为 blocked、热路径压回 49 行）、F-095（对账 2 收严：单位换算不一致只出修复单、不冻结整仓）、F-096（会签 A1：账本同桶移库 LOCATION_MOVE，F-074 随之转 passing）、F-097（M3 逐动作放行闸：总闸之外的 `s1.m3.enabled-actions` 白名单，默认即便总闸打开也仍是 dry_run）、F-098（`OUTSOURCE_CALL` 逐动作评审卡）、F-099（M3 执行票据签发闸：模式 → 策略 → 签票，未接线）、F-100（KPI 口径一致性门禁）。
+- 门禁基线（2026-12-02 13:2x 复跑）：全绿 —— Java `./init.sh --java-test` **70 类 671 tests**（surefire 聚合 files=68 / tests=657 / failures=0 / errors=0 / skipped=0）、Python 带真实 PG **1103 passed / 12 skipped**（2026-12-02 13:5x 复跑）、harness 工具 **188 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1242, endpoints=370, baseline=349, newDeclared=21, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -46,23 +46,7 @@
 > F-093/F-094 小节已归档：harness/progress-archive/2026-12-02.md。
 > F-097 小节已归档：harness/progress-archive/2026-12-02.md。
 > F-100 小节已归档：harness/progress-archive/2026-12-02.md。
-## 本轮真实发信出口（F-101，2026-12-02 13:1x）
-
-- 问题：j2-msgmw 的 outbox 只有空实现 `S1NoopNoticeSender`，注释里写着「真实现要等 j2-message 提供 `POST /message/s1/send`」；状态机此前只在「什么都不发」下被验证。
-- 交付：`wms-j2-message` 新增 `POST /message/s1/send`（短信/邮件），请求错误 400、通道不可用 503（详细原因只进日志），回执同时带 `providerReqId` 与 provider 流水号；幂等留给 outbox，不在此处再造一套。
-- 鉴权：`@S1HardAuthorize(allowServiceToken = true)` + `@ResourcePermission`；`ComponentInit` 补扫 `com.zeroone.star.project.s1.authorize`（不扫则注解是空注释）。
-- 配置：`nacos-config/system.yaml` 增 `s1.notice.sms-sign`（空串 = 短信通道不可用）；`init.sh` 的 `--java-test` 模块列表补 `wms-j2-message`，否则新报告因不新鲜被判不合格。
-- 验证：j2-message 16 tests；`--java-test` **68 类 657 tests** PASS；`--s1-gates` PASS（写端点护栏 + advice 覆盖 + 配置一致性）；`--quick` PASS。
-- 仍未接：outbox 侧的真实 `S1NoticeSender` 实现（Feign + 超时/重试）与真实 provider 凭证实测。
-
-## 本轮发信端口落地（F-102，2026-12-02 13:3x~13:5x）
-
-- 问题：F-101 建了出口，但 outbox 侧仍是空实现——状态机从未在"真发出过一条"的前提下跑过。
-- 交付：`S1NoticeSenderProperties` + `S1MessageClient`（契约与三类失败）+ `RestTemplateMessageClient` + `S1HttpNoticeSender`；`mode=noop` 为默认，不配置即行为不变。
-- 收件人契约显式化：短信 `phone/mobile/tel`、邮件 `email/mail/to` 可配，取不到即 PERMANENT（不重试）。
-- 顺手修了门禁：`s1_config_parity.py` 此前只认 `prefix = "..."` 写法，把合法绑定判成 EXTRA。
-- 验证：新测 14 例；`--java-test` **69 类 671 tests**；`--s1-gates`（配置 MISSING=0 EXTRA=0）、`--quick` 全绿。
-
+> F-101 小节已归档：harness/progress-archive/2026-12-02.md。
 ## 本轮 outbox 发信闭环取证（F-103，2026-12-02 13:5x~14:0x）
 
 - 两处绿推不出一处绿：状态机用假 sender 验、翻译层用假 client 验，中间的「抢行→发信→按四分类写回」没人验过。
@@ -70,6 +54,14 @@
 - **修掉一个真缺陷**：`S1OutboxMySqlIT` 断言「zo_wms 里不应有 s1_notice_outbox」，F-093 执行迁移后该前提失效 ⇒ 14 例永久失败且无人发现（`*IT` 不在 `--java-test` 门禁内）。
 - 新守卫换成：临时 schema 不能是 zo_wms、迁移后表必须只在临时 schema、teardown 后必须清干净。
 - 验证：`S1OutboxSendIT` 5/5、`S1OutboxMySqlIT` 14/14、同跑 19/19。
+
+## 本轮双 Bean 共存取证（F-104，2026-12-02 14:1x~14:2x）
+
+- 目的：F-102 用 `@ConditionalOnMissingBean` + `@Primary` 选发信实现，那是读注解推的，不是跑出来的。
+- **实测发现真缺陷**：`@ConditionalOnMissingBean` 在 `noop` 与 `http` 两种模式下**都不注册**空实现 ⇒ 默认配置下容器里没有 `S1NoticeSender`，worker 一启动就注入失败。
+- 修法：空实现改 `@ConditionalOnProperty(mode=noop, matchIfMissing=true)`，与 `mode=http` 互斥；模式写错则启动期失败。
+- 取证：`S1NoticeSenderWiringTest` 6 例（http 只 1 个 / noop 只 1 个 / 未配置仍 noop / 未知值 0 个 / 未知值+worker 抛异常 / worker 可装配）。
+- 回归：两个 outbox IT + 本用例同跑 25 tests；`--java-test` 70 类 PASS。
 
 ## 历史轮次（正文已外置）
 

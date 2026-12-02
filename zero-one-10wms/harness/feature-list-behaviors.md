@@ -480,3 +480,9 @@ PG 服务库 `wms_agent` 连不上（R8）。
 往 `s1_notice_outbox` 插一行 PENDING，worker 抢到后经真实翻译层发出：成功落 SENT 并记住
 provider 回执号、暂时不可用保持 PENDING 且推后重试、明确拒绝进 DEAD 并留原因、缺收件人
 一次都不打 provider、读超时进 MANUAL_CHECK。真库用例同时证明租约在发信后被释放。
+
+## F-104 发信实现的通道模式
+
+`s1.notice.sender.mode` 决定容器里注册哪一个发信实现：`noop`（或不配置）注册空实现，
+`http` 注册真实实现，两种模式互斥，不会再出现"两个都在"或"一个都没有"。
+把模式写成其它值时服务启动即失败，而不是悄悄什么都不发。

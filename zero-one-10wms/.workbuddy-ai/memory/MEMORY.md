@@ -957,6 +957,12 @@
 - MySQL 驱动可能把 `DATETIME(3)` 映射成 `LocalDateTime` 而不是 `Timestamp`，`JdbcTemplate.queryForMap` 取值要两种都接。
 - 真库用例里 `worker.runOnce()` 会 `sweepExpiredLeases()` 全局扫描，**同一 schema 内的其他 SENDING 行会被一起收走**，用例之间必须清表。
 
+### 发信实现的选择（F-104，2026-12-02 14:2x）
+
+- `@ConditionalOnMissingBean` 写在 `@Component` 类上不可靠：实测在 `mode=noop` 与 `mode=http` 两种情况下都**不注册**该 bean。选择实现要用 `@ConditionalOnProperty`（互斥条件），不要用"缺才注册"。
+- 手工建上下文验证条件注解时，属性必须在 `refresh()` 之前放进 `Environment`（用 `getEnvironment().getPropertySources().addFirst(new MapPropertySource(...))`），`MockEnvironment` 替换 `setEnvironment` 对已构造的 reader 无效。
+- `AnnotationConfigApplicationContext` 里直接 `register(Xxx.class)` 也会评估类上的条件注解，因此可以只测装配不测业务。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
