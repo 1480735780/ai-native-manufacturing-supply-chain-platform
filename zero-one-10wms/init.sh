@@ -488,7 +488,7 @@ check_java_test() {
 #   S1OutsourceCallServiceTest（wms-j7）锁死 M3 首个真实写端点的四类边界：票据为空或范围不一致一律 403、
 	#   开关关闭时一行都不写（dry_run 仍算费用与单号）、撞 uk_outsource_exec 转不可重试终态失败、
 	#   补偿三条分支（撤销 / 已撤销按幂等成功且 executed=false / 其它状态 NOT_CANCELLABLE）。
-	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,LoadCheckServiceImplDeductTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,S1BackfillServiceTest,S1LedgerFrozenGuardTest,S1ReconcileServiceTest,S1ReconcileWarehouseStatusTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest,S1DeductLedgerHookTest,S1OmStaWhitelistResolverTest,S1IdempotencyLookupServiceTest,S1OutboxRetryPolicyTest,S1OutboxServiceTest,S1OutboxWorkerTest,S1OutsourceCallServiceTest,S1OutboxAuthorizationWiringTest,S1ReleaseLedgerHookTest,S1TtlReleaseServiceTest,S1CustomerNoticeServiceTest,S1TtlPromoLockServiceTest,S1TtlRestoreServiceTest,S1OwnerClearanceNoticeServiceTest,S1PromoLockConservationTest,S1GrayClearanceTransferServiceTest,S1IdempotencyExceptionAdviceTest,S1OutboxAdviceTest"
+	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,LoadCheckServiceImplDeductTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,S1BackfillServiceTest,S1LedgerFrozenGuardTest,S1ReconcileServiceTest,S1ReconcileWarehouseStatusTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest,S1DeductLedgerHookTest,S1OmStaWhitelistResolverTest,S1IdempotencyLookupServiceTest,S1OutboxRetryPolicyTest,S1OutboxServiceTest,S1OutboxWorkerTest,S1OutsourceCallServiceTest,S1OutboxAuthorizationWiringTest,S1ReleaseLedgerHookTest,S1TtlReleaseServiceTest,S1CustomerNoticeServiceTest,S1TtlPromoLockServiceTest,S1TtlRestoreServiceTest,S1OwnerClearanceNoticeServiceTest,S1PromoLockConservationTest,S1GrayClearanceTransferServiceTest,S1IdempotencyExceptionAdviceTest,S1OutboxAdviceTest,S1StockOpsAdviceTest"
 
 	# F-016 v0.2.1: 运行前清除上次残留的 Surefire XML，防止本次被过滤掉的测试类
 	# 借用旧报告制造「假通过」。只触及 wms-java 下 target/surefire-reports/*.xml。
@@ -547,6 +547,7 @@ check_java_test() {
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerFrozenGuardTest.txt \
 		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1ReconcileServiceTest.txt \
     "$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1ReconcileWarehouseStatusTest.txt \
+		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1StockOpsAdviceTest.txt \
 		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1IdempotencyExceptionAdviceTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerPostingTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerServiceTest.txt \
@@ -593,7 +594,7 @@ check_java_test() {
 	done
 	rm -f "$marker"
 	if [ "$missing" = 0 ]; then
-		ok "已确认巡检前置 63 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
+		ok "已确认巡检前置 64 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
 	else
 		fail "巡检前置 Java 测试执行记录不完整（surefire 报告缺失、0 tests 或被跳过）"
 	fi
@@ -865,6 +866,17 @@ check_s1_gates() {
 		warn "S1 写端点扫描为 0 个，可能是源码路径变了：运行 harness/tools/s1_write_guard.py --list 确认"
 	else
 		fail "S1 写端点检查未过（缺 @S1HardAuthorize 或模块 @ComponentScan 没覆盖切面包）：运行 $interpreter harness/tools/s1_write_guard.py --list 看具体文件"
+	fi
+	# 控制器异常 advice 覆盖（F-089）：同样是纯静态、判定确定——某个 S1 控制器没有专属 advice，
+	# 它的 400/409/503 就会一路退化成模块 GlobalExceptionHandler 的「服务出错」。
+	local advice_rc=0
+	$interpreter "$ROOT/harness/tools/s1_advice_coverage.py" --strict >/dev/null 2>&1 || advice_rc=$?
+	if [ "$advice_rc" -eq 0 ]; then
+		ok "S1 控制器：每个都有专属异常 advice"
+	elif [ "$advice_rc" -eq 2 ]; then
+		warn "S1 控制器扫描找不到源码目录，已跳过：运行 harness/tools/s1_advice_coverage.py --java-root wms-java 确认"
+	else
+		fail "S1 有控制器没有专属异常 advice：运行 $interpreter harness/tools/s1_advice_coverage.py 看具体类名"
 	fi
 	local strict_args=()
 	if [ "${S1_GATES_STRICT:-0}" = "1" ]; then

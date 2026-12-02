@@ -848,6 +848,16 @@
 - `@RestControllerAdvice` 的 `assignableTypes` 与模块 `GlobalExceptionHandler` 的 `@ExceptionHandler(Exception.class)`
   会争抢异常；子类异常在具体 handler 上优先，但「挂宽了」会连带改掉别的端点的兜底行为——每个 S1 advice 都要有作用域断言。
 - `S1OutboxAdvice` 原本 body code 用 40401/40901/40001（带业务意义的四位数），新增 503 时顺延为 50301，别写成裸 503。
+
+### 控制器异常 advice 覆盖体检（F-089，2026-12-02 10:0x~10:3x）
+
+- 判据：只有 `@RestControllerAdvice` 的 `assignableTypes` **显式列出**的控制器才算覆盖；模块级 `@ExceptionHandler(Exception.class)`（如 j6 `stockln/config/GlobalExceptionHandler`）只记入 `globalAdvices`，不算覆盖——它正是把异常兜成「服务出错」的那层。
+- `@RestControllerAdvice` 含 `@RestController` 子串：第一版扫描把 advice 自己当成了控制器，须用 `@RestController(?!\w*Advice)` 加类名后缀过滤。
+- 包名事实：`S1BackfillController` 在 `com.zeroone.star.stockln.s1.backfill`，`S1ReconcileController` 在 `...s1.reconcile`，`S1StockOpsAdvice` 放 `...s1.ops` —— 不在 `s1` 根包里，import 写错会报「找不到符号」。
+- `--s1-gates` 现有四项必过：写端点 `@S1HardAuthorize` 护栏、`s1.*` 配置登记、切面装配（`@ComponentScan`）、控制器 advice 覆盖。
+- `feature_list.json` 的 88 条 `behavior_ref` 已抽成顶层 `"behavior_ref": "harness/feature-list-behaviors.md"`（30240 → 25336 字节）；全仓无消费者，只有旧的 `.dsh-scratch/add_feature_*.js` 引用。
+- 逐行编辑 `feature_list.json` 时，最后一条 feature 与数组收尾可能同处一行（`...}  ]`），行级 `JSON.parse` 会报 `Unexpected non-whitespace character after JSON`；要用花括号配对切出对象再解析。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
