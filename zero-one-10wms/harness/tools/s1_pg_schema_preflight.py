@@ -20,6 +20,7 @@ Python 侧的 S1 表在 PostgreSQL 的 ``wms_agent`` schema 下，清单不该�
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import re
 import sys
@@ -196,6 +197,53 @@ class PgRunner:
         self._conn.close()
 
 
+ENV_DSN = "WMS_AGENT_DB_URL"
+ENV_DBNAME = "WMS_AGENT_DB_NAME"
+MAINTENANCE_DB = "postgres"
+
+
+def _probe_databases(host: str, port: int, user: str, password: str) -> list[str]:
+    """连维护库列一次已有库；连不上就返回空（调用方回退默认值）。"""
+    try:
+        import psycopg
+    except ImportError:
+        return []
+    try:
+        with psycopg.connect(
+            "postgresql://%s:%s@%s:%s/%s" % (user, password, host, port, MAINTENANCE_DB),
+            connect_timeout=6,
+        ) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname"
+                )
+                return [row[0] for row in cur.fetchall()]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def resolve_dbname(explicit: str, host: str, port: int, user: str, password: str) -> tuple[str, str]:
+    """返回 (库名, 来源)；来源用于打印，避免"连错了还不知道"。"""
+    if explicit:
+        return explicit, "命令行"
+    env_dsn = os.environ.get(ENV_DSN)
+    if env_dsn:
+        tail = env_dsn.rsplit("/", 1)[-1].split("?", 1)[0]
+        if tail:
+            return tail, "环境变量 " + ENV_DSN
+    env_db = os.environ.get(ENV_DBNAME)
+    if env_db:
+        return env_db, "环境变量 " + ENV_DBNAME
+    names = _probe_databases(host, port, user, password)
+    for preferred in ("wms_agent", "ragent"):
+        if preferred in names:
+            return preferred, "探测已有库"
+    agentish = [n for n in names if "agent" in n or n.startswith("ragent")]
+    if len(agentish) == 1:
+        return agentish[0], "探测已有库"
+    return DEFAULT_DB, "默认值（探测未命中）"
+
+
 def build_dsn(args: argparse.Namespace) -> str:
     if args.dsn:
         return args.dsn
@@ -215,7 +263,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--user", default=DEFAULT_USER)
     parser.add_argument("--password", default=DEFAULT_PASSWORD)
-    parser.add_argument("--dbname", default=DEFAULT_DB)
+    parser.add_argument("--dbname", default="", help="留空则按环境变量或探测结果决定")
     parser.add_argument("--schema", default=DEFAULT_SCHEMA)
     parser.add_argument(
         "--migrations",
@@ -225,6 +273,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    args.dbname, dsn_source = resolve_dbname(
+        args.dbname, args.host, args.port, args.user, args.password
+    )
+    if not args.json:
+        print("[PG] 目标：%s@%s:%s/%s（来源：%s）" % (args.user, args.host, args.port, args.dbname, dsn_source))
 
     expected = parse_migrations(Path(args.migrations))
     if not expected:

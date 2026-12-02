@@ -17,6 +17,7 @@ R7 / R8 说的是同一件事的两半：本仓只交迁移脚本，**没有执�
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import re
 import sys
@@ -51,6 +52,7 @@ ALTER_ADD_RE = re.compile(
     r"ALTER\s+TABLE\s+[`\"]?([\w.]+)[`\"]?\s+ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?[`\"]?(\w+)",
     re.IGNORECASE,
 )
+BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MYSQL_MIGRATIONS = REPO_ROOT / "documents" / "02、项目需求" / "数据库"
@@ -107,10 +109,22 @@ def _collect_columns(text: str) -> tuple[tuple[str, str], ...]:
     return tuple(pairs)
 
 
+def _strip_sql_comments(text: str) -> str:
+    """去掉 -- 行注释与 /* */ 块注释。
+
+    迁移件里会以注释形式给出"上线前先建 *_backup 表"的建议语句；不剥注释就会把
+    这些注释里的表当成迁移目标，报成"缺 s1_channel_mapping_backup"。
+    """
+    without_block = BLOCK_COMMENT_RE.sub("", text)
+    return "\n".join(
+        line.split("--", 1)[0] for line in without_block.splitlines()
+    )
+
+
 def discover_mysql_migrations(directory: Path) -> list[Migration]:
     migrations: list[Migration] = []
     for path in sorted(directory.glob("migrate_s1_*.sql")):
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = _strip_sql_comments(path.read_text(encoding="utf-8", errors="replace"))
         tables: list[str] = []
         for match in CREATE_TABLE_RE.finditer(text):
             table = match.group(1).split(".")[-1].strip("`\"")
@@ -127,7 +141,7 @@ def discover_mysql_migrations(directory: Path) -> list[Migration]:
 def discover_pg_migrations(directory: Path) -> list[Migration]:
     migrations: list[Migration] = []
     for path in sorted(directory.glob("*.up.sql")):
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = _strip_sql_comments(path.read_text(encoding="utf-8", errors="replace"))
         tables: list[str] = []
         for match in CREATE_TABLE_RE.finditer(text):
             table = match.group(1).split(".")[-1].strip("`\"")
@@ -264,6 +278,54 @@ class PgRunner:
         self._conn.close()
 
 
+ENV_DSN = "WMS_AGENT_DB_URL"
+ENV_DBNAME = "WMS_AGENT_DB_NAME"
+MAINTENANCE_DB = "postgres"
+DEFAULT_DB = PG_DEFAULT_DB
+
+
+def _probe_databases(host: str, port: int, user: str, password: str) -> list[str]:
+    """连维护库列一次已有库；连不上就返回空（调用方回退默认值）。"""
+    try:
+        import psycopg
+    except ImportError:
+        return []
+    try:
+        with psycopg.connect(
+            "postgresql://%s:%s@%s:%s/%s" % (user, password, host, port, MAINTENANCE_DB),
+            connect_timeout=6,
+        ) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname"
+                )
+                return [row[0] for row in cur.fetchall()]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def resolve_dbname(explicit: str, host: str, port: int, user: str, password: str) -> tuple[str, str]:
+    """返回 (库名, 来源)；来源用于打印，避免"连错了还不知道"。"""
+    if explicit:
+        return explicit, "命令行"
+    env_dsn = os.environ.get(ENV_DSN)
+    if env_dsn:
+        tail = env_dsn.rsplit("/", 1)[-1].split("?", 1)[0]
+        if tail:
+            return tail, "环境变量 " + ENV_DSN
+    env_db = os.environ.get(ENV_DBNAME)
+    if env_db:
+        return env_db, "环境变量 " + ENV_DBNAME
+    names = _probe_databases(host, port, user, password)
+    for preferred in ("wms_agent", "ragent"):
+        if preferred in names:
+            return preferred, "探测已有库"
+    agentish = [n for n in names if "agent" in n or n.startswith("ragent")]
+    if len(agentish) == 1:
+        return agentish[0], "探测已有库"
+    return DEFAULT_DB, "默认值（探测未命中）"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="S1 迁移件落地清单（只读）")
     parser.add_argument("--mysql-dir", default=str(MYSQL_MIGRATIONS))
@@ -280,9 +342,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--pg-port", type=int, default=PG_DEFAULT_PORT)
     parser.add_argument("--pg-user", default=PG_DEFAULT_USER)
     parser.add_argument("--pg-password", default=PG_DEFAULT_PASSWORD)
-    parser.add_argument("--pg-db", default=PG_DEFAULT_DB)
+    parser.add_argument("--pg-db", default="", help="留空则按环境变量或探测结果决定")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    args.pg_db, pg_source = resolve_dbname(
+        args.pg_db, args.pg_host, args.pg_port, args.pg_user, args.pg_password
+    )
+    if not args.json:
+        print("[PG] 目标：%s@%s:%s/%s（来源：%s）" % (args.pg_user, args.pg_host, args.pg_port, args.pg_db, pg_source))
 
     reports: list[SideReport] = []
 

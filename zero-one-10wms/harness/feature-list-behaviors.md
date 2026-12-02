@@ -505,3 +505,8 @@ tests/skipped/failures/errors；用例数异常偏少时判失败，避免「只
 ## F-108 写端点护栏与聚合门禁的退出码取证
 
 把 `s1_write_guard`、`s1_gates`、`channel_mapping_gate` 当黑盒跑：端点缺注解、切面未被扫描、门禁 id 打错、数据库连不上，都必须非零退出。
+
+## F-109 PG/MySQL 体检工具校准
+
+- 运维跑 `s1_pg_schema_preflight.py`/`s1_deploy_checklist.py` 时，工具会自己找到真实库（优先 `WMS_AGENT_DB_URL`，否则探测已有库）并打印目标与来源，不再静默连错库报「database does not exist」。
+- 迁移件里以 `--` 注释给出的「先建 *_backup 表」建议不再被当成迁移目标，已执行的迁移件不会假报「缺表待执行」。

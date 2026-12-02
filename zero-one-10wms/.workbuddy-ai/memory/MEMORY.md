@@ -988,6 +988,20 @@
 - `channel_mapping_gate.py` 连不上库时 traceback 走 **stderr**，stdout 为空；断言要合并两路。
 - `s1_write_guard.py` 三档退出码：3=根目录不存在、2=没有端点、1=缺注解或有模块未装配切面。
 
+### S1 PG/MySQL 体检工具校准（F-109，2026-12-02）
+
+- 本机真实 PG 是 `127.0.0.1:5432` 上的 PostgreSQL，服务库名 **`ragent`**（`wms_agent` 库不存在），
+  `wms_agent` 是 **schema 名**；`schema.wms_agent` 下 24 张 S1 表全部就绪，`agent_s1_snapshots=775`、
+  `agent_s1_evidence_slices=24242`、四条能力开关均 `cold_start/dry_run`。
+- 两个工具的旧默认（`s1_pg_schema_preflight.py`、`s1_deploy_checklist.py` 硬编码 `wms_agent` 库）
+  必须靠 `resolve_dbname()`：命令行 > `WMS_AGENT_DB_URL` > `WMS_AGENT_DB_NAME` > 探测 `pg_database`。
+- 迁移件里以 `--` 注释给出的「先建 `*_backup` 表」建议不是迁移目标，发现清单前必须剥注释，
+  否则已执行的迁移件会假报「缺 s1_xxx_backup」。
+- `s1_deploy_checklist.py` 的 MySQL 侧只按 `migrate_s1_*.sql` 与 `*.up.sql` 两个 glob 找迁移件；
+  新增迁移件命名不匹配就不会进清单。
+- `./init.sh --s1-gates` 的 PG 段落名为「S1 PostgreSQL 侧表已全部落地」，通过时说明 24 张表都在；
+  剩下的 WARN 只有 channel（规则集 0 行）与 shadow（2/7 天）。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

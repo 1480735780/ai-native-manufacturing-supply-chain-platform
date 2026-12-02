@@ -36,9 +36,24 @@ def test_discover_mysql_migrations_reads_real_directory():
     assert len(names) >= 7
     lot = names["migrate_s1_stock_lot_balance.sql"]
     assert "s1_stock_lot_balance" in lot.tables
-    assert "s1_stock_lot_balance_backup" in lot.tables
+    # 迁移件里"上线前先建 *_backup 表"的建议写在 -- 注释里，注释不是迁移目标
+    assert "s1_stock_lot_balance_backup" not in lot.tables
+    assert all("_backup" not in table for item in names.values() for table in item.tables)
     assert "s1_notice_outbox" in names["migrate_s1_m3_exec_safety.sql"].tables
     assert all(item.kind == "mysql" for item in names.values())
+
+
+def test_discover_mysql_ignores_commented_out_ddl(tmp_path):
+    (tmp_path / "migrate_s1_commented.sql").write_text(
+        "-- CREATE TABLE IF NOT EXISTS `s1_ghost_backup` AS SELECT 1;\n"
+        "/* CREATE TABLE IF NOT EXISTS s1_block_ghost (id INT); */\n"
+        "CREATE TABLE IF NOT EXISTS `s1_real` (`id` BIGINT);\n",
+        encoding="utf-8",
+    )
+
+    migrations = module.discover_mysql_migrations(tmp_path)
+
+    assert migrations[0].tables == ("s1_real",)
 
 
 def test_discover_pg_migrations_include_alter_only_files():
