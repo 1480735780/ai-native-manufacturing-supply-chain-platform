@@ -296,7 +296,7 @@ public class S1ReconcileService {
                 || report.getConservationViolationCount() > 0;
         boolean unitMismatch = report.getRepairOrderCount() > 0;
 
-        if (drift || unitMismatch) {
+        if (drift) {
             int frozenRows = reconcileMapper.freezeWarehouse(warehouse);
             report.setStatus(S1ReconcileReport.STATUS_DRIFT_FROZEN);
             report.setSummary("对账发现 " + report.getDriftCount() + " 处数量漂移、"
@@ -310,28 +310,51 @@ public class S1ReconcileService {
         if (frozen) {
             if (!confirm) {
                 report.setStatus(S1ReconcileReport.STATUS_DRIFT_FROZEN);
-                report.setSummary("差异已消失，但该仓仍处于冻结态；需人工确认（confirm=true）后才进入解冻流程。");
+                report.setSummary("差异已消失，但该仓仍处于冻结态；需人工确认（confirm=true）后才进入解冻流程。"
+                        + unitMismatchNote(report));
             } else {
                 reconcileMapper.markUnfreezePending(warehouse);
                 report.setStatus(S1ReconcileReport.STATUS_UNFREEZE_PENDING);
-                report.setSummary("人工确认已受理，该仓进入待解冻；还需连续两次对账正常才会正式解冻。");
+                report.setSummary("人工确认已受理，该仓进入待解冻；还需连续两次对账正常才会正式解冻。"
+                        + unitMismatchNote(report));
             }
             return;
         }
         if (pending) {
             reconcileMapper.markUnfreezeVerifying(warehouse);
             report.setStatus(S1ReconcileReport.STATUS_UNFREEZE_VERIFYING);
-            report.setSummary("解冻复核第一次通过，再连续一次对账正常即正式解冻。");
+            report.setSummary("解冻复核第一次通过，再连续一次对账正常即正式解冻。" + unitMismatchNote(report));
             return;
         }
         if (verifying) {
             reconcileMapper.markUnfrozen(warehouse);
             report.setStatus(S1ReconcileReport.STATUS_OK);
-            report.setSummary("连续两次对账正常，该仓已解冻，账本恢复写入。");
+            report.setSummary("连续两次对账正常，该仓已解冻，账本恢复写入。" + unitMismatchNote(report));
+            return;
+        }
+        if (unitMismatch) {
+            // 会签 A9（2026-12-02）：单位换算不一致只出修复单与告警，**不冻结整仓**。
+            // 旧行为把 unitMismatch 与数量漂移并列作为冻结条件，dev 上 4 条
+            // `goods_qua == base_goodscount` 但 `chl_shl=50` 的记录会让该仓每小时被误冻一次，
+            // 冻结期间账本停止写入，代价远大于收益；数量漂移（含在途、守恒）仍然整仓冻结。
+            report.setStatus(S1ReconcileReport.STATUS_OK);
+            report.setSummary("数量核平：账本与业务真账、在途、守恒自检全部一致；但有 "
+                    + report.getRepairOrderCount()
+                    + " 处单位换算不一致（goods_qua×chl_shl≠base_goodscount），已生成人工修复单，"
+                    + "按会签 A9 不冻结整仓；待生产样本确认 chl_shl 含义后再决定是否收严。");
             return;
         }
         report.setStatus(S1ReconcileReport.STATUS_OK);
         report.setSummary("对账正常：账本与业务真账、在途、守恒自检全部一致。");
+    }
+
+    /** 冻结/解冻分支附带的单位换算提醒：不阻断解冻，但绝不能静默。 */
+    private String unitMismatchNote(S1ReconcileReport report) {
+        if (report.getRepairOrderCount() <= 0) {
+            return "";
+        }
+        return "另有 " + report.getRepairOrderCount()
+                + " 处单位换算不一致（按 A9 不阻断解冻，已出人工修复单）。";
     }
 
     // ------------------------------------------------------------------

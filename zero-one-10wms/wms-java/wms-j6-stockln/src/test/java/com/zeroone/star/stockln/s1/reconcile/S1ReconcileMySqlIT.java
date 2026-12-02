@@ -253,8 +253,8 @@ class S1ReconcileMySqlIT {
     }
 
     @Test
-    @DisplayName("单位换算不一致：出人工修复单并冻结该仓")
-    void unitMismatchProducesRepairOrderAndFreezes() {
+    @DisplayName("单位换算不一致：出人工修复单但不冻结整仓（会签 A9，2026-12-02）")
+    void unitMismatchProducesRepairOrderWithoutFreezing() {
         seedBin();
         seedGoodsChlShl("1");
         seedHistory("100", "2");
@@ -264,7 +264,8 @@ class S1ReconcileMySqlIT {
 
         assertEquals(1, report.getRepairOrderCount());
         assertEquals(S1ReconcileDiff.REASON_UNIT_MISMATCH, report.getRepairOrders().get(0).getReason());
-        assertEquals(S1ReconcileReport.STATUS_DRIFT_FROZEN, report.getStatus());
+        assertEquals(S1ReconcileReport.STATUS_OK, report.getStatus());
+        assertTrue(report.getSummary().contains("不冻结整仓"));
     }
 
     @Test

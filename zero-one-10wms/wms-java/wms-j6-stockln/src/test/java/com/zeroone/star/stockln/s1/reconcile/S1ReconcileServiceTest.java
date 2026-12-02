@@ -183,8 +183,8 @@ class S1ReconcileServiceTest {
     }
 
     @Test
-    @DisplayName("RECON_2 单位换算不一致：出人工修复单并冻结该仓")
-    void unitMismatchProducesRepairOrderAndFreezes() {
+    @DisplayName("RECON_2 单位换算不一致：出人工修复单但不冻结整仓（会签 A9）")
+    void unitMismatchProducesRepairOrderWithoutFreezing() {
         S1ReconcileUnitRow row = new S1ReconcileUnitRow();
         row.setCusCode("1250");
         row.setLocationCode("KW-A-01");
@@ -200,6 +200,30 @@ class S1ReconcileServiceTest {
 
         assertEquals(1, report.getRepairOrderCount());
         assertEquals(S1ReconcileDiff.REASON_UNIT_MISMATCH, report.getRepairOrders().get(0).getReason());
+        assertEquals(S1ReconcileReport.STATUS_OK, report.getStatus());
+        assertTrue(report.getSummary().contains("不冻结整仓"));
+        verify(mapper, never()).freezeWarehouse(anyString());
+    }
+
+    @Test
+    @DisplayName("数量漂移与单位换算不一致同时出现：仍然冻结（A9 只放宽口径项）")
+    void driftAlongsideUnitMismatchStillFreezes() {
+        when(mapper.selectLedgerNetRows(anyString())).thenReturn(Arrays.asList(netRow("1250", "KW-A-01", "60", "0")));
+        when(mapper.selectBusinessNetRows()).thenReturn(Arrays.asList(qtyRow("1250", "KW-A-01", "100")));
+        S1ReconcileUnitRow row = new S1ReconcileUnitRow();
+        row.setCusCode("1250");
+        row.setLocationCode("KW-A-01");
+        row.setPalletId("BIN-A01");
+        row.setGoodsId("RL001");
+        row.setGoodsQua(new BigDecimal("2"));
+        row.setBaseGoodscount(new BigDecimal("100"));
+        row.setBaseUnit("瓶");
+        row.setChlShl(new BigDecimal("50"));
+        when(mapper.selectUnitMismatchRows()).thenReturn(Arrays.asList(row));
+
+        S1ReconcileReport report = service.run("W01", false);
+
+        assertEquals(1, report.getRepairOrderCount());
         assertEquals(S1ReconcileReport.STATUS_DRIFT_FROZEN, report.getStatus());
         verify(mapper).freezeWarehouse("W01");
     }
@@ -335,8 +359,8 @@ class S1ReconcileServiceTest {
     }
 
     @Test
-    @DisplayName("冻结态的仓对账正常但仍带单位换算问题：继续冻结，不进解冻流程")
-    void unitMismatchKeepsWarehouseFrozen() {
+    @DisplayName("冻结态的仓对账正常但仍有单位换算问题：允许人工确认解冻，修复单留在摘要里（A9）")
+    void unitMismatchDoesNotBlockUnfreeze() {
         when(mapper.selectReconcileStatuses(anyString())).thenReturn(Arrays.asList(S1ReconcileStatus.DRIFT_FROZEN));
         S1ReconcileUnitRow row = new S1ReconcileUnitRow();
         row.setGoodsQua(new BigDecimal("1"));
@@ -346,8 +370,9 @@ class S1ReconcileServiceTest {
 
         S1ReconcileReport report = service.run("W01", true);
 
-        assertEquals(S1ReconcileReport.STATUS_DRIFT_FROZEN, report.getStatus());
-        verify(mapper).freezeWarehouse("W01");
-        verify(mapper, never()).markUnfreezePending(anyString());
+        assertEquals(S1ReconcileReport.STATUS_UNFREEZE_PENDING, report.getStatus());
+        assertTrue(report.getSummary().contains("单位换算不一致"));
+        verify(mapper, never()).freezeWarehouse(anyString());
+        verify(mapper).markUnfreezePending("W01");
     }
 }

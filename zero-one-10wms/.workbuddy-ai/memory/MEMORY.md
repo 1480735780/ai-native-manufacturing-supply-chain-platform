@@ -891,6 +891,12 @@
 - `--s1-gates` 的真实结论基线（2026-12-02）：config PASS、写端点护栏 PASS、advice 覆盖 PASS、账本/对账/M3 表体检 PASS、渠道映射 BLOCKED（表 0 行、规则集未导入）、影子窗口 INCOMPLETE（2/7 天）、PG 体检连不上（默认 `wms_agent`，本机库名 `ragent`）。
 - 影子观察运行态数据不入库：`zero-one-10wms/harness/data/shadow-observations/*.json` 与 `.dsh-scratch/` 进 `.gitignore`，本地文件保留；满窗后把验收报告（7 天清单 + sha256）一次性写到 `harness/evidence/`。
 - `feature_list.json` 94 条（93 passing + F-074 blocked）；`PROGRESS.md` 49 行 / 17 KB；`harness/feature-list-behaviors.md` 33 KB。
+### 对账 2 收严（A9，F-095，2026-12-02）
+
+- 决策（会签 A9）：单位换算不一致（`goods_qua × chl_shl ≠ base_goodscount`）**只出人工修复单 + 摘要告警，不冻结整仓**；数量漂移、在途漂移、守恒违规仍整仓冻结。理由是 dev 实测 4 条不一致全部疑似误报（`chl_shl='50'`），按小时对账会每小时误冻。
+- 代码位置：`wms-j6-stockln/.../s1/reconcile/S1ReconcileService.java#applyDriftControl`；冻结条件为 `if (drift)`，末段 `if (unitMismatch)` 返回 `STATUS_OK` 且摘要含「不冻结整仓」；私有 `unitMismatchNote()` 给冻结/解冻四个分支补修复单可见性。
+- 测试：j6 全量 131 tests、`S1ReconcileMySqlIT` 12 tests；三个组合各有用例（仅不一致不冻 / 漂移+不一致仍冻 / 冻结态解冻不被阻断）。
+- 仍待办：`chl_shl` 真实含义要有生产样本；文档 §6.6「命中即冻结关联储位/批次」与新行为不一致，需评审同步；修复单未落库、无工单号。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
