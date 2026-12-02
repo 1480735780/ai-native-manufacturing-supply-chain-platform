@@ -28,9 +28,9 @@
 
 | # | 事项 | 备注 |
 |---|---|---|
-| C1 | 前端 M3 执行态（审核台 / 执行台 / 恢复台） | 前端栈规则：资金/库存/权限改动须有浏览器 e2e 证据，否则记 `runtime_unverified` |
-| C2 | j6 `LOW_TRUST_CREATE_CHECK`、`LOW_TRUST_TEMP_LOCK` | 依赖 M2 冻结账本 |
-| C3 | j7 `TASK_REASSIGN`、`WAVE_DEFER`、`GRAY_SPECIAL_RELEASE` | 前两者需业务表口径；`GRAY_SPECIAL_RELEASE` 明文禁自动/兜底，只允许人工 |
+| C1 | 前端 M3 执行态（审核台 / 执行台 / 恢复台） | **部分完成**：只读执行台（F-076）、步骤与守卫抽屉（F-078）、动作级权限映射（F-079）已落地；真正的「审核台／执行态」仍缺数据源（`s1_check_queue` 未建），且前端栈规则要求浏览器 e2e 证据，否则只能记 `runtime_unverified` |
+| C2 | j6 `LOW_TRUST_CREATE_CHECK`、`LOW_TRUST_TEMP_LOCK` | 依赖 M2 冻结账本，且抽取检任务需要 `s1_check_queue`（不存在） |
+| C3 | j7 `TASK_REASSIGN`、`WAVE_DEFER`、`GRAY_SPECIAL_RELEASE` | 前两者需业务表口径（j7 mapper 里 `wave_no`/`wave_seq` **0 命中**）；`GRAY_SPECIAL_RELEASE` 明文禁自动/兜底，只允许人工，前端口径见 F-079 的 `MANUAL_ONLY_ACTIONS` |
 | C4 | 底座 B（`GatewayPolicyProvider` 切换） | 文档明写「独立立项」，本仓只有 `YamlPolicyProvider` 的说法**不成立**——全仓 0 命中 |
 | C5 | 底座 C（平台 ASN 三段 P90/P95）、工位硬心跳 TBD-2、物理急停旁路、Supervisor-Worker 编排、被动问数复用快照 | 文档明确不在当前路线 |
 
@@ -42,8 +42,11 @@
   `POST /msgmw/s1/customer-notice`、`POST /msgmw/s1/owner-clearance-notice`、
   `POST /stock/s1/gray-clearance-transfer`（F-074，阻塞见 A1）。
 - **门禁**：`./init.sh --quick`（含 S1 配置绑定校验）、`./init.sh --java-test`
-  （60 个测试类）、`./init.sh --s1-gates`（配置/渠道/影子三闸）、
+  （60 个测试类 592 tests）、`./init.sh --s1-gates`（配置/渠道/影子三闸）、
   `harness/tools/s1_config_parity.py`、`shadow_coverage.py`、`channel_mapping_gate.py`。
+- **前端只读面**：`/s1/execution` 执行台（F-076）、步骤与守卫抽屉（F-078，接
+  `GET /agent/s1/executions/{id}/steps|guard`）、`use-s1-permission.ts` 动作级权限
+  （F-079，13 个动作 + `GRAY_SPECIAL_RELEASE` 人工专用）。
 - **账本口径**：`qty` 恒为正，方向由 `S1LedgerOp` 决定；增量 `PUTAWAY/RESERVE_HIGH/
   RESERVE_MID/TTL_LOCK/LOCK`，减量 `RESERVE_RELEASE/TTL_RESTORE/UNLOCK/ALLOCATE/
   TRANSFER_OUT/DEDUCT`；冻结闸只在 `S1LedgerService.post` 一处。
