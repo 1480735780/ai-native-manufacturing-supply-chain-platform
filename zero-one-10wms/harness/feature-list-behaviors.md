@@ -422,3 +422,9 @@ PG 服务库 `wms_agent` 连不上（R8）。
   `[WARN]` 并指向 `S1_GATES_PYTHON`；渠道映射 BLOCKED 时输出第一条具体原因（如「表不存在，先执行迁移」），
   而不是只报「BLOCKED 1」。
 - 同时修复 `init.sh` 里 `check_tools` 与 `check_key_files` 被拼成一个不存在的命令、导致两项自检被静默跳过。
+
+## F-092 四项必过门禁写进架构文档
+
+- 用户可见行为：`zero-one-10wms/architecture.md` §5.1 用一张表列出 S1 写端点的四项必过门禁
+  （硬鉴权与切面装配、控制器专属 advice、`s1.*` 配置登记、数据库异常 503），每条都写明「不做会怎样」实际上是哪次缺陷。
+- 三条补充规则：模块级 `Exception.class` 兜底不算覆盖；advice 不要用 `basePackages`；bash 的 `command not found` 不会让门禁失败。

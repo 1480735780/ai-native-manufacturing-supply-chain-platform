@@ -876,6 +876,13 @@
 - `init.sh` 曾有一行把 `check_tools` 与 `check_key_files` 拼成 `check_toolscheck_key_files`：执行时 `command not found` 但**不改变退出码**，两项自检因此长期被跳过；已拆回两行。教训：bash 里 `command not found` 不会让脚本失败，看输出要专门 grep 这一句。
 - 追加测试到已有文件时，注意文件末尾已有 `if __name__ == "__main__": unittest.main()`：直接 append 会把新方法落到 guard 之后（被当成 if 体内的函数，不被收集）。正确做法是插在 guard 之前，并用 `ast.parse` 校验后再落盘。
 
+
+### 四项必过门禁的文档入口（F-092，2026-12-02 10:5x~11:0x）
+
+- `zero-one-10wms/architecture.md` §5.1 现在是「S1 写端点四项必过门禁」的唯一文档入口：写端点硬鉴权与切面装配、控制器专属 advice、`s1.*` 配置登记、数据库异常 503。
+- 四条规则背后的工具：`harness/tools/s1_write_guard.py`、`s1_advice_coverage.py`、`s1_config_parity.py`，外加各 advice 的 `DataAccessException` handler。
+- 文档里写死的是文件名与判据要点；工具改名时不会自动同步——改工具名要顺手改 §5.1。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

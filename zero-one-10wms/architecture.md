@@ -89,6 +89,23 @@ Browser (Vue3)
 7. **DTO 默认值**：动态更新场景用 `API_DTO_FIELD_DEFAULT`，避免未传字段被默认值覆盖；`API_DTO_FIELD` 第 5 参数是真默认值。
 8. **C++ 无本地编译**：用 Python 静态校验（类声明/定义、宏映射、SQL 三一致、include 解析、端点唯一性、词条存在性），结果记 `static_pass + runtime_unverified`。
 
+### 5.1 S1 写端点的四项必过门禁
+
+`./init.sh --s1-gates` 里有四项**纯静态、判定确定**的检查，任一不过即 FAIL。新增或修改 S1 控制器时，四件事必须同时成立：
+
+| 检查 | 工具 | 抓什么 | 不修会怎样 |
+|---|---|---|---|
+| 写端点带硬鉴权 | `harness/tools/s1_write_guard.py` | 每个 S1 POST 都有 `@S1HardAuthorize`，且其模块的 `@ComponentScan` 覆盖切面包 | 注解是空壳，端点等于不设防（j2 曾如此：扫不到 `project.s1.authorize`，`@S1HardAuthorize` 从未生效） |
+| 控制器有专属异常 advice | `harness/tools/s1_advice_coverage.py` | 每个 S1 控制器被某个 `@RestControllerAdvice` 的 `assignableTypes` **显式列出** | 400/409/503 一路退化成模块 `GlobalExceptionHandler` 的「服务出错」，前端无法决定重试还是改参数 |
+| `s1.*` 配置登记 | `harness/tools/s1_config_parity.py` | 代码里的 `@ConfigurationProperties(prefix="s1.*")` 字段与 `${s1.*}` 占位符，都在 `nacos-config/system.yaml` 有键 | 运维看不见 `s1.m3.write-enabled`、`s1.ledger.enabled` 这类决定线上行为的开关 |
+| 写端点数据库异常 503 | 各 advice 的 `DataAccessException` handler | JDBC 抛出时返回 503 + 稳定文案（不回传 SQL） | 落到 Spring 默认 500 页面，调用方拿不到 `JsonVO` 形状的错误体 |
+
+补充规则：
+
+- **模块级兜底不算覆盖**。`@ExceptionHandler(Exception.class)` 只记入工具的 `globalAdvices`，因为它正是把异常兜成「服务出错」的那层；把它算合格等于把要抓的当成合格的。
+- **不要用 `basePackages` 限定 advice**。按包扫描会把同模块其它端点的 500 行为一起改掉；用 `assignableTypes` 逐个列出。
+- **`lint` 与门禁都在 `--quick` / `--s1-gates` 里**，不要只在本地跑过就提交：`command not found` 不会让 bash 脚本失败，看输出要专门 grep 这一句。
+
 ## 6. 验证架构
 
 | 层 | Java | 前端 | C++ |
