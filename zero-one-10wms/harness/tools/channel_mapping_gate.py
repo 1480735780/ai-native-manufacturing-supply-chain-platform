@@ -39,6 +39,14 @@ WARN = "WARN"
 FAIL = "FAIL"
 BLOCKED = "BLOCKED"
 
+# 缺驱动时报的不是「库有问题」，而是「这个解释器没装包」——两件事处置完全不同：
+# 前者找 DBA，后者换解释器（init.sh 用 S1_GATES_PYTHON 指定）。
+PYMYSQL_MISSING_HINT = (
+    "当前解释器缺 pymysql：渠道映射无法判定（既不是 PASS 也不是 FAIL）。"
+    "pip install pymysql，或用 S1_GATES_PYTHON=<带 pymysql 的解释器> 复跑"
+    "（gate 解释器见 init.sh --s1-gates 首行）"
+)
+
 # 台账 §3 的四条验收 SQL，逐字保留语义（只把 :wh 换成参数占位符）。
 SQL_TABLE_EXISTS = (
     "SELECT COUNT(*) FROM information_schema.TABLES "
@@ -292,7 +300,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         import pymysql
     except ImportError:
-        return emit_blocked(args, "pymysql 未安装（pip install pymysql）")
+        return emit_blocked(args, PYMYSQL_MISSING_HINT)
 
     try:
         conn = pymysql.connect(

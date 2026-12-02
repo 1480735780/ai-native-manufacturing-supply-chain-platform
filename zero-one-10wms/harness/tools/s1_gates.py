@@ -142,6 +142,17 @@ def _summarize_channel(payload: Mapping[str, object]) -> str:
     if not parts and reason:
         # 前置条件不满足时没有 checks，只有一行原因，照原样说出原因比打印 "(空)" 有用
         return f"{verdict}（{reason}）"
+    # 只报计数等于让人再去跑一遍工具：BLOCKED / FAIL 时把第一条非 PASS 的
+    # 「哪项、为什么」直接带出来（例如「table.s1_channel_mapping：不存在，先执行迁移」）。
+    if str(verdict) in {"BLOCKED", "FAIL"}:
+        for check in checks:
+            if not isinstance(check, Mapping):
+                continue
+            level = str(check.get("level") or check.get("status") or "")
+            message = str(check.get("message") or check.get("detail") or "").strip()
+            if level and level != "PASS" and message:
+                check_id = str(check.get("id") or "")
+                return f"{verdict}（{check_id}：{message}）" if check_id else f"{verdict}（{message}）"
     return f"{verdict}" + ("（" + "、".join(parts) + "）" if parts else "")
 
 

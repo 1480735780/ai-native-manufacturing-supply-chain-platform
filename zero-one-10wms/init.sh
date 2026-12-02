@@ -857,6 +857,19 @@ check_s1_gates() {
 		skip "没有 python，跳过 S1 证据门禁"
 		return
 	fi
+	# 报出用的是哪个解释器：同一套门禁在不同机器上结论不同时，第一个要回答的问题
+	# 就是「跑的是哪个 python」。
+	say "S1 证据门禁解释器：$interpreter"
+	# 缺驱动只影响需要连库的两项（渠道映射、建表体检），报出来免得把
+	# 「这个解释器没装包」误读成「库有问题」——前者换解释器，后者找 DBA。
+	local missing_deps=""
+	local module
+	for module in pymysql psycopg; do
+		$interpreter -c "import $module" >/dev/null 2>&1 || missing_deps="$missing_deps $module"
+	done
+	if [ -n "$missing_deps" ]; then
+		warn "S1 门禁解释器缺依赖：${missing_deps# } —— 渠道映射 / 建表体检会报「未安装」而不是真实结论；用 S1_GATES_PYTHON=<带依赖的解释器> 复跑"
+	fi
 	# 写端点硬鉴权（F-085）：纯静态、判定确定，缺注解就是 fail，不是只报告。
 	# 只查「方法上有没有注解」；「切面有没有装配」静态判断易误报，由工具清单打印不判定。
 	local guard_rc=0
@@ -924,7 +937,8 @@ check_s1_gates() {
 }
 
 say "root: $ROOT"
-check_toolscheck_key_files
+check_tools
+check_key_files
 check_harness_size
 check_credentials
 check_json

@@ -867,6 +867,15 @@
 - 回传给客户端的文案不能带 `e.getMessage()`：Spring data-access 消息常含 SQL 片段与表名；原始异常只进 `LOGGER.error`。
 - j7 有 `spring-boot-starter-test`（来自父 pom），因此可以用 `org.springframework.mock.web.MockHttpServletResponse` 断言 advice 状态码；j6 没有，只能用 `ResponseEntity`。
 
+
+### S1 门禁结论归因（F-091，2026-12-02 10:3x~10:4x）
+
+- `init.sh` 的 `s1_python()` 优先选 `wms-agent/.venv/Scripts/python.exe`，**该解释器没有 pymysql**；带 pymysql 的是 `D:\DownloadPackage\environment\python.exe`（Git Bash 里写 `/d/DownloadPackage/environment/python.exe`）。指定方式：`S1_GATES_PYTHON=<解释器> ./init.sh --s1-gates`。
+- 渠道门禁 JSON 里每个 check 的说明字段是 `detail`（不是 `message`）；`s1_gates.py` 的 `_summarize_channel` 现在在 BLOCKED/FAIL 时带出第一条非 PASS 的 `id：detail`。
+- `channel_mapping_gate.py` 的缺驱动文案是常量 `PYMYSQL_MISSING_HINT`，强调「既不是 PASS 也不是 FAIL」。
+- `init.sh` 曾有一行把 `check_tools` 与 `check_key_files` 拼成 `check_toolscheck_key_files`：执行时 `command not found` 但**不改变退出码**，两项自检因此长期被跳过；已拆回两行。教训：bash 里 `command not found` 不会让脚本失败，看输出要专门 grep 这一句。
+- 追加测试到已有文件时，注意文件末尾已有 `if __name__ == "__main__": unittest.main()`：直接 append 会把新方法落到 guard 之后（被当成 if 体内的函数，不被收集）。正确做法是插在 guard 之前，并用 `ast.parse` 校验后再落盘。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

@@ -287,6 +287,11 @@ class EmitBlockedTest(unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
         self.assertIn("[BLOCKED]", err.getvalue())
 
+    def test_missing_pymysql_hint_points_at_interpreter_choice(self):
+        hint = gate.PYMYSQL_MISSING_HINT
+        self.assertIn("S1_GATES_PYTHON", hint)
+        self.assertIn("pip install", hint)
+
 
 if __name__ == "__main__":
     unittest.main()

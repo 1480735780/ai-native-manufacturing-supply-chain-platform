@@ -10,7 +10,7 @@
     "agent_track_order_ref": "harness/feature-list-order.json",
     "priority_rule_ref": "harness/feature-list-rules.md"
   },
-  "next_candidate": "F-091",
+  "next_candidate": "F-092",
   "behavior_ref": "harness/feature-list-behaviors.md",
   "evidence_policy": "已结项功能（passing/blocked）的验证步骤、验证证据与长备注全文外置到 harness/evidence/<ID>.md；feature_list.json 只保留状态字段与一行摘要，evidence 数组的唯一元素就是该文件的指针，不再重复写同值的 verification / notes。in_progress 功能与 next_candidate 功能的验证步骤保留在 feature_list.json 内。",
   "features": [
@@ -103,7 +103,8 @@
     {"id":"F-087","priority":87,"area":"harness","title":"j6 幂等查询端点异常语义：400 参数错 / 503 表未建","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-087.md"],"updated_at":"2026-12-02"},
     {"id":"F-088","priority":88,"area":"harness","title":"运维端点依赖异常一律 503：j6 幂等查询 / j2 Outbox 恢复台","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-088.md"],"updated_at":"2026-12-02"},
     {"id":"F-089","priority":89,"area":"harness","title":"控制器异常 advice 覆盖体检（必过门禁）+ j6 回填/对账端点 400/409/503","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-089.md"],"updated_at":"2026-12-02"},
-    {"id":"F-090","priority":90,"area":"harness","title":"j7 S1 写端点的数据库异常语义（503）与状态码契约","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-090.md"],"updated_at":"2026-12-02"}  ],
+    {"id":"F-090","priority":90,"area":"harness","title":"j7 S1 写端点的数据库异常语义（503）与状态码契约","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-090.md"],"updated_at":"2026-12-02"},
+    {"id":"F-091","priority":91,"area":"harness","title":"S1 门禁结论可归因：解释器播报、缺依赖提示、修复被拼掉的函数调用","status":"passing","verification_level":"unit_pass","evidence":["harness/evidence/F-091.md"],"updated_at":"2026-12-02"}  ],
   "template_ref": "harness/feature-list-rules.md",
   "source_of_truth_ref": "harness/feature-list-rules.md"
 }

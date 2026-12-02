@@ -213,6 +213,33 @@ class SummarizeTest(unittest.TestCase):
         detail = tool.SUMMARIZERS["channel"](payload)
         self.assertEqual(detail, "BLOCKED（pymysql 未安装）")
 
+    def test_channel_blocked_carries_first_blocking_detail(self) -> None:
+        """只报「BLOCKED 1」等于让人再跑一遍工具；把第一条非 PASS 的 detail 带出来。"""
+        payload = {
+            "verdict": "BLOCKED",
+            "checks": [
+                {"id": "table.s1_channel_mapping", "level": "BLOCKED",
+                 "detail": "zo_wms.s1_channel_mapping 不存在，先执行迁移"},
+                {"id": "mapping.loaded", "level": "BLOCKED", "detail": "无数据"},
+            ],
+        }
+        detail = tool.SUMMARIZERS["channel"](payload)
+        self.assertIn("table.s1_channel_mapping", detail)
+        self.assertIn("不存在", detail)
+        self.assertNotIn("BLOCKED 2", detail)
+
+    def test_channel_pass_still_reports_counts(self) -> None:
+        """PASS 时不该被 detail 顶掉，计数本身就是信息。"""
+        payload = {
+            "verdict": "PASS",
+            "checks": [
+                {"id": "a", "level": "PASS", "detail": "ok"},
+                {"id": "b", "level": "PASS", "detail": "ok"},
+            ],
+        }
+        detail = tool.SUMMARIZERS["channel"](payload)
+        self.assertEqual(detail, "PASS（PASS 2）")
+
     def test_shadow_counts_days(self) -> None:
         payload = {
             "verdict": "INCOMPLETE",
