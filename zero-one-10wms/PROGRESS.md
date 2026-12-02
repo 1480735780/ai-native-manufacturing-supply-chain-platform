@@ -6,8 +6,8 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**77 条 passing，1 条 in_progress（F-074）**，0 blocked；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）、F-066~F-069（Outbox 入队 + 客户通知 / `TTL_PROMO_LOCK` / `TTL_RESTORE` / 货主清货通知）、F-070~F-073（守恒性质用例 / M3 放行闸门验证 / 能力开关写入 / 执行前策略复核）、F-074（灰区清货转移，in_progress：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，同桶转移口径待会签）、F-075（前端 S1 动作端点接口层 `src/apis/s1`）、F-076（前端 S1 执行台只读页 `views/s1/execution`）、F-077（恢复台只读步骤视图 `GET /agent/s1/executions/{id}/steps`）、F-078（执行台步骤与守卫抽屉）、F-079（S1 动作级权限 `use-s1-permission.ts`）。
-- 门禁基线（2026-12-02 07:46 复跑）：全绿 —— Java `./init.sh --java-test` **60 类 592 tests**（surefire 聚合 files=60 / tests=592 / failures=0 / errors=0 / skipped=0）、Python 带真实 PG **1103 passed / 12 skipped**（2026-12-02 07:53 复跑）、harness 工具 **120 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1222, endpoints=364, baseline=349, newDeclared=15, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
+- 登记队列：**78 条 passing，1 条 in_progress（F-074）**，0 blocked；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）、F-066~F-069（Outbox 入队 + 客户通知 / `TTL_PROMO_LOCK` / `TTL_RESTORE` / 货主清货通知）、F-070~F-073（守恒性质用例 / M3 放行闸门验证 / 能力开关写入 / 执行前策略复核）、F-074（灰区清货转移，in_progress：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，同桶转移口径待会签）、F-075（前端 S1 动作端点接口层 `src/apis/s1`）、F-076（前端 S1 执行台只读页 `views/s1/execution`）、F-077（恢复台只读步骤视图 `GET /agent/s1/executions/{id}/steps`）、F-078（执行台步骤与守卫抽屉）、F-079（S1 动作级权限 `use-s1-permission.ts`）、F-080（对账 2 单位换算误报取证，只读工具 + A9 会签项）。
+- 门禁基线（2026-12-02 07:46 复跑）：全绿 —— Java `./init.sh --java-test` **60 类 592 tests**（surefire 聚合 files=60 / tests=592 / failures=0 / errors=0 / skipped=0）、Python 带真实 PG **1103 passed / 12 skipped**（2026-12-02 07:53 复跑）、harness 工具 **128 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1222, endpoints=364, baseline=349, newDeclared=15, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
   - AI-Agent 问数：F-006/F-007/F-011/F-012/F-013（e2e_pass）、F-008/F-009/F-010（unit_pass）。
@@ -113,52 +113,7 @@
 - **F-061 影子窗口门禁**：`shadow_coverage.py` 以索引最新日为锚点回溯 7 天、重算 sha256，当前 **2/7 天 ⇒ INCOMPLETE**。
 - **F-062 门禁接入 `init.sh`**：三条门禁收进 `s1_gates.py`；配置一致性进默认路径、不一致直接 FAIL，其余打 `[WARN]`，`S1_GATES_STRICT=1` 才升级为失败。
 
-## 本轮 F-063：撤销出库通知单释放占用（正文已外置）
-
-> 正文已外置到 `harness/progress-archive/2026-12-02.md`（本节 18 行）；此处只留指针，避免热路径超 150 行。
-
-- **补的是哪一段**：F-053 只压了幂等账本，切面那一层没有用例同时覆盖「票据验签 → 抢幂等账 → 业务写 → 缓存回放」。这一片把 6 个场景在真库上串起来。
-- **结论**：同键重放的回放体与首次**字节一致**（缓存的是 JSON，不能二次包装）；回放**不消费 jti**，这正是协议 2「带原键 + 新 jti 重试」的前提；等锁超时是 **409** 而不是 500。
-- **四个坑**：「UserDTO」无非公共全参构造器（用 mock）；嵌套 mock/when 触发 UnfinishedStubbingException；「S1ExecGrantProperties」的 @Value 会覆盖手写 setter（改用系统属性）；锁等待用例必须让切面的事务管理器也用短超时数据源。
-- **验证**：「S1HardAuthorizeEndpointMySqlIT」 **6 passed**（4.6 s，真 MySQL 8.0.20）；未改生产代码。
-- **证据**：`harness/evidence/F-064.md`（6 条未验证边界：无真实 Servlet 容器、未走网关、并发只 2 线程、HTTP 响应映射未断言、序列化假设、范围哈希 403 分支未覆盖）。
-
-## M3 放行清单已建档（正文已外置到 `harness/progress-archive/2026-12-02.md`）
-## 本轮 M3 放行闸门验证（F-071，2026-12-02 05:3x~05:5x）
-
-- **纠正一条错判**：`chk_s1_live_requires_ready` 并非「尚未建」，它就在 `V019__s1_capability_switches.up.sql:17`。
-- **真库证明它生效**：`ready+live` 放行、`cold_start/shadow+live` 被拒（含 UPDATE 路径）、`dry_run/disabled` 不受限，3 例绿。
-- **仍缺的放行条件**：逐动作评审记录不存在；Java 侧没有任何代码读 `execution_mode`，放行仍靠 `s1.m3.write-enabled` 全局开关。
-
-## 本轮能力开关写入路径（F-072，2026-12-02 05:1x）
-
-- 新增 `app/s1/capability_switch.py`：`set_mode` 在同一事务里 `SELECT ... FOR UPDATE` 取前后态 → 无变化直接返回 → `UPDATE ... version+1` → `INSERT ..._audits RETURNING audit_id`；`live` 由 `chk_s1_live_requires_ready` 兜底。
-- 6 例真 PG 单测全绿（`6 passed in 1.45s`）：写审计含前后态、`live` 无 `ready` 被拒且不留审计、一步到 `live+ready` 允许、无变更不写空审计、非法值先拒、开关不存在报错。
-- 仍未接端点/调度器：放行走的是人改配置，本片只保证「放行被记录」。
-
-（正文已外置到 `harness/progress-archive/2026-12-02.md`）
-## 2026-12-02：放行清单补 E 区（未接线的判定）
-
-- F-072（开关写入+审计）与 F-073（执行前策略复核）都只有判定、没有调用方；`M3-live-gate-checklist.md` 新增 E 区逐条登记，并明确 E.1/E.2 属放行前置。
-- 结论不变：M3 未放行；`harness/evidence/F-072.md`、`F-073.md` 的「未验证边界」第 1 条与此一致。
-
-## 本轮灰区清货转移（F-074，2026-12-02 05:4x）
-
-- 新增 j6 `GRAY_CLEARANCE_TRANSFER` 四个类 + 13 例单测；`TRANSFER_OUT` 扣实物并清占用、`TRANSFER_IN` 加实物，两笔同事务。
-- 测试抓到真缺陷：dry_run 分支把 `executed` 传成 `true`，演练回执显示「已执行」。
-- **真库 IT 3 例暴露阻塞**：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，「灰区→清货（ON_HAND→ON_HAND）」用现有 op 集合表达不出来 → F-074 记为 `in_progress`，待会签账本口径。
-- 真库另证明：第二笔失败时第一笔确实回滚（`@Transactional` 生效）；实物不足转 409 且余额不变。
-- **未决项/放行登记**：`harness/plans/s1-open-signoffs.md`（A 会签阻塞、B 明文未放行、C 未开工、D 已具备能力）。
-- **F-075 前端接口层**：`wms-frontend/src/apis/s1/index.js`（10 个函数 + `describeExecution`），`static_pass`；**未跑 `pnpm build`、无浏览器 e2e**，页面仍未接。
-
-## 本轮前端执行台只读页（F-076，2026-12-02 07:3x~07:5x）
-
-- **为什么只读**：动作端点全部在 `@S1HardAuthorize` 之后（浏览器拿不到执行票据），且 `s1.m3.write-enabled` 默认 false 时回执是 `M3_DRY_RUN_NO_WRITE`；这类端点上放按钮等于生产「已执行」的假证据。
-- **做了什么**：`wms-frontend/src/views/s1/execution/index.vue`（205 行，文件路由 + `definePage`），读 `/outbound/s1/ops-snapshot`，摊平成「状态堆头 + 卡片表 + 原始快照折叠区」；字段缺失一律 `—` 兜底，请求失败清空快照而不是留旧数据。
-- **复用什么**：`src/apis/s1`（F-075）的 `fetchOpsSnapshot`、`describeExecution`；页面不拼后端地址。
-- **验证**：`corepack pnpm build` → `✓ built in 39.19s`，产物里可检索到路由文案「S1 执行台」，记 `static_pass`（证据 `harness/evidence/F-076.md`）。
-- **未验证**：快照字段名未与后端联调（按 `cards`/`cardList` 双键兜底）、空态与失败态无视觉验收、无分页、无浏览器 e2e、路由无权限声明。
-- **剩余**：动作台（审核 / 执行 / 恢复）要等票据注入链路与 M3 逐动作放行；F-074 仍待会签「同桶转移」口径。
+## 本轮 F-063 ~ F-076（正文已外置到 `harness/progress-archive/2026-12-02.md`）
 
 ## 本轮恢复台只读步骤视图（F-077，2026-12-02 07:5x）
 
@@ -183,3 +138,11 @@
 - **为什么不直接启用前缀**：菜单来自后端 `t_s_function`，这两条前缀还没有菜单行，加进去会把仓库经理与管理员一起挡在 403 外；先登记意图，等菜单登记完成再整段搬。
 - **验证**：新增 20 例（15 + 5）全绿；全量 vitest **142 passed / 1 failed**（唯一失败是既有 `src/apis/daycheck/temperature.test.ts` 真实 HTTP 404，与本片无关）。
 - **未验证**：`LoginVO.roles` 返回编码还是名称未核实、页面尚未接入 `useS1Permission()`、待启用前缀依赖后端菜单登记 —— 见 `harness/evidence/F-079.md` §5。
+
+## 本轮对账 2 误报取证（F-080，2026-12-02 08:2x）
+
+- **发现的问题**：`applyDriftControl` 把「有修复单」等同于「要冻结」，而「修复单」来自 `goods_qua × chl_shl ≠ base_goodscount`。dev 库实测 **4 条不一致行，100% 是疑似口径误报**（`RL001` 数量与基本单位数量相等 150/60/40/90，`md_goods.chl_shl='50'`）⇒ 每小时对账都会给这 4 行开修复单并**冻结整仓**、账本停止写入。
+- **本片不做的事**：**没改生产代码**。文档 §6.6 写「命中差异立即冻结关联储位/托盘/批次」，`feature_list` 的 F-046 行为文本写「单位换算不一致只出修复单」，两处口径冲突，属会签决策，不由代码单方面挑一边。
+- **交付**：`harness/tools/reconcile_unit_probe.py`（245 行只读诊断 + `--json`）+ 8 例单测；把冲突登记为 `harness/plans/s1-open-signoffs.md` 的 **A9**，含 3 个待答问题（chl_shl 是否是这些行的换算系数、公式适用行、冻结粒度）。
+- **顺带确认**：`md_goods.shp_bian_ma = wv_stock.goods_id` 命中 6 行、`id = goods_id` 命中 0 行 ⇒ mapper 的 join 键是对的；`chl_shl`/`goods_qua`/`base_goodscount` 非数字行均为 0 ⇒ 不是脏数据。
+- **验证**：工具单测 8 passed；真库输出已贴进 `harness/evidence/F-080.md` §4。

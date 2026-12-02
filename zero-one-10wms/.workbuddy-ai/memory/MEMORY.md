@@ -770,6 +770,14 @@
 - 判定四则：无角色拒绝、未登记动作拒绝、人工专用动作任何角色拒绝、角色名去空白+小写后比对。
 - `menu-access.ts` 增 `PENDING_SENSITIVE_PREFIXES=["/outbound/load-check","/s1/execution"]` + `isPendingSensitivePath()`；`SENSITIVE_PATH_PREFIXES` 仍只 `/inspection` —— 菜单未登记就启用会把管理员挡在 403 外。
 - 验证：新增 20 例全绿；全量 vitest **142 passed / 1 failed**（`src/apis/daycheck/temperature.test.ts` 既有真实 HTTP 404）。
+### 对账 2 的 chl_shl 误报（F-080，2026-12-02）
+
+- `S1ReconcileService.applyDriftControl` 把「有修复单」等同于「要冻结」：`unitMismatch = report.getRepairOrderCount() > 0; if (drift || unitMismatch) freezeWarehouse(...)` ⇒ **任意一条修复单冻结整仓、账本停止写入**。
+- 修复单来自 `selectUnitMismatchRows`：`v.goods_qua * IFNULL(g.chl_shl,1) <> v.base_goodscount`，`md_goods.chl_shl` 是 **varchar**（RL001 为 `'50'`）。
+- dev 库（`zo_wms @ 192.168.89.128`，2026-12-02）实测 **4 条不一致行 = 4 条疑似误报（100%）**：RL001 在 KW-A/B/C/D 四库位，`goods_qua` 与 `base_goodscount` 相等（150/60/40/90），仅因 `chl_shl='50'` 被判不一致。
+- join 键已验证：`md_goods.shp_bian_ma = wv_stock.goods_id` 命中 6 行，`id = goods_id` 命中 0 行 ⇒ mapper join 正确；三列非数字行均为 0 ⇒ 不是脏数据。
+- 口径冲突已登记 **A9**：文档 §6.6「命中即冻结关联储位/托盘/批次」vs F-046 行为文本「单位换算不一致只出修复单」，代码现状是整仓冻结 ⇒ 会签前不得单方面改代码。
+- 诊断工具 `harness/tools/reconcile_unit_probe.py`（只读，`--json`）：退出码 0 = 抓到数据、1 = 连接/查询失败；`baseUnit` 必须取 `v.base_unit`（`md_goods` 没有该列，写错会报 1054 Unknown column）。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
