@@ -42,20 +42,8 @@
 - **M1b 仅限 dev 影子；M2 已于 2026-11-30 22:44 会签「架构可冻结 / 运行态不放行」，可按附录 F 拆片实施（默认开关关闭、逐片合入）；M3 live 未放行——不得开工。**
 
 
-> F-095（对账 2 收严）与 F-096（同桶移库）小节已归档：harness/progress-archive/2026-12-02.md。
-> F-093/F-094 小节已归档：harness/progress-archive/2026-12-02.md。
-> F-097 小节已归档：harness/progress-archive/2026-12-02.md。
-> F-100 小节已归档：harness/progress-archive/2026-12-02.md。
-> F-101 小节已归档：harness/progress-archive/2026-12-02.md。
-## 本轮 outbox 发信闭环取证（已归档）
+> F-093~F-105 的逐片小节已归档：`harness/progress-archive/2026-12-02.md`（本文件只留指针，避免两处事实分叉）。
 
-见 `harness/progress-archive/2026-12-02.md`。
-## 本轮双 Bean 共存取证（已归档）
-
-见 `harness/progress-archive/2026-12-02.md`。
-## 本轮集成测试纳入门禁（已归档）
-
-见 `harness/progress-archive/2026-12-02.md`。
 ## 本轮 Python 用例纳入门禁（F-106，2026-12-02 14:5x~15:0x）
 
 - `--agent` 只查依赖与关键文件，1100+ 个 pytest 用例此前只能手工跑；新增 `./init.sh --agent-test`。
