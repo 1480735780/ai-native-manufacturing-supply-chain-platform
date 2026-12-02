@@ -101,6 +101,31 @@ public class S1ReconcileService {
         return report;
     }
 
+    /**
+     * 只读：全仓对账状态概况。
+     *
+     * <p>
+     * 冻结是按仓整体生效的，运维需要一个不动 SQL 就能看到的入口：哪个仓处于
+     * {@code DRIFT_FROZEN}/{@code UNFREEZE_*}、覆盖多少余额行、最后一次变动是什么时候。
+     * 本方法只读不写，也不触发对账——触发对账是 {@link #run} 的职责。
+     * </p>
+     */
+    public List<S1ReconcileWarehouseStatus> warehouseStatus() {
+        List<S1ReconcileWarehouseStatus> result = new ArrayList<>();
+        List<S1ReconcileWarehouseStatus> rows = reconcileMapper.selectWarehouseStatus();
+        if (rows == null) {
+            return result;
+        }
+        for (S1ReconcileWarehouseStatus row : rows) {
+            if (row == null) {
+                continue;
+            }
+            row.setFrozen(S1ReconcileStatus.isFrozen(row.getReconcileStatus()));
+            result.add(row);
+        }
+        return result;
+    }
+
     // ------------------------------------------------------------------
     // RECON_1：账本净可用量 vs 业务真账
     // ------------------------------------------------------------------

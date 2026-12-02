@@ -5,12 +5,14 @@ import com.zeroone.star.project.security.ResourcePermission;
 import com.zeroone.star.project.vo.JsonVO;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.annotation.Resource;
+import java.util.List;
 
 /**
  * <p>
@@ -42,5 +44,11 @@ public class S1ReconcileController {
     public JsonVO<S1ReconcileReport> run(@RequestParam(required = false) String warehouseCode,
                                          @RequestParam(defaultValue = "false") boolean confirm) {
         return JsonVO.success(reconcileService.run(warehouseCode, confirm));
+    }
+
+    @GetMapping("status")
+    @ApiOperation(value = "查看各仓当前对账状态：是否冻结、覆盖多少余额行、最后一次变动时间")
+    public JsonVO<List<S1ReconcileWarehouseStatus>> status() {
+        return JsonVO.success(reconcileService.warehouseStatus());
     }
 }

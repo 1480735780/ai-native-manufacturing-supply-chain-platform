@@ -778,6 +778,13 @@
 - join 键已验证：`md_goods.shp_bian_ma = wv_stock.goods_id` 命中 6 行，`id = goods_id` 命中 0 行 ⇒ mapper join 正确；三列非数字行均为 0 ⇒ 不是脏数据。
 - 口径冲突已登记 **A9**：文档 §6.6「命中即冻结关联储位/托盘/批次」vs F-046 行为文本「单位换算不一致只出修复单」，代码现状是整仓冻结 ⇒ 会签前不得单方面改代码。
 - 诊断工具 `harness/tools/reconcile_unit_probe.py`（只读，`--json`）：退出码 0 = 抓到数据、1 = 连接/查询失败；`baseUnit` 必须取 `v.base_unit`（`md_goods` 没有该列，写错会报 1054 Unknown column）。
+### 对账状态可见性（F-081，2026-12-02）
+
+- `GET /stock/s1/reconcile/status`（j6，只读，类级 `@ResourcePermission(s1_sup)`、无 `@S1HardAuthorize`）返回 `warehouseCode/reconcileStatus/balanceRows/lastUpdatedAt/frozen`。
+- `frozen` 只认 `DRIFT_FROZEN`（与 `S1LedgerService` 守卫同源）；`UNFREEZE_PENDING/VERIFYING` 仍可写，**不得**标成冻结。
+- 冻结按仓整体生效：一条 `freezeWarehouse` UPDATE 覆盖该仓所有余额行，故按 `(warehouse_code, reconcile_status)` 分组才能看出影响范围。
+- **R7（新）**：`zo_wms` 里 `s1_stock_lot_balance` 不存在（`table_exists=0`，`1146 Table ... doesn't exist`）⇒ M2 账本表从未在该库落地；F-046 的 IT 用临时 schema 自建 DDL，故此前未暴露。责任方 DBA/部署方。
+- 推论：A8（7 天影子满窗）不能只靠等时间，需先让账本/对账表在该库存在，否则影子观测与对账都无数据可观测。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。

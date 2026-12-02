@@ -130,6 +130,19 @@ public interface S1ReconcileMapper {
     int countBalanceRows(@Param("warehouseCode") String warehouseCode);
 
     /**
+     * 全仓对账状态概况：按 (仓库, 对账状态) 分组，给出覆盖行数与最后更新时间。
+     * 只读，供运维判断「哪个仓被冻结了」——冻结是按仓整体生效的，看单个仓库的
+     * {@link #selectReconcileStatuses} 只能知道状态名，看不出影响范围。
+     */
+    @Select("SELECT warehouse_code AS warehouseCode, reconcile_status AS reconcileStatus, "
+            + "COUNT(*) AS balanceRows, "
+            + "DATE_FORMAT(MAX(updated_at), '%Y-%m-%d %H:%i:%s') AS lastUpdatedAt "
+            + "FROM s1_stock_lot_balance "
+            + "GROUP BY warehouse_code, reconcile_status "
+            + "ORDER BY warehouse_code, reconcile_status")
+    List<S1ReconcileWarehouseStatus> selectWarehouseStatus();
+
+    /**
      * 冻结该仓全部余额行。已经冻结的行不再重复改（版本号不白涨）。
      * 解冻中间态的行会被打回冻结态——漂移回来了就还没资格解冻。
      */

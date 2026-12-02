@@ -20,6 +20,7 @@
 | **R6** | `md_om_sta_whitelist` 只有草案、未建表；`S1DeductLedgerHook` 用常量桶兜底 | F-047 前：表不存在、常量桶 1 条 ALLOW + 6 条 DENY；**2026-12-01 复核：dev `zo_wms` 里该表仍不存在**（本仓只交迁移脚本，无自动执行入口），故线上实际走的仍是常量兜底 | 本仓（已闭环）+ 业务方（维护枚举） | 已改为「查表 → 表空/不可读回退常量桶」。种子 7 行与常量桶逐字一致，**行为不变** | 表存在 + 种子 7 行 + `S1OmStaWhitelistMySqlIT` 9 个用例全绿（临时 schema 内已验） | **已闭环（表侧）；枚举扩充与建表执行待业务** |
 | **货值口径** | `md_goods.unit_cost_ref` 列不存在 | 真库 54 列实测无该列 | 主数据 + 业务方 | 货值类计算只能吃 0/空，不得参与冻结判定与门槛判定（否则账本会被无知价误冻） | 列存在、有初始值、来源口径书面确认 | **未闭环** |
 | **渠道映射装载** | `s1_channel_mapping` **在真库根本不存在**（迁移件从未执行）；即使在，也是 0 行且 Python/Java 均无引用 | 2026-12-01 门禁工具实测：`zo_wms` 里 `s1%` 表只有 `s1_exec_grant_used`，`s1_channel_mapping` / `md_om_sta_whitelist` 均不存在；`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md` 是外发清单，未回收 | 业务方（规则集）+ DBA（执行迁移）+ 本仓（门禁） | 所有单据渠道 = `UNKNOWN`；初版导入门禁（一致率 ≥95%、`UNMAPPED` ≤10%）已可执行但**当前结论是 `BLOCKED`**（见 §7） | 迁移执行 + 规则集回收并装载；§3 的 4 条覆盖率 SQL 全部达标 | **未闭环（阻塞 M3 硬预留）** |
+| **R7（F-081 新增）** | **M2 账本表未落地**：`s1_stock_lot_balance` 在 `zo_wms` 里不存在 | 2026-12-02 实测 `information_schema.TABLES` → `table_exists = 0`；直接 `SELECT ... FROM s1_stock_lot_balance` 报 `(1146, "Table 'zo_wms.s1_stock_lot_balance' doesn't exist")`。同类：`s1_stock_reservation_ledger`、`migrate_s1_m3_exec_safety.sql` 里建的幂等/执行表也只在测试临时 schema 里存在 | DBA / 部署方（本仓只交迁移脚本，无自动执行入口） | **对账作业与账本写点在真实 `zo_wms` 上无法运行**；`GET /stock/s1/reconcile/status` 会以 500 暴露该错误（这是有意的 fail-loud，不是隐藏） | 5 个 `migrate_s1_*.sql` 在 `zo_wms` 全部执行成功，且 `./init.sh --s1-gates` 的冻结状态查询返回行而非 1146 | **未闭环（阻塞影子窗口与 M3 前置的可运行验证）** |
 
 ## 2. R6 的闭环记录（本仓唯一可复核项）
 
