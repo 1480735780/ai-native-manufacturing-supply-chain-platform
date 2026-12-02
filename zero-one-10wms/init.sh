@@ -488,7 +488,7 @@ check_java_test() {
 #   S1OutsourceCallServiceTest（wms-j7）锁死 M3 首个真实写端点的四类边界：票据为空或范围不一致一律 403、
 	#   开关关闭时一行都不写（dry_run 仍算费用与单号）、撞 uk_outsource_exec 转不可重试终态失败、
 	#   补偿三条分支（撤销 / 已撤销按幂等成功且 executed=false / 其它状态 NOT_CANCELLABLE）。
-	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,LoadCheckServiceImplDeductTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,S1BackfillServiceTest,S1LedgerFrozenGuardTest,S1ReconcileServiceTest,S1ReconcileWarehouseStatusTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest,S1DeductLedgerHookTest,S1OmStaWhitelistResolverTest,S1IdempotencyLookupServiceTest,S1OutboxRetryPolicyTest,S1OutboxServiceTest,S1OutboxWorkerTest,S1OutsourceCallServiceTest,S1OutboxAuthorizationWiringTest,S1ReleaseLedgerHookTest,S1TtlReleaseServiceTest,S1CustomerNoticeServiceTest,S1TtlPromoLockServiceTest,S1TtlRestoreServiceTest,S1OwnerClearanceNoticeServiceTest,S1PromoLockConservationTest,S1GrayClearanceTransferServiceTest"
+	local test_filter="AgentServiceTokenTest,DaycheckSortContractTest,NoUpMapperXmlTest,NoUpPageContractTest,NoUpPageServiceTest,NoUpPageResourceRoleSeedTest,YichangDownMapperXmlTest,YichangDownPageContractTest,YichangDownPageServiceTest,YichangDownDownloadIsolationTest,TemperatureMapperXmlTest,F016InspectionResourceRoleSeedTest,AgentSharedSourceResourceRoleSeedTest,DelayServiceSortTest,DelayControllerSortTest,PendSnapshotContractTest,PendSnapshotResourceRoleSeedTest,GatewayAccessFilterTest,TokenExtendsValidateImplTest,S1CanonicalJsonTest,S1OpsStateEventWriterTest,S1HardAuthorizeAspectTest,S1ExecGrantVerifierTest,S1ExecGrantReplayGuardTest,S1ExecGrantAspectTest,S1OutboundOpsServiceTest,S1ServiceTokenGuardTest,S1GrayHoldEndpointTest,LoadCheckAuthorizationTest,LoadCheckServiceImplDeductTest,WmToDownGoodsServiceImplDownPickTest,WmToDownGoodsSelectPageTest,S1LotTrustAggregatorTest,S1BackfillServiceTest,S1LedgerFrozenGuardTest,S1ReconcileServiceTest,S1ReconcileWarehouseStatusTest,GoodsContractTest,S1ExecGrantRotationTest,S1LedgerPostingTest,S1LedgerServiceTest,S1LedgerMapperSqlTest,S1PutawayLedgerHookTest,S1AllocateLedgerHookTest,S1TransferLedgerHookTest,S1DeductLedgerHookTest,S1OmStaWhitelistResolverTest,S1IdempotencyLookupServiceTest,S1OutboxRetryPolicyTest,S1OutboxServiceTest,S1OutboxWorkerTest,S1OutsourceCallServiceTest,S1OutboxAuthorizationWiringTest,S1ReleaseLedgerHookTest,S1TtlReleaseServiceTest,S1CustomerNoticeServiceTest,S1TtlPromoLockServiceTest,S1TtlRestoreServiceTest,S1OwnerClearanceNoticeServiceTest,S1PromoLockConservationTest,S1GrayClearanceTransferServiceTest,S1IdempotencyExceptionAdviceTest"
 
 	# F-016 v0.2.1: 运行前清除上次残留的 Surefire XML，防止本次被过滤掉的测试类
 	# 借用旧报告制造「假通过」。只触及 wms-java 下 target/surefire-reports/*.xml。
@@ -547,6 +547,7 @@ check_java_test() {
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerFrozenGuardTest.txt \
 		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1ReconcileServiceTest.txt \
     "$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1ReconcileWarehouseStatusTest.txt \
+		"$ROOT/wms-java/wms-j6-stockln/target/surefire-reports/"*S1IdempotencyExceptionAdviceTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerPostingTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerServiceTest.txt \
 		"$ROOT/wms-java/wms-common/target/surefire-reports/"*S1LedgerMapperSqlTest.txt \
@@ -591,7 +592,7 @@ check_java_test() {
 	done
 	rm -f "$marker"
 	if [ "$missing" = 0 ]; then
-		ok "已确认巡检前置 61 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
+		ok "已确认巡检前置 62 个 Java 测试类全部实际执行（surefire 报告非 0 tests 且 Skipped=0）"
 	else
 		fail "巡检前置 Java 测试执行记录不完整（surefire 报告缺失、0 tests 或被跳过）"
 	fi

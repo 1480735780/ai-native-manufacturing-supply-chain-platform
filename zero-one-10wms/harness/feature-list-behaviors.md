@@ -386,3 +386,11 @@ PG 服务库 `wms_agent` 连不上（R8）。
 - 边界：纯库模块（`wms-common`）不参与判定（它的扫描范围由使用方决定）；
   只认 `@ComponentScan` 字面量，改走 `spring.factories` 装配会误报缺口。
 - 现状：j2 靠 `MsgmwApplication`、j6/j7 靠各自 `config/ComponentInit.java`，三个模块均有依据。
+
+## F-087 j6 幂等查询端点异常语义
+
+- 用户可见行为：`/stock/s1/idempotency/**` 查询在键为空/超长时返回 400，
+  在幂等表未迁移时返回 503；不再与「服务内部错误」混成同一个答案。
+- 边界：只覆盖 j6 的 `S1IdempotencyController`；j7 / j2 的同类端点未动。
+- 一致性：与 j7 `S1ExceptionAdvice` 的 400/409/503 语义对齐，三服务不再各说一套。
+- 未验证：未跑真 HTTP 链路；`DataAccessException` 仍走 j6 兜底（HTTP 200 + 错误码）。

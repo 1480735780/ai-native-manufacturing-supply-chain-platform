@@ -821,6 +821,23 @@
 - `harness/tools/s1_write_guard.py` 现同时判两件事，退出码 1 覆盖「缺注解」与「装配缺口」两种失败。
 - 工具单测总数基线：`harness/tools/tests` **174 passed**。
 
+### j6 幂等端点异常语义（F-087，2026-12-02 09:3x~09:5x）
+
+- `S1M3ExceptionAdvice` 用 `assignableTypes` 只挂 4 个 M3 控制器（`S1TtlReleaseController` / 
+  `S1TtlPromoLockController` / `S1TtlRestoreController` / `S1GrayClearanceTransferController`），
+  **`S1IdempotencyController` 不在其中**；j6 的 `stockln/config/GlobalExceptionHandler` 只有 `Exception` 兜底 ⇒ 
+  幂等端点的参数错（400）与表未迁移（503）原本都退化成「服务出错」。
+- `S1IdempotencyUnavailableException extends RuntimeException`，不是 `S1UnavailableException` 的子类，
+  因此别处针对后者的 advice 接不住它，必须显式加处理器。
+- j6 没有 `spring-boot-starter-test`（pom 只有 starter-web / wms-common / wms-apis / mybatis-plus / druid / mysql / mapstruct），
+  断言 HTTP 状态码若沿用 j7 的 `HttpServletResponse` 写法就得引入 `MockHttpServletResponse`；本片改用
+  `ResponseEntity` 返回状态码 + body，测试直接断言，不新增测试依赖。
+- `JsonVO` 在 `wms-domain/src/main/java/com/zeroone/star/project/vo/JsonVO.java`（不在 wms-common / wms-apis），
+  `@Data` + `create(T data, int code, String message)`；`getCode()` / `getMessage()` 由 Lombok 生成。
+- `@RestControllerAdvice` 的 `assignableTypes` 与 `basePackages` 互斥；写错成后者会把整包端点的 500 行为一起改掉。
+- 测试里出现 `Caused by: java.lang.IllegalStateException: table missing` 是 503 用例故意触发的 `LOGGER.error` 堆栈，
+  **判据看 surefire 的 `Tests run: 5, Failures: 0, Errors: 0`**。
+- `mvn` 收尾只看 `Tests run:` 汇总行与 `BUILD SUCCESS`；`-q` 会把它们一起吞掉，排障时不要加 `-q`。
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
