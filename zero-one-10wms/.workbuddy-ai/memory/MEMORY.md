@@ -912,6 +912,11 @@
 - 还没接的：`agent_s1_capability_switches.execution_mode` 跨库读取、`app/s1/policy_guard.py` 的生产调用点、前端与逐动作评审卡不展示 mode。
 - j7 模块测试：`mvn -o -pl wms-j7-outgoodsmanage -am -DskipTests=false test` → 204 tests。
 
+### feature_list.json 的排版约束（F-098 踩坑）
+
+- `zero-one-10wms/feature_list.json` 必须**一条功能占一行**。用 `json.dumps(..., indent=2)` 整体重写会把 98 条膨胀到 37.6 KB，直接越过 `init.sh` 的 30720 字节上限。
+- 需要重排时用 `.dsh-scratch/compact_feature_list.py`：顶层键一行一个、`features` 数组里每条 `json.dumps(..., separators=(", ", ": "))` 单行，写完再 `json.loads` 自检。当前 98 条 / 30153 字节 / 110 行，余量只有约 565 字节，加新功能前先外置正文。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
