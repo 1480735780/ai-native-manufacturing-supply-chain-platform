@@ -109,6 +109,17 @@ s1:
       max-attempts: 5
       jitter-ratio: 0.1
       owner-prefix: s1-outbox
+    # Outbound send port (S1NoticeSender). mode=noop keeps the no-op sender:
+    # nothing is sent and rows go to MANUAL_CHECK instead of pretending success.
+    # mode=http calls wms-j2-message POST /message/s1/send on base-url.
+    sender:
+      mode: noop
+      base-url: ""
+      sms-recipient-fields: [phone, mobile, tel]
+      mail-recipient-fields: [email, mail, to]
+      service-token: ""
+      connect-timeout-ms: 2000
+      read-timeout-ms: 5000
   m3:
     write-enabled: false
     # Per-action live allow list. Empty => every action stays dry_run even if

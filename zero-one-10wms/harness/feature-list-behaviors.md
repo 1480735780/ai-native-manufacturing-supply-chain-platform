@@ -467,3 +467,10 @@ PG 服务库 `wms_agent` 连不上（R8）。
 ## F-101 S1 通知真实发信出口
 
 配置 `s1.notice.sms-sign` 后，`POST /message/s1/send` 能用短信或邮件真的把一条 S1 通知发出去：请求错误立刻 400；未配签名或 provider 返回失败一律 503，让 outbox 按自己的退避重试；成功回执同时带本仓的 `providerReqId` 与 provider 的流水号，方便对账。
+
+## F-102 S1 发信端口落地
+
+配置 `s1.notice.sender.mode=http` 后，outbox 的行会被真正发出去：短信从 payload 的
+`phone`/`mobile`/`tel` 取收件人，邮件从 `email`/`mail`/`to` 取；拿不到收件人直接判永久失败
+（不重试），对端 4xx 判永久失败、5xx 与连接失败判可重试、读超时判不可判定并转人工裁决。
+`mode=noop`（默认）时行为与原来完全一致：不发送，行停在 MANUAL_CHECK。

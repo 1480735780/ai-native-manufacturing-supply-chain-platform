@@ -32,7 +32,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 PREFIX = "s1"
-BEAN_PREFIX_RE = re.compile(r'@ConfigurationProperties\(\s*prefix\s*=\s*"([^"]+)"')
+# 两种写法都要认：@ConfigurationProperties(prefix = "s1.x") 与 @ConfigurationProperties("s1.x")。
+BEAN_PREFIX_RE = re.compile(r'@ConfigurationProperties\(\s*(?:prefix\s*=\s*)?"([^"]+)"')
 # 任意 ${s1.x.y:default} 占位符都算绑定点：@Value 只是最常见的一种，
 # @Scheduled(cron = "${s1.reconcile.cron:0 5 * * * ?}") 同样会读配置。
 VALUE_RE = re.compile(r"\$\{(s1\.[A-Za-z0-9_.\-]+)(?::[^}]*)?\}")

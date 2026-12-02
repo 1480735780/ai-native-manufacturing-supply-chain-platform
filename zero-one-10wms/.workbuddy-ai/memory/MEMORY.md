@@ -942,6 +942,14 @@
 - `nacos-config/system.yaml` 里 `s1.notice` 已同时承载 `worker.*` 与 `sms-sign`，**不要**再加第二个 `notice:` 块——YAML 重复键会让前一个块整体被覆盖。
 - `init.sh --java-test` 有两个必改点：`local modules=`（不加模块则测试根本没跑）与 surefire 报告路径列表（插入行必须以 ` \` 结尾，否则语法错误）；计数文案在 `ok "已确认巡检前置 N 个 Java 测试类…"`。
 
+### S1 发信端口（F-102，2026-12-02 13:3x）
+
+- `S1NoticeSender` 有两个实现：`S1NoopNoticeSender`（`@ConditionalOnMissingBean`，恒返回 UNKNOWN）与 `S1HttpNoticeSender`（`@ConditionalOnProperty(s1.notice.sender.mode=http)`，带 `@Primary`）。默认 noop，行为与以前完全一致。
+- 收件人只能从 `payload_json` 取：短信键 `phone/mobile/tel`、邮件键 `email/mail/to`，按顺序取第一个非空。**代码不再猜键名**，键名由配置声明。
+- 失败四分类是状态机的输入，不是日志级别：无收件人/未知通道/payload 非法/对端 4xx = PERMANENT；5xx 与连接失败 = RETRYABLE；**读超时 = UNKNOWN（转 MANUAL_CHECK）**。
+- `s1_config_parity.py` 的 `BEAN_PREFIX_RE` 已兼容 `@ConfigurationProperties("s1.x")` 与 `prefix = "s1.x"` 两种写法；此前只认后者，会把合法绑定判成 EXTRA。
+- `feature_list.json` 已去掉 50 条"evidence 与 evidence_file 完全重复"的字段（省 1450 字符），新条目统一用 `verification` 摘要 + `evidence_file`。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
