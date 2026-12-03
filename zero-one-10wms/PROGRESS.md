@@ -67,7 +67,7 @@
 - `WmUpTaskRepository` 原生 JDBC + `DataSourceUtils`：建任务靠唯一键撞键后回读，不先查后插；上架数量只增不减，命中 0 行必须区分版本冲突与超量（409 `UP_TASK_OVER_SHELVED`，首版写错被真库用例抓出）；`UpTaskStatusTest` + `WmUpTaskMySqlIT` **20 passed**，证据 `harness/evidence/F-115.md`。
 - **未验证**：跃迁表未签署、HTTP 层未接、并发未压测、Stale 未接调度、历史异常分流 SQL 未实现；7 读口顺延 F-116。
 
-## 本轮 S2 读口：登记、失效与净余量口径（F-116~F-120，2026-12-03 10:1x~12:4x）
+## 本轮 S2 读口与异常分流（F-116~F-124，2026-12-03 10:1x~13:5x）
 
 - 「7 读口」在文档里只有口径没有名单：按代码枚举实为 9 个（4 待办 + 4 上架下架统计 + 1 费用），登记表 `S2DashboardReadPort` 把路径/键/是否被 00:01 定时任务预热钉死，`s2_read_ports.py` 与代码逐键对账。
 - 失效器经 `DashboardCacheEvictor` 接口隔离 Redis 依赖（j6/j7 无 spring-data-redis，直接 mock 实现类会 `NoClassDefFoundError`）；上架 `batchShelf`、待上架删除/改量/改储位/改日期、下架改量/硬删/删任务均只在 `affectedRows>0` 时于提交后失效。
@@ -76,6 +76,8 @@
 - 真实 Redis 端到端（F-119）：`S2DashboardEvictorRedisIT` 连 dev Redis（需 AUTH，密码走系统属性不落库）5 例全绿——删对 8 键、不误删同前缀键、二次调用返 0、`afterCommit` 前不删；F-116 的「真实 Redis 未验证」边界就此关闭。
 - 待办四口口径登记（F-120）：待收货取 `wm_im_notice_i.bin_pre='N'`，**在 S1 视图里没有对照**（通知单不是实物账）；`bin_sta` 跨表不同义（`wm_in_qm_i` 的 N=待上架，`wm_om_qm_i` 的 N=拣货中、I=待拣货）；账本视图按 `bin_id` 联接 `md_bin` 会**整行滤掉**占用——dev 4 行夹具在首页算 119 件、账本可见 0 行，`s2_todo_ports.py` 连跑两次结果稳定（退出码 2 即「判定为漂移」）。
 - M0b 库位预占代码侧预研（F-121）：`wm_bin_reservation` 26 列，活跃位唯一性交给 STORED 生成列 `active_flag`（终态为 NULL，不参与唯一键比较，故释放后可再占）；回收按 `reservation_kind` 选列（隔离/移库等待只看 `max_hold_until`）；离线 16 + 真库 12 全绿，**未接线**（M2 口径未签）。
+- 历史待上架异常分流（F-122）：按用户给定口径落三类判定——关联键 `COALESCE(NULLIF(TRIM(wm_to_up_id),''), NULLIF(TRIM(order_id_i),'')) = q.id`（禁按 `cus_code+bin_id` 聚合）、基数无效即短路、`bin_sta='Y'` 的「量对不上」与「超量」允许共存；写入 `INSERT IGNORE` + 带 `resolved_flag=0` 守卫的 `UPDATE ... JOIN`，**已人工裁定行的指标一并冻结**。真库 11 例全绿；dev 两表基数/关联键全空，只能靠夹具验证。证据 `harness/evidence/F-122.md`。
+- 读口登记一致性检查（F-124）：把「8 读口 / 9 键」钉成一条可跑检查（枚举 9 项 = 常量 9 个、上架域 8 个、待办四口齐备、文档出现「8 读口」且未说明的「7 读口」不得复活），工具 9 例 + 真仓库断言全绿。证据 `harness/evidence/F-124.md`。
 
 ## 历史轮次（正文已外置）
 
