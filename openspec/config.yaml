@@ -1,0 +1,63 @@
+schema: spec-driven
+
+context: |
+  Language: zh
+  All artifacts must be written in zh.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  ## 项目背景（AIWMSproject / zero-one-10wms）
+
+  仓储管理系统（WMS）。业务代码全部在 `zero-one-10wms/`，四栈并存：
+  - Java（Spring Cloud Alibaba / Spring Boot 2.3 / MyBatis-Plus）：`wms-java/`，22 模块（gateway / login / oauth2 + j1~j8 业务）
+  - C++（oatpp / CMake）：`wms-cpp/`，c1~c8 业务 + lib-*
+  - Vue3（Vite / Element Plus / Pinia）：`wms-frontend/`
+  - Python 3.14 FastAPI（WMS 问数 / 巡检 / S1~S2 Agent）：`wms-agent/`
+  - 存储：MySQL、PostgreSQL（Agent 库 `ragent`）、Redis、Nacos、RocketMQ
+
+  ## 唯一事实源分工（禁止双写）
+
+  - 功能状态、验证步骤、证据指针：`zero-one-10wms/feature_list.json`（唯一事实源）；证据正文在 `harness/evidence/<F-ID>.md`
+  - 当前状态 / 阻塞 / 下一步：`zero-one-10wms/PROGRESS.md`（≤80 行热路径）
+  - 稳定事实与决策：`zero-one-10wms/.workbuddy-ai/memory/MEMORY.md`
+  - 项目已有计划文档：父仓库《差距分析与补齐规划》与 `zero-one-10wms/documents/01、项目计划/`
+  - `openspec/specs/` 只记**增量**：不重复抄写已有计划文档全文，不回头为已完成实现补 spec；
+    一个变更归档后，只把该变更新引入或修改的能力写成 delta，并与 `feature_list.json` 的 F-ID 互相引用（变更名或 proposal 里写明 F-ID）
+
+  ## 工程约束（摘自 AGENTS.md，以 AGENTS.md 原文为准）
+
+  - 单仓模式：只在父仓库提交；`zero-one-10wms` 是普通目录树，禁止恢复 gitlink
+  - 提交只用 `git add -- <明确文件路径>`；禁止 `git add .` / `git add -A`
+  - 用户既有改动一律视为 baseline：不覆盖、不 stash、不 checkout 丢弃
+  - C++ 变更须经 MSVC + CMake + Ninja 编译链接验证；运行时未验时记 `static_pass` + `runtime_unverified`，不得简写为「通过」
+  - 资金、库存过账、PLC 指令、权限边界的改动必须有运行时或端到端证据
+  - 检索护栏：只定向扫 `wms-java/`、`wms-cpp/`、`wms-frontend/src/`、`wms-agent/app/`、`wms-agent/tests/`；
+    禁止对仓根或 `wms-agent/` 执行无过滤的递归列举 / grep（`.venv`、`node_modules` 等约 54 万文件）
+  - 进入某个栈之前必须先读该栈的局部 `AGENTS.md`
+
+  ## OpenSpec 在本项目的用法
+
+  - 从**下一个未开始的功能**起步，不为已完成的实现补 spec
+  - 一个变更对应 `feature_list.json` 中的一个或一组 F-ID；apply 阶段完成时同步更新 `feature_list.json` 与 `PROGRESS.md`，archive 只归档 OpenSpec 自身产物
+  - 生成变更目录名时使用 `feature-<F-ID>-<短名>` 形式，便于与证据文件对应
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

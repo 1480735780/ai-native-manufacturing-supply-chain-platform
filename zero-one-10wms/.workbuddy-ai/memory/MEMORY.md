@@ -1022,6 +1022,15 @@
 - 计划任务入口 `harness/tools/shadow_daily.py` 必须透传 `--dsn`（缺省 `WMS_AGENT_DB_URL` → 本机 `arg` 库 `ragent`），否则每天都会因 `checked=false` 判不可用。
 - **编号冲突教训**：工作区有多条并行工作流时，`feature_list.json` 与 `harness/evidence/F-0xx.md` 是共享资源；登记前必须先 `grep` 一遍已用编号，写完立刻登记，别先写证据后补登记（本次 F-111 被 S2-Pre 审计占用，本片改号 F-112）。
 
+### OpenSpec 接入（2026-12-03）
+
+- CLI：`openspec` 2.2.0，在 PATH 上（`D:\DownloadPackage\openspec\openspec.ps1`）；升级用 `npm install -g --prefix "D:\DownloadPackage\openspec" @fission-ai/openspec@latest` 后再在项目里 `openspec update` 刷新 skills。
+- 项目接入产物（父仓库根，随 Git 走）：`openspec/config.yaml`（`schema: spec-driven`，`context` 里写了项目背景 / 事实源分工 / 工程约束）、`openspec/specs/`、`openspec/changes/archive/`、`.agents/skills/openspec*`（7 个 skill，marker `.agents/skills/.openspec-target` = `agents`）。业务目录 `zero-one-10wms/` 内**没有** openspec 产物，保持「父根只放项目级文档与 harness」的目录职责。
+- `openspec config get <key>` 只读全局配置、不读项目 `config.yaml`，对 `schema`/`context` 返回空且退出码 1——这是预期行为，不是配置损坏；项目配置是否合法用 CLI 自带的 `yaml` 包解析验证。
+- 事实源分工（已写入 `openspec/config.yaml`）：`feature_list.json` 管功能状态与证据指针，`PROGRESS.md` 管当前状态，`openspec/specs/` **只记增量**，不回头为已完成实现补 spec；变更目录命名 `feature-<F-ID>-<短名>`，与 F-ID 互引。
+- DSH 会自动发现 `.agents/skills/` 下的 skill（接入后 `openspec-propose` 等直接出现在会话技能目录）；WorkBuddy 需要把 `.agents/skills/openspec-*` 复制或链接到 `.workbuddy-ai/skills/` 才会出现斜杠命令。
+- 沙箱限制：DSH 文件沙箱下 Git Bash 无法启动（`couldn't create signal pipe, Win32 error 5`），`./init.sh` 系列命令需在用户自己的终端执行；PowerShell 里 `Get-ChildItem -Recurse` 必须限定到明确子目录，否则会撞上 `.pytest_cache` / `node_modules` 权限与体量护栏。
+
 ## 不要写入本文件
 
 - 临时命令、工具日志、一次性推理过程。
