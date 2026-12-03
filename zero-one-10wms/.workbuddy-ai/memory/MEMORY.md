@@ -541,7 +541,7 @@
 - `agent_s1_execution_steps` 目前**无写入方**（Saga 未实现），`COMPENSATING` 也**无产生者**（`/compensate` 未实现）；本片对象在生产里是空集，属"前置件"的必然位置。
 - 新增只读上游路径必须登记进 `tests/test_s1_axis4_shadow.py` 的 `allowed` 白名单（该测试按正则扫 `app/s1/*.py` 的 `/stock|/outbound|/om|/zc-check` 路径）。
 - 改 `.py` 用 PowerShell `Insert` 必须显式补 `\n`：here-string 不含末尾换行，会把下一个字段粘成 `)    service_warehouse: …` 并让 pytest 收集期报 `SyntaxError`（本次 42 errors）。
-- 跑全量 Python 必须带 `WMS_AGENT_TEST_DB_URL=postgresql://postgres:123456@127.0.0.1:5432/wms_agent_scan_test`；不设会让 `test_s1_guard_runtime.py`/`test_s1_audit_pg.py` 的 fixture 直接 `pytest.fail`。取汇总用 `-o addopts='' -q`。
+- 跑全量 Python 必须带 `WMS_AGENT_TEST_DB_URL`（独立测试库 `wms_agent_scan_test`，口令取**用户级环境变量**，明文不入库、不入本文件）；不设会让 `test_s1_guard_runtime.py`/`test_s1_audit_pg.py` 的 fixture 直接 `pytest.fail`。取汇总用 `-o addopts='' -q`。
 
 ### M3 首个真实写端点：外包派工（F-052，2026-12-01 23:4x~2026-12-02 00:1x）
 
@@ -591,7 +591,7 @@
 - 已收敛的执行再对账是空操作（`scanned==0`）；`resume_block_reason(COMPENSATED)` 非空、`(PARTIAL_FAILED)` 为空。
 - `feature_list.json` 体积治理第二轮：全部功能的 `user_visible_behavior` 正文外置到 `harness/feature-list-behaviors.md`（按 `## F-0xx` 分节），JSON 内留 `behavior_ref`；30557 → 20307 字节。第一轮外置的是 `_template` / `priority_rule` / `source_of_truth` → `harness/feature-list-rules.md`。
 - `feature_list.json` 当前 56 条 / 20612 字节 / 上限 30720；新增功能的脚本模板见 `.dsh-scratch/add_feature_f056.js`（rules 逐键一行、features 一条一行、按 priority 排序、可重复执行）。
-- 全量 Python 套件基线 **1019 passed / 12 skipped**（234.90 s，需 `WMS_AGENT_TEST_DB_URL=postgresql://postgres:123456@127.0.0.1:5432/wms_agent_scan_test`）。
+- 全量 Python 套件基线 **1019 passed / 12 skipped**（234.90 s，需 `WMS_AGENT_TEST_DB_URL` 指向 `wms_agent_scan_test`，口令只来自用户级环境变量）。
 - `./init.sh --agent` 在没导出上面的 DSN 时会 FAIL：`tests/test_s1_audit_pg.py`（8）与 `tests/test_s1_guard_runtime.py`（3）用 `pytest.fail` 而不是 skip，共 11 个 ERROR。这是**有意的护栏**（PG 测试不许静默跳过），不要改成 skip。
 
 ### 协议测试 4：Outbox 崩溃与人工恢复（F-057，2026-12-02 02:2x~02:4x）
