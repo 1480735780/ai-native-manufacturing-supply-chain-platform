@@ -143,7 +143,7 @@ class S2AcceptanceFoundationTest {
 
         AcceptanceCriterion lte = criteriaParser.parse("≤-18℃").criteria().get(0);
         assertEquals(AcceptanceCriterion.Operator.LTE, lte.operator());
-        assertEquals(0, new BigDecimal("-18").compareTo(lte.lower()));
+        assertEquals(0, new BigDecimal("-18").compareTo(lte.upper()));
 
         AcceptanceCriterion below = criteriaParser.parse("25℃以下").criteria().get(0);
         assertEquals(AcceptanceCriterion.Operator.LTE, below.operator());
@@ -188,6 +188,38 @@ class S2AcceptanceFoundationTest {
         AcceptanceCriteria reversed = criteriaParser.parse("8~2℃");
         assertTrue(reversed.isDataMissing());
         assertEquals(1, reversed.unparsed().size());
+    }
+
+    @Test
+    @DisplayName("ASCII 比较符与无实义修饰词都能整段解析")
+    void asciiOperatorsAndNeutralFillersParse() {
+        AcceptanceCriteria ascii = criteriaParser.parse("温度<=-18℃");
+        assertEquals(1, ascii.criteria().size());
+        assertEquals(AcceptanceCriterion.Operator.LTE, ascii.criteria().get(0).operator());
+        assertEquals(0, new BigDecimal("-18").compareTo(ascii.criteria().get(0).upper()));
+
+        AcceptanceCriteria gte = criteriaParser.parse("要求 >= 2℃");
+        assertEquals(AcceptanceCriterion.Operator.GTE, gte.criteria().get(0).operator());
+        assertEquals(0, new BigDecimal("2").compareTo(gte.criteria().get(0).lower()));
+
+        AcceptanceCriteria neutral = criteriaParser.parse("2~8℃冷藏");
+        assertFalse(neutral.isDataMissing());
+        assertEquals(1, neutral.criteria().size());
+    }
+
+    @Test
+    @DisplayName("命中片段之外还有实质文本时整段判不可解析（不允许 find 静默吞掉后半段）")
+    void trailingTextOutsideMatchIsRejected() {
+        AcceptanceCriteria mixedTemp = criteriaParser.parse("2~8℃且不可倒置");
+        assertTrue(mixedTemp.isDataMissing());
+        assertEquals(1, mixedTemp.unparsed().size());
+        assertEquals(0, mixedTemp.criteria().size());
+
+        AcceptanceCriteria mixedShelf = criteriaParser.parse("保质期≥6个月并附合格证");
+        assertTrue(mixedShelf.isDataMissing());
+
+        AcceptanceCriteria twoRanges = criteriaParser.parse("2~8℃至-18℃");
+        assertTrue(twoRanges.isDataMissing());
     }
 
     @Test

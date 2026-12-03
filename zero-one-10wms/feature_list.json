@@ -127,6 +127,7 @@
     {"id": "F-122", "area": "ai-agent", "title": "S2 历史待上架异常分流：三类判定与幂等 upsert", "status": "passing", "verification": "见 harness/evidence/F-122.md §5（真库 11 例）", "evidence_file": "harness/evidence/F-122.md", "notes": "关联键只用 id，禁止 cus_code+bin_id 聚合；基数无效短路；已裁定行指标冻结"},
     {"id": "F-124", "area": "ai-agent", "title": "S2 读口登记一致性检查（7 读口验收支撑）", "status": "passing", "verification": "见 harness/evidence/F-124.md §4（工具 9 例 + 真仓库断言）", "evidence_file": "harness/evidence/F-124.md", "notes": "枚举 9 项/常量 9 键/上架域 8，文档未说明的「7 读口」即失败"},
     {"id": "F-125", "area": "ai-agent", "title": "S2-M0a 底座：策略快照、单位归一与验收条件解析", "status": "passing", "verification_level": "unit_pass", "evidence_file": "harness/evidence/F-125.md"},
-    {"id": "F-126", "area": "wms-cpp", "title": "修复 C++ 下架改量写口缺闭合反引号", "status": "passing", "verification_level": "static_pass", "evidence_file": "harness/evidence/F-126.md", "notes": "MSVC+CMake+Ninja 编译链接通过；运行时未验（runtime_unverified）"}
+    {"id": "F-126", "area": "wms-cpp", "title": "修复 C++ 下架改量写口缺闭合反引号", "status": "passing", "verification_level": "static_pass", "evidence_file": "harness/evidence/F-126.md", "notes": "MSVC+CMake+Ninja 编译链接通过；运行时未验（runtime_unverified）"},
+    {"id": "F-127", "area": "ai-agent", "title": "S2 验收决策引擎与两张验收主表", "status": "passing", "verification_level": "unit_pass", "verification": "26 离线 + 6 真库（s2_acc_it）", "evidence_file": "harness/evidence/F-127.md", "notes": "B-00~B-07 按 PRD v1.1 §7.2 顺序首命中；策略数值全部入参注入；未接 doAccept"}
   ]
 }
