@@ -18,7 +18,7 @@
 | **目标行业画像** | **电商快消仓**（大促波峰、平台允收期、温层合规、库内周转压力） |
 | **核心治理范式** | 三层分工（硬约束直通 / 常规打分直通 / 灰区参谋提案）× 五条工程化硬边界 |
 | **代码核验基线** | 当前工作区父仓库 HEAD `56b8b04`：`zero-one-10wms/documents/02、项目需求/数据库/zowms.sql`、`zowms_views.sql`、`wms-java/wms-j6-stockln`、`wms-java/wms-j7-outgoodsmanage`、`wms-java/wms-j3-daycheck`、`wms-cpp/wms-c3-kuneiguanli` |
-| **关联文档** | S1 PRD；《S1 代码实施设计文档 v2.3-rc1》§6.6 附录 F（M2 权威库存账本草案）；ADR-018（版本化策略配置 + 快照）；[S2 代码实施设计文档 v2.1（终稿）](../implement/S2_入库预约与智能上架Agent_代码实施设计文档_v2.1.md) |
+| **关联文档** | S1 PRD；《S1 代码实施设计文档 v2.3-rc1》§6.6 附录 F（M2 权威库存账本草案）；ADR-018（版本化策略配置 + 快照）；[S2 代码实施设计文档 v2.2（终稿）](../implement/S2_入库预约与智能上架Agent_代码实施设计文档_v2.2.md) |
 
 ### 1.1 分版本冻结状态
 

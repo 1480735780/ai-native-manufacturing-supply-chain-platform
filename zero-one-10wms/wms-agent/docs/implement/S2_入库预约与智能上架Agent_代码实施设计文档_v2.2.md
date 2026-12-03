@@ -1,4 +1,4 @@
-# 零壹 AI-Native WMS · S2 入库预约与智能上架 Agent 代码实施设计文档（v2.1 · 终稿）
+# 零壹 AI-Native WMS · S2 入库预约与智能上架 Agent 代码实施设计文档（v2.2 · 终稿）
 
 > **定位与纪律声明**：本文档为**全量 12 张 MySQL 主表（另含 2 张归档表）DDL 完整自包含**的终稿设计文档（未修改任何业务代码，归档于 `zero-one-10wms/wms-agent/docs/implement/`）。`S2-M0a` 在完成基于 `8cbcf758` 的 `S2-Pre` 只读核查后即可开工（无需等待 M2）；`S2-M0b`、`S2-M3a` 继续挂起等待 M2 Q1~Q4 终签冻结。主干构建机已实测具备完整 MSVC 工具链（`cl.exe 14.44.35230`、`cmake 3.31.6`、`ninja`、`WinSDK 10.0.26100`），C++ 侧 `static_pass + runtime_unverified` 的依据是“编译链接已过、运行时 MySQL/Redis 未验”，而非“缺少编译器”。
 
@@ -8,6 +8,7 @@
 | :--- | :--- | :--- |
 | v1.0 ~ v1.9 | 2026-11-30 ~ 12-01 | 对齐 PRD v1.1；统一库存真相归 S1 M2、`M0` 拆 `M0a/M0b`、三分支 OR 隔离占容、同事务幂等与 1800s Stale 恢复、`consumed_at` 迁移、纠正具备 MSVC 事实、PG 库名 `ragent`、`F-041=41` 起连续 `priority`、全量 12 张 MySQL 主表 DDL 自包含 |
 | v2.0 | 2026-12-01 | 加固 §3.2 幻影占位行与解冻流程、`wm_lot_channel_policy` 补 `goods_batch`、`wm_bin_reservation` 唯一键纳 `pallet_id`、§3.3 锁锚预排序去重硬契约与 4 项细节收口 |
+| **v2.2** | 2026-12-03 | **编号与口径刷新（S2-M0a 已完成）**：`V023~V027` → **`V024~V028`**（`V023` 已被 S1 `F-110` 占用）；WBS 规划号 `F-042~F-049` → 实际落号 **`F-111`**（S2-Pre）、**`F-113`**（S0）、**`F-114~F-118`**（A0/任务表/读口/净余量）、`F-119~F-121`（取证与 M0b 预研）；「7 读口」按代码核实为 **8 读口 / 9 键**；C++ 写口由 4 处补为 **5 处**（新增 `RemovalAdjustDAO.cpp:66`） |
 | **v2.1** | 2026-12-01 | **终稿 3 项微调 + 乐观锁守卫**：<br>① `uk_lot_channel_6tuple` 更名为 **`uk_lot_channel_7tuple`**（明确 `warehouse_code + 6 元业务键` 共 7 列）；<br>② §3.3 第 1 条补齐**跨类型锁锚全局序**（同事务如需混锁统一先 `wm_dock_lock_anchor` 后 `wm_bin_lock_anchor`，且严禁跨微服务持锁 RPC）；<br>③ §3.2 分支 2 无论是否命中 no-op，**一律写 `agent_idempotency_failure_log` 并推对账告警**；§3.2 第 3 条解冻与零量占位行清理均补 **`AND version = :expectedVersion`** 乐观锁守卫 |
 
 ---
@@ -18,7 +19,7 @@
 | :--- | :--- |
 | **上游事实源** | `../业务分析/S2_入库预约与智能上架Agent_PRD_v1.1.md`（已正式冻结，SHA-256：`D89CD11C7A3220E5880F0125CEA3653211452E084668BD1B478C534310672634`） |
 | **主干与协同基线** | 主干 HEAD **`8cbcf758`**（含 `6e3304b` `bin_sta` 分表与 `8cbcf758` M2 ledger hook）、`zero-one-10wms/PROGRESS.md`、`harness/plans/M2-freeze-review-agenda.md`（Q1~Q4 终签中）、`harness/plans/M2-interface-contract-draft.md`、`harness/plans/M2-ledger-ddl-mysql-draft.sql` |
-| **现网实证与工具链基线** | **Python 940 passed**、**Java 263+ tests（263 为 `5dea786` 实测值，`8cbcf758` 起 `F-041` 已增量补测 5 条）**、**前端 106 passed + 10 既有失败**、**harness 30 例**、**ADR-022 静态门禁**；**PostgreSQL `ragent`**（`WMS_AGENT_DB_URL` 指向）迁移目录最新为 **`V022__s1_audit_samples`**（S2 占用 **`V023 ~ V027`**）；**主干开发机已实测具备 MSVC 工具链（`cl.exe 14.44.35230`、`cmake 3.31.6`、`ninja`、`WinSDK 10.0.26100`；4 处 C++ 写口均已编译出 `.obj`，`wms-cpp/out/build/windows-x64-debug` 已有 9 个模块 `.exe`）** |
+| **现网实证与工具链基线** | **Python 940 passed**、**Java 263+ tests（263 为 `5dea786` 实测值，`8cbcf758` 起 `F-041` 已增量补测 5 条）**、**前端 106 passed + 10 既有失败**、**harness 30 例**、**ADR-022 静态门禁**；**PostgreSQL `ragent`**（`WMS_AGENT_DB_URL` 指向）迁移目录最新为 **`V022__s1_audit_samples`**（S2 占用 **`V024 ~ V028`**，`V023` 已被 S1 `F-110` 的 `V023__s1_tick_runs` 占用）；**主干开发机已实测具备 MSVC 工具链（`cl.exe 14.44.35230`、`cmake 3.31.6`、`ninja`、`WinSDK 10.0.26100`；C++ 写口已编译出 `.obj`，`wms-cpp/out/build/windows-x64-debug` 已有 9 个模块 `.exe`）** |
 | **唯一库存真相边界** | 库存余额与不可变库存流水唯一归属 S1 M2（`s1_stock_lot_balance` + `s1_stock_reservation_ledger`）；S2 不建第二套库存账本，仅维护物理储位预占（`wm_bin_reservation`）、作业任务（`wm_up_task`）及 M2 `ON_HAND` 派生容量投影 |
 
 ### 1.1 分阶段准入评级（基于 `8cbcf758`）
@@ -26,8 +27,8 @@
 | 阶段 | 当前评级 | 准入与门禁条件 |
 | :--- | :---: | :--- |
 | **`S2-Pre` · 只读核查与口径签署** | **🔵 可执行（基于 `8cbcf758`）** | 完成 §1.2 三项只读审计（复核 `6e3304b` / `8cbcf758` 影响、登记 `DownGoodsDAO.cpp:49` 反引号缺陷）与业务签署 |
-| **`S2-M0a` · 无库存余额依赖的底座与 A0** | **🟢 已定稿（无需等 M2）** | 交付 S0 同事务两阶段幂等（含 Phase 3 守卫与 30min Stale 恢复）+ 版本化 ExecGrant（含非空/时间断言、`consumed_at` 迁移核对与双向双读）、`CriteriaParserAdapter` / `UnitNormalizer`、场景 A0 全入口锁锚与无上界压台、`wm_s2_legacy_up_anomaly` 异常分流、`wm_up_task` 与 7 读口统一（对齐 `6e3304b`） |
-| **`S2-M0b` · M2 `ON_HAND` 容量投影与物理预占** | **⏳ 继续挂起（等 M2 Q1~Q4 终签冻结）** | 落地 §1.3 `M0b-P0-1 ~ M0b-P1-4`：Java/Python 侧（`F-045`）接入 M2 `ON_HAND` 派生三维容量（§3.3 三分支 OR + 锁锚预排序去重）+ `wm_bin_reservation` + C-3 校验 + D-1 越库缓冲位；C++ 侧（`F-046`）4 处写口经 MSVC 编译链接验证，运行时联调 MySQL/Redis 前记 `static_pass` + `runtime_unverified` |
+| **`S2-M0a` · 无库存余额依赖的底座与 A0** | **🟢 已定稿（无需等 M2）** | 交付 S0 同事务两阶段幂等（含 Phase 3 守卫与 30min Stale 恢复）+ 版本化 ExecGrant（含非空/时间断言、`consumed_at` 迁移核对与双向双读）、`CriteriaParserAdapter` / `UnitNormalizer`、场景 A0 全入口锁锚与无上界压台、`wm_s2_legacy_up_anomaly` 异常分流入表、`wm_up_task`、读口登记与缓存失效（8 读口 / 9 键，对齐 `6e3304b`）与待上架净余量口径登记 |
+| **`S2-M0b` · M2 `ON_HAND` 容量投影与物理预占** | **⏳ 继续挂起（等 M2 Q1~Q4 终签冻结）** | 落地 §1.3 `M0b-P0-1 ~ M0b-P1-4`：Java/Python 侧（`F-045`）接入 M2 `ON_HAND` 派生三维容量（§3.3 三分支 OR + 锁锚预排序去重）+ `wm_bin_reservation` + C-3 校验 + D-1 越库缓冲位；C++ 侧（`F-046`）5 处写口（含 `RemovalAdjustDAO.cpp:66`）经 MSVC 编译链接验证，运行时联调 MySQL/Redis 前记 `static_pass` + `runtime_unverified` |
 | **`S2-M1` · 场景 B 六态 + B/C 影子期** | **🟡 待 `S2-M0a/M0b` 实测后定稿** | 交付 `wm_s2_acceptance_record`、`wm_lot_channel_policy`、`AcceptServiceImpl` 六态与行锁、Fenced Outbox、B/C 全生命周期端点与影子提案 |
 | **`S2-M2` · 人工确认与 `live` 准入** | **🔴 初始 `blocked`（禁切 `live`）** | 强依赖 `S2-TBD-4`（`wm_om_notice_h.channel_code`、`md_goods.unit_cost_ref` 与真实订单流）+ 跑满预注册 Switchback 块级实验（4 周 / 30 块 / 200 单元）达 MDE、ROI>1.0 与 95% 置信上界后方升级 |
 | **`S2-M3a` / `S2-M3b`** | **⏳ 继续挂起** | `M3a` 等 M2 正式冻结；`M3b`（场景 A1）等 `ba_platform` 扩表与卸货时长标定 |
@@ -36,9 +37,9 @@
 
 1. **`S2-Pre-1`（入库/下架单位联合签署）**：入库锁死严格同单位直通（空/未知/异单位一律 `B-00 DATA_MISSING`）；业务签署 `s2_policy.yaml` 保质期换算与单位同义词表；配合 M2 Q1~Q4 裁定下架实际完成基本量口径。
 2. **`S2-Pre-2`（M2 全写口核对、既存 P0 缺陷登记与 `8cbcf758` 衔接核查）**：
-   - 核对 `6e3304b`（`bin_sta` 分表改造）与 `8cbcf758`（M2 `PUTAWAY` ledger hook）对 S2 `ToShelvesServiceImpl.batchShelf` 与 7 读口的最新接口契约；
+   - 核对 `6e3304b`（`bin_sta` 分表改造）与 `8cbcf758`（M2 `PUTAWAY` ledger hook）对 S2 `ToShelvesServiceImpl.batchShelf` 与 8 读口 / 9 键的最新接口契约；
    - **显式登记既存 P0 缺陷**：`wms-cpp/wms-c4-icmanagement/dao/batch-modify-goods/DownGoodsDAO.cpp:49` 原文 `` `bin_id_from=?, `` 缺少闭合反引号（全行 15 个反引号，执行必报 SQL 语法错误），**排在任何下架写口联调之前优先修复**；
-   - 确认全部库存实占写口完整清单涵盖 Java 写口与 C++ 4 处写口（见 §3.4）；跑只读 SQL 导出历史 `wm_in_qm_i` 多维异常清单。
+   - 确认全部库存实占写口完整清单涵盖 Java 写口与 C++ 5 处写口（见 §3.4）；跑只读 SQL 导出历史 `wm_in_qm_i` 多维异常清单。
 3. **`S2-Pre-3`（`wm_plat_io.plat_id` 存量键审计）**：输出 5 项命中分布清单与 `canonical_dock_id` 回填映射表。
 
 ### 1.3 `S2-M0b` 收紧约束清单（统一 `M0b-` 前缀，与 v1.6 历史评审 P0/P1 编号互不相同）
@@ -62,7 +63,7 @@
 | 数据库 | 承载职责 | 包含表清单 | 事务与访问边界 |
 | :--- | :--- | :--- | :--- |
 | **MySQL `zo_wms`** | 业务真相、S0 写安全门闩、物理储位预占、Outbox（与 M2 账本 `s1_stock_lot_balance` 同库） | **全部 12 张主表 + 2 张归档表**（均见 §2.1 ~ §2.6）：`agent_idempotency_record`（含 `_archive`）、`agent_idempotency_failure_log`、`agent_exec_grant_used`（含 `_archive`）、`wm_bin_lock_anchor`、`wm_dock_lock_anchor`、`wm_up_task`、`wm_bin_reservation`、`wm_s2_legacy_up_anomaly`、`wm_s2_acceptance_record`、`wm_lot_channel_policy`、`wm_s2_relocation_draft`、`s2_conflict_outbox` | 仅 Java 领域服务访问；保证领域写、幂等终态 `SUCCEEDED`、预占与 Outbox **同库本地事务**（严守 ADR-005，Python 禁直连 MySQL） |
-| **PostgreSQL `ragent`**（应用侧 `WMS_AGENT_DB_URL` 指向；迁移目录 `wms-agent/app/scan/migrations/`，槽位 **`V023 ~ V027`** 紧接 `V022__s1_audit_samples`） | Agent 编排状态、证据 Manifest、提案审批与会签、预算熔断、KPI 与 Switchback 实验 | `V023 agent_s2_snapshot_manifests`、`V024 agent_s2_proposals / revisions / signatures`、`V025 agent_s2_executions / units`、`V026 agent_s2_budget_guard`、`V027 agent_s2_metric_daily / switchback_windows` | 仅 Python `wms-agent` 访问；**不持有业务库存真相** |
+| **PostgreSQL `ragent`**（应用侧 `WMS_AGENT_DB_URL` 指向；迁移目录 `wms-agent/app/scan/migrations/`，槽位 **`V024 ~ V028`**（`V023` 已被 S1 `F-110` 的 `V023__s1_tick_runs` 占用）紧接 `V022__s1_audit_samples`） | Agent 编排状态、证据 Manifest、提案审批与会签、预算熔断、KPI 与 Switchback 实验 | `V024 agent_s2_snapshot_manifests`、`V025 agent_s2_proposals / revisions / signatures`、`V026 agent_s2_executions / units`、`V027 agent_s2_budget_guard`、`V028 agent_s2_metric_daily / switchback_windows` | 仅 Python `wms-agent` 访问；**不持有业务库存真相** |
 
 ### 2.1 MySQL `zo_wms` · S0 写命令幂等门闩与审计表（主表 1 ~ 2，另含 1 张归档表）
 
@@ -534,11 +535,11 @@ CREATE TABLE IF NOT EXISTS `s2_conflict_outbox` (
 | **Java** | 上架域 | `ToShelvesServiceImpl.batchShelf` | `wm_to_up_goods`；衔接 `8cbcf758` ledger hook + C-3 校验 + `BinCapacityLockGuard`（单批 ≤ 200 行，锁锚预排序去重） |
 | **Java** | 下架域 | `WmToDownGoodsMapper`（增删改批）、`LoadCheckMapper.xml:5` | `wm_to_down_goods`；统一入 M2 状态机 |
 | **C++** | **上架域** | **`AdjustlistDAO.cpp:151`、`AdditionAdjustDAO.cpp:11`** | **直接写 `wm_to_up_goods`**；纳入 M2 旁路封堵 / 联调 |
-| **C++** | **下架域** | **`DownGoodsDAO.cpp:49`** | **写 `wm_to_down_goods`（⚠️ 既存 P0 缺陷：`` `bin_id_from=?, `` 缺少闭合反引号，联调前先修）** |
+| **C++** | **下架域** | **`DownGoodsDAO.cpp:49`、`RemovalAdjustDAO.cpp:66`** | **写 `wm_to_down_goods`（⚠️ 既存 P0 缺陷：`` `bin_id_from=?, `` 缺少闭合反引号，联调前先修）** |
 | **C++** | **移库域** | `MoveGoodsService.cpp` | 写 `wm_to_move_goods`；`S2-M3a` 封堵旁路 |
 
 > **实测验证口径与规则条款修改说明**：
-> - **工具链实况**：构建环境已实测具备完整 MSVC 工具链（`cl.exe 14.44.35230`、`cmake 3.31.6`、`ninja`、`WinSDK 10.0.26100`），4 处写口均已编出 `.obj` 且 `wms-cpp/out/build/windows-x64-debug` 已产出 9 个模块 `.exe`。
+> - **工具链实况**：构建环境已实测具备完整 MSVC 工具链（`cl.exe 14.44.35230`、`cmake 3.31.6`、`ninja`、`WinSDK 10.0.26100`），C++ 写口均已编出 `.obj` 且 `wms-cpp/out/build/windows-x64-debug` 已产出 9 个模块 `.exe`。
 > - **规则条款修改说明**：两份 `AGENTS.md` 中的过时原文为——**`C++ 本机无 MSVC，固定记 static_pass + runtime_unverified，不得简写为“通过”。`**——建议同步修订为：**“C++ 变更须经 MSVC + CMake + Ninja 编译链接验证；在未连接真实 MySQL/Redis 完成运行时端到端联调前，`verification_level` 记 `static_pass` 并在 `evidence` 注明 `runtime_unverified`（依据为编译链接已过、运行时未验，而非缺少编译器）。”**
 > - **`F-046` 验证归属**：编译链接通过后记 `static_pass` + `runtime_unverified`，完成真实 MySQL/Redis 联调后再升 `e2e_pass`。
 
@@ -546,15 +547,15 @@ CREATE TABLE IF NOT EXISTS `s2_conflict_outbox` (
 
 ## 4. `feature_list.json` 合规 WBS 草案（暂不入表）
 
-> **编号与 `priority` 严格自洽**：入表前先将存量 `F-041` 的 `priority` 从 `"P0"` 修正为整数 `41`（并规范其 `area`），再紧接从 **`F-042`、`priority = 42`** 起连续顺排至 **`F-049`、`priority = 49`**。
+> **编号已按实施刷新（2026-12-03）**：原规划的 `F-042 ~ F-049` 在 S1 推进到 `F-110` 后全部撞号。实际落号：**`F-111`**（S2-Pre，原 `F-042`）、**`F-113`**（S0，原 `F-043`；`F-112` 已被并行会话的影子观测修复占用）、**`F-114 ~ F-118`**（原 `F-044` 的四个子项：A0 月台锁锚 / `wm_up_task` / 读口登记与失效 / 净余量口径）、`F-119 ~ F-121`（真实 Redis 取证、待办四口登记、M0b 代码侧预研）。原 `F-045 ~ F-049` 尚未落号，开工时按当时下一个空闲号登记。另 `F-106` 起 `feature_list.json` 已不再写 `priority` / `updated_at` 字段。下表左列为实际落号。
 
 | 拟定 ID | `priority` | 阶段 | 标题 | 初始 `status` | 当前 `verification_level`（单值） | 目标等级与验证要点 |
 | :--- | :---: | :---: | :--- | :---: | :---: | :--- |
-| **`F-042`** | `42` | `S2-Pre` | S2 前置只读审计、登记 `DownGoodsDAO.cpp:49` 缺陷与口径签署（`8cbcf758`） | `not_started` | `not_started` | 目标 `static_pass`：完成 `S2-Pre-1/2/3` 只读审计、复核 `6e3304b / 8cbcf758` 与业务签署 |
-| **`F-043`** | `43` | `S2-M0a` | S0 写安全底座（同事务幂等含 Phase 3 守卫与 30min Stale 恢复、v1/v2 ExecGrant 与 `consumed_at` 严格迁移） | `not_started` | `not_started` | 目标 `e2e_pass`：验证同事务回滚、Phase 3 不覆写 `SUCCEEDED`、1800s Stale 封口、非空/时间断言 + `ON DUPLICATE KEY` 零差集与双向双读回滚 |
-| **`F-044`** | `44` | `S2-M0a` | 场景 A0 全入口月台锁锚、`wm_up_task`、多维异常隔离与 7 读口统一（对齐 `6e3304b`） | `not_started` | `not_started` | 目标 `e2e_pass`：验证 A0 全入口防穿透与无上界压台、多月台锁锚预排序去重、复合主键异常表、7 读口净余量与 Redis 失效 |
+| **`F-111`** | `111` | `S2-Pre` | S2 前置只读审计、登记 `DownGoodsDAO.cpp:49` 缺陷与口径签署（`8cbcf758`） | `passing` | `unit_pass` | 目标 `static_pass`：完成 `S2-Pre-1/2/3` 只读审计、复核 `6e3304b / 8cbcf758` 与业务签署 |
+| **`F-113`** | `113` | `S2-M0a` | S0 写安全底座（同事务幂等含 Phase 3 守卫与 30min Stale 恢复、v1/v2 ExecGrant 与 `consumed_at` 严格迁移） | `not_started` | `not_started` | 目标 `e2e_pass`：验证同事务回滚、Phase 3 不覆写 `SUCCEEDED`、1800s Stale 封口、非空/时间断言 + `ON DUPLICATE KEY` 零差集与双向双读回滚 |
+| **`F-114 ~ F-118`** | `114` | `S2-M0a` | 场景 A0 全入口月台锁锚、`wm_up_task`、异常分流入表、8 读口 / 9 键登记与失效、待上架净余量口径（对齐 `6e3304b`） | `passing` | `unit_pass` | 目标 `e2e_pass`：验证 A0 全入口防穿透与无上界压台、多月台锁锚预排序去重、复合主键异常表、8 读口 / 9 键净余量与 Redis 失效 |
 | **`F-045`** | `45` | `S2-M0b` | 接入 M2 `ON_HAND` 三维容量投影（三分支 OR）、`wm_bin_reservation` 与 C-3 校验（Java/Python 侧） | `blocked` | `blocked` | 目标 `e2e_pass`（M2 冻结解锁）：验证三分支 OR 隔离占容、清理 SQL 按 `reservation_kind` 分流、多库位锁锚预排序去重、`chk_lot_qty_conserve` 守卫与 `3819` 捕获、no-op 占位与 `DRIFT_FROZEN` 解冻流程、空托盘 >5% 告警 |
-| **`F-046`** | `46` | `S2-M0b` | C++ 4 处库存写口收敛与 `DownGoodsDAO.cpp:49` 反引号修复 | `blocked` | `blocked` | 目标先 `static_pass`（MSVC 编译链接 `.obj/.exe` 通过，运行时 MySQL/Redis `runtime_unverified`），联调通过后升 `e2e_pass` |
+| **`F-046`** | `46` | `S2-M0b` | C++ 5 处库存写口收敛（含 `RemovalAdjustDAO.cpp:66`）与 `DownGoodsDAO.cpp:49` 反引号修复 | `blocked` | `blocked` | 目标先 `static_pass`（MSVC 编译链接 `.obj/.exe` 通过，运行时 MySQL/Redis `runtime_unverified`），联调通过后升 `e2e_pass` |
 | **`F-047`** | `47` | `S2-M1` | 场景 B 六态验收、行锁防超收、VETO 门闩与 Fenced Outbox | `not_started` | `not_started` | 目标 `e2e_pass`：验证空单位禁放行、VETO 行锁互斥、`uk_lot_channel_7tuple` 同托盘双批次不撞键、Outbox `claim/ack/nack/requeue` 与复发版本键 |
 | **`F-048`** | `48` | `S2-M1` | B/C 确定性候选围栏、前端 `agent-drawer-shell` 解耦与合成边界验证 | `not_started` | `not_started` | 目标 `e2e_pass`（`evidence` 首行标 `[DATA_ORIGIN=SYNTHETIC, NON_LIVE_VALUE_EVIDENCE]`）：合成边界用例、ADR-022、抽屉零退化 |
 | **`F-049`** | `49` | `S2-M2` | `S2-TBD-4`（`channel_code` + `md_goods.unit_cost_ref`）与预注册 Switchback 准入 | `blocked` | `blocked` | 目标 `e2e_pass`（待 `S2-TBD-4` 就绪且真实订单流跑满 4 周 / 30 块 / 200 单元达 MDE、ROI>1.0 与 95% 置信上界后升级） |
