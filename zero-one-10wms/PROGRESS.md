@@ -42,7 +42,6 @@
 - M1a 十片（F-018、F-019~F-027）与 **M1b 十一项 F-028~F-038** 已收口；F-004 运行时基线已闭环。**影子取证已工具化**（F-038）：每天跑一次 `python harness/tools/shadow_observe.py capture --token-file <令牌文件> --out-dir harness/data/shadow-observations` 并在收口时 `verify`，连续 7 天的 `shadow.status` 才是 TBD-3 的证据，缺日或降级日要重跑窗口。**TBD-1/TBD-3 退出证据现受数据量阻塞**：测试环境 `wm_ops_state_event` 仅 10 行/1 天、显式扫描 0.50、仅 `NORMAL` 一桶、0 峰值日，且含 `TEST-*`/`PROBE-*` 探针行（回放闸门整批拒绝）；`wm_om_notice_h/i`、`wm_notice_conf` 均 0 行，`md_cus` 仅 3 个货主。**2026-11-30 已由工程侧创建生产只读账号 `wms_s1_ro`（8 张表仅 SELECT，口令只存用户级环境变量与 gitignored 文件，不入库）并按用户指定把窗口定为 2026-11-30→2026-12-14**；预检 `NO-GO`（未来窗口无数据，回溯窗口仍只有 1 天/10 行/0.50），即**本环境无 14 天历史**，到期后需重跑预检或换有历史的生产库，不得为凑门槛造数。**渠道映射承接方案已出**（`harness/plans/s1-channel-mapping-acceptance.md`）：四级优先级规则表（`ORDER_CHANNEL`→`OWNER_THIRD`→`OWNER_CLASS_ORDER`→`OWNER_ONLY`→未命中 `UNKNOWN` Fail-Safe）+ TBD-3「京东/猫超 ≥40%」= 分层过采样配比（高门槛 ≥80 单）+ 小样本兜底条款（<80 单则高门槛 100% 全量复核、其余补足或拉长窗口）；**规则内容属业务前置门禁**（规则集 ≥80% 覆盖、≥20 张标定单据、渠道口径确认书、归口责任人），工程侧只承接求值器与留痕，5 条待实施项列在方案 §7，本轮未实施。**影子取证已挂计划任务**：Windows `S1-Shadow-Daily-Capture` 每天 22:00 调 `harness/tools/shadow_daily.py`（dev-only 护栏 + 专用只读账号 `s1_shadow_ro` 取令牌→写 Redis `s1_shadow_ro:token`→`capture`→`verify`），日志 `harness/data/shadow-observations/daily.log`；2026-11-30 计划任务实测 `exit=0`，`admin:token` 未被覆写。**M2 冻结前预审材料已补齐**：`harness/plans/M2-interface-contract-draft.md`、`M2-state-machine-draft.md`、`M2-test-plan-draft.md`、`M2-freeze-review-agenda.md`（含 D1~D6 待裁与 TBD-1/3/4 证据仪表盘）。缺口报告 `harness/evidence/EVIDENCE-GAP.md`、采集协议 `harness/plans/M1b-exit-evidence-plan.md`、生产入口 `harness/tools/prod_sampling.py`、闸门 `harness/tools/replay_backtest.py`。M2 冻结评审清单已备并于 2026-11-30 完成 31 项预审（`A/A-` 4 项、`B` 9 项、`C` 18 项，报告 `harness/evidence/M2-freeze-pre-review.md`）；预审四项前置：按真实库修订附录 F 列名、补「账本 DDL 草案（V023+）」作为评审附件、对账 1 口径去掉 `kuctype` 中文依赖、`TEST-*`/`PROBE-*` 数据一律不得作为数量比对证据。**2026-11-30 16:20 已产出评审输入三件套草案（20:20 按外部评审纠偏：早期 PG 版 V023 作废、`PUTAWAY`/`ALLOCATE` 以 §6.6 为准、擅增的两张设计外表撤销、`chl_shl` 语义待生产样本判定）**：`harness/plans/M2-appendix-F-revision-draft.md`（附录 F 修订）、`harness/plans/M2-ledger-ddl-mysql-draft.sql`（账本 DDL 草案，**MySQL `zo_wms`**，未纳入迁移目录）、`harness/plans/M2-reconciliation-sql-draft.sql`（对账 1~3 + 守恒自检）；18 项 C 的「载体缺失」已解除，但**载体齐备 ≠ 冻结通过**，仍需评审会逐项判定。评审会待裁四项：1.1 八列主键 `(warehouse_code, storage_bucket, location_code, pallet_id, cus_code, goods_id, goods_batch, pro_data)`（`location_code`←`ku_wei_bian_ma`、`pallet_id`←`wm_to_up_goods.bin_id`，不用 `um_id`）、2.1 `PUTAWAY`/`TRANSFER_*` 触发点范围、6.1/6.2 容忍度、6.3 **`chl_shl` 语义**（实测附录 F 的 `goods_qua × chl_shl = base_goodscount` 6 行仅 2 行成立，同单位比较 6/6 成立 → 裁定前 RECON_2 只告警不熔断）。另实测修正：批次事实源是收货 `wm_in_qm_i.goods_batch`（四张作业表都有 `goods_batch`，`wv_stock` 没有）；污染标记列是 `id`（`TEST-UP-0-*`/`TEST-DOWN-0-*`），`wm_to_down_goods.order_id` 46/46 为 NULL；批次维度 dev 6/6 全 unmatched，须等生产只读数据。其余可推进项：`psycopg-pool` 待性能证据；F-002 的导入 xlsx / FastDFS / 托盘删除成功路径未覆盖。
 - **M1b 仅限 dev 影子；M2 已于 2026-11-30 22:44 会签「架构可冻结 / 运行态不放行」，可按附录 F 拆片实施（默认开关关闭、逐片合入）；M3 live 未放行——不得开工。**
 
-
 > F-093~F-105 的逐片小节已归档：`harness/progress-archive/2026-12-02.md`（本文件只留指针，避免两处事实分叉）。
 
 ## 单拍记账与影子观测（F-110 / F-112，正文已归档）
@@ -68,13 +67,14 @@
 - `WmUpTaskRepository` 原生 JDBC + `DataSourceUtils`：建任务靠唯一键撞键后回读，不先查后插；上架数量只增不减，命中 0 行必须区分版本冲突与超量（409 `UP_TASK_OVER_SHELVED`，首版写错被真库用例抓出）；`UpTaskStatusTest` + `WmUpTaskMySqlIT` **20 passed**，证据 `harness/evidence/F-115.md`。
 - **未验证**：跃迁表未签署、HTTP 层未接、并发未压测、Stale 未接调度、历史异常分流 SQL 未实现；7 读口顺延 F-116。
 
-## 本轮 S2 读口：登记、失效与净余量口径（F-116~F-119，2026-12-03 10:1x~12:2x）
+## 本轮 S2 读口：登记、失效与净余量口径（F-116~F-120，2026-12-03 10:1x~12:4x）
 
 - 「7 读口」在文档里只有口径没有名单：按代码枚举实为 9 个（4 待办 + 4 上架下架统计 + 1 费用），登记表 `S2DashboardReadPort` 把路径/键/是否被 00:01 定时任务预热钉死，`s2_read_ports.py` 与代码逐键对账。
 - 失效器经 `DashboardCacheEvictor` 接口隔离 Redis 依赖（j6/j7 无 spring-data-redis，直接 mock 实现类会 `NoClassDefFoundError`）；上架 `batchShelf`、待上架删除/改量/改储位/改日期、下架改量/硬删/删任务均只在 `affectedRows>0` 时于提交后失效。
 - 验证：审计 PASS（9/9/9）、工具 8 passed、Java 11+2（F-116）与 8+8（F-117）全绿；证据 `harness/evidence/F-116.md`、`F-117.md`。**未验证**：真实 Redis 端到端、`wm_in_qm_i` 插入（收货侧，不在本仓）未接、并发未压。
 - 待上架净余量三处谓词不同（A 首页 `bin_sta='N'`、B 列表 `<>'Y' OR IS NULL`、C 账本 `IN('N','I')` 且用 `base_goodscount`），`s2_pending_balance.py` 只读对账（9 例 + dev 实测），建议以 C 为准待签署；证据 `harness/evidence/F-118.md`。
 - 真实 Redis 端到端（F-119）：`S2DashboardEvictorRedisIT` 连 dev Redis（需 AUTH，密码走系统属性不落库）5 例全绿——删对 8 键、不误删同前缀键、二次调用返 0、`afterCommit` 前不删；F-116 的「真实 Redis 未验证」边界就此关闭。
+- 待办四口口径登记（F-120）：待收货取 `wm_im_notice_i.bin_pre='N'`，**在 S1 视图里没有对照**（通知单不是实物账）；`bin_sta` 跨表不同义（`wm_in_qm_i` 的 N=待上架，`wm_om_qm_i` 的 N=拣货中、I=待拣货）；账本视图按 `bin_id` 联接 `md_bin` 会**整行滤掉**占用——dev 4 行夹具在首页算 119 件、账本可见 0 行，`s2_todo_ports.py` 连跑两次结果稳定（退出码 2 即「判定为漂移」）。
 
 ## 历史轮次（正文已外置）
 
