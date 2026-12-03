@@ -61,14 +61,15 @@
 - **坑**：`wms-java/pom.xml:59` 默认 `skipTests=true`，跑 IT 必须显式带 `-DskipTests=false`，否则 BUILD SUCCESS 但零用例。
 - **下一片**：A0 月台锁锚已由 F-114 补上，见下节。
 
-## 本轮 S2 A0 月台锁锚（F-114，2026-12-02 21:4x~22:0x）
+## 本轮 S2 A0 月台锁锚（F-114，12-02 21:4x 首版 / 12-03 09:2x 评审返工）
 
 - `wm_dock_lock_anchor`（PK `warehouse_code + canonical_dock_id`）已落 dev `zo_wms`，迁移件二次执行仍 OK。
-- `DockKeyResolver` 把 `plat_id` 归一到 `ba_platform.id`（`PT01`→`P01`），同码多 id 返 409 不瞎挑；**不缓存**，避免停用月台仍被加锁。
-- `DockLockAnchorGuard` 用 `INSERT IGNORE` + `SELECT … FOR UPDATE`，只改会话级 `innodb_lock_wait_timeout`（不碰 autoCommit，否则等于隐式提交业务事务）；`DockOverlapGuard` 在同一把锁内查未释放占用。
-- 只接 `addPlatIo` / `updatePlatIo` 两个入口——文档写的 cancel/arrive/depart 在现有代码里**不存在**；`S2DockException` 继承 `IllegalArgumentException`，否则 j7 没有全局 advice 会退化成 500。
-- 验证：`DockLockAnchorMySqlIT` **18 passed**（真 MySQL 8.0.20，2.5s）。证据 `harness/evidence/F-114.md`。
-- **未验证**：HTTP 报文未见真、并发只验两线程、压台口径比文档严一档（任何未释放占用即阻断）待业务确认。
+- 归一：`DockKeyResolver` 把 `plat_id` 归一到 `ba_platform.id`（`PT01`→`P01`），同码多 id 返 409；`ResolvedDock` 把该月台的**全部写法**带给压台检查；不缓存，避免停用月台仍被加锁。
+- 加锁：`INSERT IGNORE` + `SELECT … FOR UPDATE`，只改会话级 `innodb_lock_wait_timeout` 且用完还原原值（不碰 autoCommit，否则等于隐式提交业务事务）；`DockOverlapGuard` 在同一把锁内按全别名查未释放占用。
+- 入口：只接 `addPlatIo` / `updatePlatIo`——文档写的 cancel/arrive/depart 在现有代码里**不存在**；`S2DockException` 继承 `IllegalArgumentException`，否则 j7 没有全局 advice 会退化成 500。
+- 评审返工 5 项（P0×2：`ComponentInit` 漏扫 `project.s2` 会启动崩溃、跨写法漏拦会双占；P1×2：离场被压台挡住、换台只锁单边；P2×1：会话变量不还原）已全修，各配回归用例。
+- 验证：`DockLockAnchorMySqlIT` **19 passed**（真 MySQL 8.0.20）；离线 `S2DockWiringTest` + `WmPlatIoServiceImplDockTest` **11 passed**；j7 模块全量 **215 passed**。证据 `harness/evidence/F-114.md`。
+- **未验证**：HTTP 报文未见真、并发只验两线程、会话变量还原在无池化连接下无法复现。
 - **下一片**：F-115（`wm_up_task` + 7 读口统一）。
 
 ## 历史轮次（正文已外置）

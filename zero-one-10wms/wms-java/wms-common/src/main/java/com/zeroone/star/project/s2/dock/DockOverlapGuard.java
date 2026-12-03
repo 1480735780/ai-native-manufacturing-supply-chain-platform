@@ -5,11 +5,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 import javax.sql.DataSource;
 
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,8 +27,19 @@ import org.springframework.stereotype.Component;
  * </p>
  *
  * <p>
- * 与 {@link DockLockAnchorGuard} 的分工：锁锚负责「串行」，本类负责「幂等重查」。
+ * 查的是「该月台的全部写法」而不是「本次入参」：库里存量可能写 {@code PT01}
+ * （{@code platform_code}），新请求传的是 {@code P01}（{@code ba_platform.id}），
+ * 只按入参查就会漏拦，同一月台被双占。别名集合由 {@link DockKeyResolver#resolveWithAliases(String)} 带出。
+ * </p>
+ *
+ * <p>
+ * 与 {@link DockLockAnchorGuard} 的分工：锁锚负责「串行」，本类负责「锁内重查」。
  * 必须<b>先锁后查</b>——先查后锁的话，两个并发请求都能查到「当前空闲」，然后双写。
+ * </p>
+ *
+ * <p>
+ * 连接走 {@link DataSourceUtils#getConnection(DataSource)}：本类总在
+ * {@code @Transactional} 里被调用，直连连接池会另借第 2 条连接。
  * </p>
  *
  * @author S2-A0
@@ -51,28 +61,21 @@ public class DockOverlapGuard {
     /**
      * 断言该月台没有未释放占用。
      *
-     * @param key       已归一的月台键
-     * @param rawPlatId 调用方原始写法（可能仍是 platform_code），用于兼容存量两种写法
+     * @param dock            归一结果，别名集合用于覆盖存量两种写法
      * @param excludePlatIoId 修改场景下排除自身，新增场景传 {@code null}
      * @throws S2DockException 409 {@code DOCK_OCCUPIED}
      */
-    public void assertNoOpenOccupancy(DockKey key, String rawPlatId, String excludePlatIoId) {
-        Set<String> platIds = new LinkedHashSet<>();
-        platIds.add(key.canonicalDockId());
-        if (rawPlatId != null && !rawPlatId.trim().isEmpty()) {
-            platIds.add(rawPlatId.trim());
-        }
-
-        List<String> args = new ArrayList<>(platIds);
+    public void assertNoOpenOccupancy(ResolvedDock dock, String excludePlatIoId) {
+        List<String> args = new ArrayList<>(dock.aliasList());
         boolean exclude = excludePlatIoId != null && !excludePlatIoId.trim().isEmpty();
         String sql = String.format(SQL_OPEN_OCCUPANCY_TEMPLATE,
-                placeholders(platIds.size()), exclude ? " AND `id` <> ?" : "");
+                placeholders(args.size()), exclude ? " AND `id` <> ?" : "");
         if (exclude) {
             args.add(excludePlatIoId.trim());
         }
 
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        Connection conn = DataSourceUtils.getConnection(dataSource);
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             for (int i = 0; i < args.size(); i++) {
                 ps.setString(i + 1, args.get(i));
             }
@@ -80,7 +83,8 @@ public class DockOverlapGuard {
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     throw S2DockException.conflict("DOCK_OCCUPIED",
-                            "月台 " + key.canonicalDockId() + " 仍被月台计划 " + rs.getString(2)
+                            "月台 " + dock.canonicalDockId() + "（写法 " + dock.aliasList()
+                                    + "）仍被月台计划 " + rs.getString(2)
                                     + "（id=" + rs.getString(1) + "，in_data=" + rs.getTimestamp(3)
                                     + "）占用且未释放；占用区间为 [in_data, +∞)，需先办理离场或改期");
                 }
@@ -92,6 +96,8 @@ public class DockOverlapGuard {
             }
             throw S2DockException.unavailable("DOCK_PLAT_IO_UNAVAILABLE",
                     "压台判定失败：" + e.getMessage());
+        } finally {
+            DataSourceUtils.releaseConnection(conn, dataSource);
         }
     }
 

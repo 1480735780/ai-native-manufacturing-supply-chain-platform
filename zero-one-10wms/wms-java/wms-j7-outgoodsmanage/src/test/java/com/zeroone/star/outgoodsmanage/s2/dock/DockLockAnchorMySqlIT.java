@@ -300,7 +300,7 @@ class DockLockAnchorMySqlIT {
     void overlapBlocksWhenOccupied() throws Exception {
         insertPlatIo("io-open", "P01", LocalDateTime.of(2026, 12, 3, 10, 0), null);
         S2DockException occupied = assertThrows(S2DockException.class,
-                () -> overlapGuard.assertNoOpenOccupancy(DockKey.of("P01"), "P01", null));
+                () -> overlapGuard.assertNoOpenOccupancy(resolver.resolveWithAliases("P01"), null));
         assertEquals(409, occupied.httpStatus());
         assertEquals("DOCK_OCCUPIED", occupied.errorCode());
         assertTrue(occupied.getMessage().contains("io-open"), occupied.getMessage());
@@ -311,14 +311,14 @@ class DockLockAnchorMySqlIT {
     void overlapAllowsAfterDeparture() throws Exception {
         insertPlatIo("io-done", "P01", LocalDateTime.of(2026, 12, 3, 10, 0),
                 LocalDateTime.of(2026, 12, 3, 11, 0));
-        overlapGuard.assertNoOpenOccupancy(DockKey.of("P01"), "P01", null);
+        overlapGuard.assertNoOpenOccupancy(resolver.resolveWithAliases("P01"), null);
     }
 
     @Test
     @DisplayName("修改自身时排除自己，不会把自己判成冲突")
     void overlapIgnoresSelf() throws Exception {
         insertPlatIo("io-self", "P01", LocalDateTime.of(2026, 12, 3, 10, 0), null);
-        overlapGuard.assertNoOpenOccupancy(DockKey.of("P01"), "P01", "io-self");
+        overlapGuard.assertNoOpenOccupancy(resolver.resolveWithAliases("P01"), "io-self");
     }
 
     @Test
@@ -326,8 +326,21 @@ class DockLockAnchorMySqlIT {
     void overlapSeesLegacyPlatIdForm() throws Exception {
         insertPlatIo("io-legacy", "PT02", LocalDateTime.of(2026, 12, 3, 10, 0), null);
         S2DockException occupied = assertThrows(S2DockException.class,
-                () -> overlapGuard.assertNoOpenOccupancy(DockKey.of("P02"), "PT02", null));
+                () -> overlapGuard.assertNoOpenOccupancy(resolver.resolveWithAliases("PT02"), null));
         assertEquals("DOCK_OCCUPIED", occupied.errorCode());
+    }
+
+    @Test
+    @DisplayName("存量按 platform_code 写、新请求传标准 id 时也必须被拦住")
+    void overlapBlocksLegacyRowWhenCanonicalPassed() throws Exception {
+        // 这是回归点：旧实现只把「本次入参的两种写法」放进 IN 列表，
+        // 库里存量是 PT02、本次传 P02 时列表里只有 P02，同一物理月台被双占。
+        insertPlatIo("io-legacy-canonical", "PT02", LocalDateTime.of(2026, 12, 3, 10, 0), null);
+        S2DockException occupied = assertThrows(S2DockException.class,
+                () -> overlapGuard.assertNoOpenOccupancy(resolver.resolveWithAliases("P02"), null));
+        assertEquals("DOCK_OCCUPIED", occupied.errorCode());
+        assertTrue(occupied.getMessage().contains("io-legacy-canonical"), occupied.getMessage());
+        assertTrue(occupied.getMessage().contains("PT02"), occupied.getMessage());
     }
 
     @Test
@@ -335,7 +348,7 @@ class DockLockAnchorMySqlIT {
     void overlapBlocksRegardlessOfPlannedTime() throws Exception {
         insertPlatIo("io-late", "P01", LocalDateTime.of(2026, 12, 3, 10, 0), null);
         S2DockException occupied = assertThrows(S2DockException.class,
-                () -> overlapGuard.assertNoOpenOccupancy(DockKey.of("P01"), "P01", null));
+                () -> overlapGuard.assertNoOpenOccupancy(resolver.resolveWithAliases("P01"), null));
         assertEquals("DOCK_OCCUPIED", occupied.errorCode());
     }
 

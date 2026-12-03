@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -44,6 +46,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 @Component
 public class DockLockAnchorGuard {
+
+    private static final Logger log = LoggerFactory.getLogger(DockLockAnchorGuard.class);
 
     static final String SQL_INSERT_ANCHOR =
             "INSERT IGNORE INTO `wm_dock_lock_anchor` (`warehouse_code`, `canonical_dock_id`, `version`) "
@@ -79,7 +83,9 @@ public class DockLockAnchorGuard {
         }
 
         Connection conn = DataSourceUtils.getConnection(dataSource);
+        Integer originalTimeout = null;
         try {
+            originalTimeout = readLockWaitTimeout(conn);
             applyLockWaitTimeout(conn);
             for (DockKey key : ordered) {
                 insertAnchor(conn, key);
@@ -89,6 +95,7 @@ public class DockLockAnchorGuard {
         } catch (SQLException e) {
             throw translate(e, ordered);
         } finally {
+            restoreLockWaitTimeout(conn, originalTimeout);
             DataSourceUtils.releaseConnection(conn, dataSource);
         }
     }
@@ -142,11 +149,41 @@ public class DockLockAnchorGuard {
      * 只动会话变量，不动 {@code autoCommit}：在事务内把 autoCommit 从 false 改回 true
      * 会隐式提交业务事务，那比锁超时严重得多。
      * </p>
+     *
+     * <p>
+     * 会话变量会跟着连接回到连接池，所以改之前必须记下原值、退出时还原
+     * （见 {@link #readLockWaitTimeout} / {@link #restoreLockWaitTimeout}）；
+     * 否则 j7 其它批量出库、对账业务复用这条连接时会被永久压成 3 秒。
+     * </p>
      */
     private void applyLockWaitTimeout(Connection conn) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement("SET SESSION innodb_lock_wait_timeout = ?")) {
             ps.setInt(1, Math.max(1, LOCK_WAIT_TIMEOUT_MS / 1000));
             ps.execute();
+        }
+    }
+
+    /** 读当前会话的锁等待超时原值；读不到就返回 {@code null}，后续也就无从还原。 */
+    private Integer readLockWaitTimeout(Connection conn) {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT @@SESSION.innodb_lock_wait_timeout");
+             ResultSet rs = ps.executeQuery()) {
+            return rs.next() ? rs.getInt(1) : null;
+        } catch (SQLException e) {
+            log.warn("读取 innodb_lock_wait_timeout 失败，本次将不还原会话变量：{}", e.getMessage());
+            return null;
+        }
+    }
+
+    private void restoreLockWaitTimeout(Connection conn, Integer originalTimeout) {
+        if (originalTimeout == null) {
+            return;
+        }
+        try (PreparedStatement ps = conn.prepareStatement("SET SESSION innodb_lock_wait_timeout = ?")) {
+            ps.setInt(1, originalTimeout);
+            ps.execute();
+        } catch (SQLException e) {
+            // 连接已断或已被池回收时无处可还；下次取到的物理连接仍是旧值，只能记日志
+            log.warn("还原 innodb_lock_wait_timeout={} 失败：{}", originalTimeout, e.getMessage());
         }
     }
 
