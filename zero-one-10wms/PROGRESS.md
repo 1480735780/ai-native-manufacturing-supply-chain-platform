@@ -6,7 +6,7 @@
 ## 当前已验证状态
 
 - 日期：2026-12-02
-- 登记队列：**114 条全部 passing**（F-074 已转 passing；F-111~F-114 为 S2 前置四片），0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）、F-066~F-069（Outbox 入队 + 客户通知 / `TTL_PROMO_LOCK` / `TTL_RESTORE` / 货主清货通知）、F-070~F-073（守恒性质用例 / M3 放行闸门验证 / 能力开关写入 / 执行前策略复核）、F-074（灰区清货转移，in_progress：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，同桶转移口径待会签）、F-075（前端 S1 动作端点接口层 `src/apis/s1`）、F-076（前端 S1 执行台只读页 `views/s1/execution`）、F-077（恢复台只读步骤视图 `GET /agent/s1/executions/{id}/steps`）、F-078（执行台步骤与守卫抽屉）、F-079（S1 动作级权限 `use-s1-permission.ts`）、F-080（对账 2 单位换算误报取证，只读工具 + A9 会签项）、F-081（仓库对账状态只读查询 `GET /stock/s1/reconcile/status`）、F-082（S1 表落地体检 `harness/tools/s1_schema_preflight.py`，接 `--s1-gates` 只报告区）、F-083（PG 侧建表体检）、F-084（部署清单 `harness/tools/s1_deploy_checklist.py`：迁移件 → 表/列 → 待执行）、F-085（S1 写端点硬鉴权静态护栏：17 个 POST 全带 `@S1HardAuthorize`，接 `--s1-gates` 必过项）、F-086（S1 切面装配静态检查：三个含写端点的模块都有 `@ComponentScan` 依据）、F-087（j6 幂等查询端点异常语义：参数错 400 / 表未建 503，作用域钉死只挂幂等控制器）、F-088（运维端点依赖异常一律 503：j6 幂等查询与 j2 Outbox 恢复台）、F-089（每个 S1 控制器都必须有专属异常 advice：静态体检接 `--s1-gates` 必过项，j6 回填/对账补 400/409/503）、F-090（j7 写端点数据库异常 503 与六种出口契约）、F-091（S1 门禁结论可归因：解释器播报、缺依赖提示、修复被拼掉的函数调用）、F-092（四项必过门禁写进 `architecture.md` §5.1）、F-093（S1 门禁可信性：dev 真库落地 8 张迁移表 + 解释器按依赖能力挑选，表体检由 BLOCKED 转 PASS）、F-094（工作区噪音治理：运行态数据退出 Git 跟踪、F-074 登记为 blocked、热路径压回 49 行）、F-095（对账 2 收严：单位换算不一致只出修复单、不冻结整仓）、F-096（会签 A1：账本同桶移库 LOCATION_MOVE，F-074 随之转 passing）、F-097（M3 逐动作放行闸：总闸之外的 `s1.m3.enabled-actions` 白名单，默认即便总闸打开也仍是 dry_run）、F-098（`OUTSOURCE_CALL` 逐动作评审卡）、F-099（M3 执行票据签发闸：模式 → 策略 → 签票，未接线）、F-100（KPI 口径一致性门禁）。
+- 登记队列：**115 条全部 passing**（F-111~F-115 为 S2 前置五片），0 in_progress；M2 已落 F-039（账本 DDL）、F-040（记账核心）、F-041（PUTAWAY 钩子）、F-042（ALLOCATE 钩子）、F-043（TRANSFER_OUT/IN 钩子）、F-044（DEDUCT 钩子）、F-045（期初回填停窗作业）、F-046（小时级三方对账与冻结熔断）、F-047（出库终态白名单落表）；另 F-048（渠道映射初版导入门禁，只读工具）、F-049（M3 前置 1：统一幂等查询端点，只读对账）、F-050（M3 前置 2：通知 Outbox 状态机）、F-051（M3 前置 3：跨库补偿异步对账）、F-052（M3 首个真实写端点：外包派工 `OUTSOURCE_CALL`）、F-053（协议测试 1/2 账本侧：并发撞键与在途重试）、F-054（Saga 步骤写入路径：`agent_s1_execution_steps` 生命周期）、F-055（Saga 调度器：按序推进、失败即停、逆序补偿）、F-056（协议测试 3：跨库补偿异步对账的 Python 侧端到端）、F-057（协议测试 4：Outbox 崩溃与人工恢复的真库端到端）、F-058（j2 的 S1 硬鉴权闭环：Outbox 写端点补 `@S1HardAuthorize`）、F-059（S1 配置登记：`system.yaml` 的 `s1` 开关块与一致性门禁）、F-060（状态机与 SLA 表的文档一致性校准）、F-061（影子观察窗口覆盖门禁）、F-062（三条 S1 证据门禁接进 `init.sh`：必过与只报告分流）、F-063（M2 第六类写点：撤销通知单释放占用 `RELEASE`）、F-064（协议测试 1/2 的 HTTP 侧：票据→幂等→业务写→回放）、F-065（M3 动作入口：`TTL_RELEASE` 释放高门槛预留，默认 dry_run）、F-066~F-069（Outbox 入队 + 客户通知 / `TTL_PROMO_LOCK` / `TTL_RESTORE` / 货主清货通知）、F-070~F-073（守恒性质用例 / M3 放行闸门验证 / 能力开关写入 / 执行前策略复核）、F-074（灰区清货转移，in_progress：`TRANSFER_IN` 只接受 `IN_TRANSIT` 桶，同桶转移口径待会签）、F-075（前端 S1 动作端点接口层 `src/apis/s1`）、F-076（前端 S1 执行台只读页 `views/s1/execution`）、F-077（恢复台只读步骤视图 `GET /agent/s1/executions/{id}/steps`）、F-078（执行台步骤与守卫抽屉）、F-079（S1 动作级权限 `use-s1-permission.ts`）、F-080（对账 2 单位换算误报取证，只读工具 + A9 会签项）、F-081（仓库对账状态只读查询 `GET /stock/s1/reconcile/status`）、F-082（S1 表落地体检 `harness/tools/s1_schema_preflight.py`，接 `--s1-gates` 只报告区）、F-083（PG 侧建表体检）、F-084（部署清单 `harness/tools/s1_deploy_checklist.py`：迁移件 → 表/列 → 待执行）、F-085（S1 写端点硬鉴权静态护栏：17 个 POST 全带 `@S1HardAuthorize`，接 `--s1-gates` 必过项）、F-086（S1 切面装配静态检查：三个含写端点的模块都有 `@ComponentScan` 依据）、F-087（j6 幂等查询端点异常语义：参数错 400 / 表未建 503，作用域钉死只挂幂等控制器）、F-088（运维端点依赖异常一律 503：j6 幂等查询与 j2 Outbox 恢复台）、F-089（每个 S1 控制器都必须有专属异常 advice：静态体检接 `--s1-gates` 必过项，j6 回填/对账补 400/409/503）、F-090（j7 写端点数据库异常 503 与六种出口契约）、F-091（S1 门禁结论可归因：解释器播报、缺依赖提示、修复被拼掉的函数调用）、F-092（四项必过门禁写进 `architecture.md` §5.1）、F-093（S1 门禁可信性：dev 真库落地 8 张迁移表 + 解释器按依赖能力挑选，表体检由 BLOCKED 转 PASS）、F-094（工作区噪音治理：运行态数据退出 Git 跟踪、F-074 登记为 blocked、热路径压回 49 行）、F-095（对账 2 收严：单位换算不一致只出修复单、不冻结整仓）、F-096（会签 A1：账本同桶移库 LOCATION_MOVE，F-074 随之转 passing）、F-097（M3 逐动作放行闸：总闸之外的 `s1.m3.enabled-actions` 白名单，默认即便总闸打开也仍是 dry_run）、F-098（`OUTSOURCE_CALL` 逐动作评审卡）、F-099（M3 执行票据签发闸：模式 → 策略 → 签票，未接线）、F-100（KPI 口径一致性门禁）。
 - 门禁基线（2026-12-02 13:2x 复跑）：全绿 —— Java `./init.sh --java-test` **70 类 671 tests**（surefire 聚合 files=68 / tests=657 / failures=0 / errors=0 / skipped=0）、Python 带真实 PG **1103 passed / 12 skipped**（2026-12-02 13:5x 复跑）、harness 工具 **188 passed**、前端 106 passed / 10 failed（既有）、`./init.sh --quick` PASS（Java files=1242, endpoints=370, baseline=349, newDeclared=21, newUndeclared=0）、权限 baseline 349/349；C++ `wms-c3-chuweiguanli` 本机可编译（cmake + ninja + MSVC 14.44）并在 8103 真实运行（F-002 达 e2e）。
 - 已通过项（逐条证据见 `harness/evidence/<ID>.md`）：
   - harness：F-001、F-005（static_pass）、F-013（e2e_pass）。
@@ -51,15 +51,10 @@
 - F-112：`shadow_observe.py` 新增 `snapshot_continuity()`（当日有快照 + 最近一拍 ≤30 分钟 + 缺拍 ≤10%），今日 `gapMinutes=658 / missingRatio=0.526` 判不可用；`harness/tools/tests` 216 passed。
 - 两节全文见 `harness/progress-archive/2026-12-02.md`。
 
-## 本轮 S2 S0 写安全底座（F-113，2026-12-02 21:0x~21:3x）
+## S2 S0 写安全底座（F-113，2026-12-02）
 
-- 新增 `agent_*` 四主表 + 两归档表（`documents/02、项目需求/数据库/migrate_s2_s0_write_safety.sql`，6 条语句全 `IF NOT EXISTS`），已落 dev `zo_wms`，二次执行仍 OK。
-- `AgentIdempotencyGate` 三阶段：Phase1 `REQUIRES_NEW` 占位（**必须活过业务回滚**）、Phase2 业务事务内 `complete`、Phase3 回滚后带 `IN_PROGRESS` 守卫置 `FAILED`；读取时就地回收 30 分钟以上的 Stale。**不与 S1 的 `s1_*` 合并**，用 `scenario_code` 分栏。
-- `AgentExecGrantLedger`：撞 `jti` 主键即重放；`isConsumed` 新表优先、缺表回落 `s1_exec_grant_used`。
-- 验证：`python harness/tools/s2_s0_ddl.py --apply --check` 退出码 0；工具单测 6 passed；`AgentIdempotencyMySqlIT` **9 passed**（真实 MySQL 8.0.20）。证据 `harness/evidence/F-113.md`。
-- **未验证**：HTTP 层事务边界（等 M0a 端点）、100 并发死锁率、Stale 未接调度、`s1_exec_grant_used` 前置数据迁移未执行（需与 S1 约定停窗）。
-- **坑**：`wms-java/pom.xml:59` 默认 `skipTests=true`，跑 IT 必须显式带 `-DskipTests=false`，否则 BUILD SUCCESS 但零用例。
-- **下一片**：A0 月台锁锚已由 F-114 补上，见下节。
+- `agent_*` 四主表 + 两归档表已落 dev `zo_wms`（`migrate_s2_s0_write_safety.sql`，全 `IF NOT EXISTS`，二次执行 OK）；`AgentIdempotencyGate` 三阶段（Phase1 `REQUIRES_NEW` 占位必须活过业务回滚 / Phase2 业务事务内 `complete` / Phase3 回滚后带 `IN_PROGRESS` 守卫置 `FAILED`），读取时就地回收 30 分钟以上 Stale；**不与 `s1_*` 合并**，用 `scenario_code` 分栏。`AgentExecGrantLedger` 撞 `jti` 即重放，`isConsumed` 新表优先、缺表回落 `s1_exec_grant_used`。
+- 验证：`s2_s0_ddl.py --apply --check` 退出码 0、工具单测 6 passed、`AgentIdempotencyMySqlIT` **9 passed**（MySQL 8.0.20），证据 `harness/evidence/F-113.md`。**未验证**：HTTP 事务边界、100 并发死锁率、Stale 未接调度、`s1_exec_grant_used` 仓库迁移未执行（需与 S1 约定停窗）；**坑**：`pom.xml:59` 默认 `skipTests=true`，跑 IT 必须显式 `-DskipTests=false`。
 
 ## 本轮 S2 A0 月台锁锚（F-114，12-02 21:4x 首版 / 12-03 09:2x 评审返工）
 
@@ -68,9 +63,15 @@
 - 加锁：`INSERT IGNORE` + `SELECT … FOR UPDATE`，只改会话级 `innodb_lock_wait_timeout` 且用完还原原值（不碰 autoCommit，否则等于隐式提交业务事务）；`DockOverlapGuard` 在同一把锁内按全别名查未释放占用。
 - 入口：只接 `addPlatIo` / `updatePlatIo`——文档写的 cancel/arrive/depart 在现有代码里**不存在**；`S2DockException` 继承 `IllegalArgumentException`，否则 j7 没有全局 advice 会退化成 500。
 - 评审返工 5 项（P0×2：`ComponentInit` 漏扫 `project.s2` 会启动崩溃、跨写法漏拦会双占；P1×2：离场被压台挡住、换台只锁单边；P2×1：会话变量不还原）已全修，各配回归用例。
-- 验证：`DockLockAnchorMySqlIT` **19 passed**（真 MySQL 8.0.20）；离线 `S2DockWiringTest` + `WmPlatIoServiceImplDockTest` **11 passed**；j7 模块全量 **215 passed**。证据 `harness/evidence/F-114.md`。
-- **未验证**：HTTP 报文未见真、并发只验两线程、会话变量还原在无池化连接下无法复现。
-- **下一片**：F-115（`wm_up_task` + 7 读口统一）。
+- 验证：`DockLockAnchorMySqlIT` **19 passed**、离线 11 passed、j7 模块全量 **215 passed**（证据 `harness/evidence/F-114.md`）；**未验证**：HTTP 报文未见真、并发只验两线程、会话变量还原在无池化连接下无法复现。
+
+## 本轮 S2 上架任务表（F-115，2026-12-03 09:5x~10:1x）
+
+- `migrate_s2_up_task.sql` 落 `wm_up_task`（26 列，`uk_up_task_idem` 幂等键、`chk_up_task_qty` CHECK 生效，直写超量返 3819）与 `wm_s2_legacy_up_anomaly`（10 列，复合 PK `(wm_in_qm_i_id, anomaly_type)`），dev `zo_wms` 二次执行 OK。
+- `UpTaskStatus` 十字状态 + 跃迁表（终态无出边、禁自环、`CREATED` 不得直达 `COMPLETED`）；v2.1 只给状态名未给边，本表**按语义推导、待业务签署**，改表须同步 `UpTaskStatusTest#transitionMatrixMatchesSpec`。
+- `WmUpTaskRepository` 走原生 JDBC + `DataSourceUtils`（与业务同事务）：建任务靠唯一键撞键后回读，不先查后插；上架数量只增不减（条件 `shelved_qty + ? <= total_qty`），命中 0 行必须区分版本冲突与超量（409 `UP_TASK_OVER_SHELVED`，该分支首版写错、被真库用例抓出）。
+- 验证：`UpTaskStatusTest` + `WmUpTaskMySqlIT` **20 passed**（真 MySQL 8.0.20，独立 schema `s2_uptask_it`，`@AfterAll` 断言 dev 表数不变），证据 `harness/evidence/F-115.md`。
+- **未验证**：跃迁表未签署、HTTP 层未接、并发未压测、Stale 未接调度、历史异常分流 SQL 未实现；**7 读口统一顺延 F-116**（v2.1 三处泛引但从未列出是哪 7 个接口）。
 
 ## 历史轮次（正文已外置）
 
