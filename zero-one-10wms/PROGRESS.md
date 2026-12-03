@@ -68,11 +68,11 @@
 - `WmUpTaskRepository` 原生 JDBC + `DataSourceUtils`：建任务靠唯一键撞键后回读，不先查后插；上架数量只增不减，命中 0 行必须区分版本冲突与超量（409 `UP_TASK_OVER_SHELVED`，首版写错被真库用例抓出）；`UpTaskStatusTest` + `WmUpTaskMySqlIT` **20 passed**，证据 `harness/evidence/F-115.md`。
 - **未验证**：跃迁表未签署、HTTP 层未接、并发未压测、Stale 未接调度、历史异常分流 SQL 未实现；7 读口顺延 F-116。
 
-## 本轮 S2 读口登记与缓存失效（F-116，2026-12-03 10:1x~10:3x）
+## 本轮 S2 读口登记与缓存失效（F-116 上架 / F-117 其余写口，2026-12-03 10:1x~11:5x）
 
-- 「7 读口」在文档里只有口径没有名单：按代码枚举实为 9 个（4 待办 + 4 上架下架统计 + 1 费用），登记表 `S2DashboardReadPort` 把路径/键/是否被 00:01 定时任务预热钉死，`s2_read_ports.py` 与代码逐键对账（漂移退出码 2）。
-- 上架写口 `batchShelf` 成功后 `evictAfterCommit()` 删 8 个上架域键（不含费用）：事务提交后才删、逐键容错、Redis 故障不回滚业务；j6 `ComponentInit` 补扫 `project.s2`。
-- 验证：审计 PASS（9/9/9）、工具 8 passed、Java 11 + 2 passed；证据 `harness/evidence/F-116.md`。**未验证**：真实 Redis 端到端、收货/下架/月台写口未接、待办四口的净余量算法未核。
+- 「7 读口」在文档里只有口径没有名单：按代码枚举实为 9 个（4 待办 + 4 上架下架统计 + 1 费用），登记表 `S2DashboardReadPort` 把路径/键/是否被 00:01 定时任务预热钉死，`s2_read_ports.py` 与代码逐键对账。
+- 失效器经 `DashboardCacheEvictor` 接口隔离 Redis 依赖（j6/j7 无 spring-data-redis，直接 mock 实现类会 `NoClassDefFoundError`）；上架 `batchShelf`、待上架删除/改量/改储位/改日期、下架改量/硬删/删任务均只在 `affectedRows>0` 时于提交后失效。
+- 验证：审计 PASS（9/9/9）、工具 8 passed、Java 11+2（F-116）与 8+8（F-117）全绿；证据 `harness/evidence/F-116.md`、`F-117.md`。**未验证**：真实 Redis 端到端、`wm_in_qm_i` 插入（收货侧，不在本仓）未接、并发未压、待办净余量算法未核。
 
 ## 历史轮次（正文已外置）
 

@@ -1,5 +1,6 @@
 package com.zeroone.star.stockln.s2.read;
 
+import com.zeroone.star.project.s2.read.DashboardCacheEvictor;
 import com.zeroone.star.project.s2.read.S2DashboardCacheEvictor;
 import com.zeroone.star.stockln.config.ComponentInit;
 import com.zeroone.star.stockln.service.impl.ToShelvesServiceImpl;
@@ -42,12 +43,12 @@ class S2ReadWiringTest {
 
         Field field = null;
         for (Field candidate : ToShelvesServiceImpl.class.getDeclaredFields()) {
-            if (candidate.getType() == S2DashboardCacheEvictor.class) {
+            if (DashboardCacheEvictor.class.isAssignableFrom(candidate.getType())) {
                 field = candidate;
                 break;
             }
         }
-        assertNotNull(field, "ToShelvesServiceImpl 没有持有 S2DashboardCacheEvictor 字段，上架后不会失效缓存");
+        assertNotNull(field, "ToShelvesServiceImpl 没有持有 DashboardCacheEvictor 字段，上架后不会失效缓存");
         assertNotNull(field.getAnnotation(javax.annotation.Resource.class),
                 "该字段缺少 @Resource，Spring 不会注入");
     }

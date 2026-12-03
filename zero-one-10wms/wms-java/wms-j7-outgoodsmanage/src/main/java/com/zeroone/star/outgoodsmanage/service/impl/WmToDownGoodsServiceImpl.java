@@ -37,6 +37,7 @@ import com.zeroone.star.project.s1.event.S1EventProperties;
 import com.zeroone.star.project.s1.event.S1EventType;
 import com.zeroone.star.project.s1.event.S1OpStateEvent;
 import com.zeroone.star.project.s1.event.S1OpsStateEventWriter;
+import com.zeroone.star.project.s2.read.DashboardCacheEvictor;
 import com.zeroone.star.project.vo.JsonVO;
 import com.zeroone.star.project.vo.j7.adPick.AdPickDeatilVO;
 import com.zeroone.star.project.vo.j7.adPick.AdPickVO;
@@ -99,6 +100,13 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
      */
     @Resource
     private S1TransferLedgerHook s1TransferLedgerHook;
+
+    /**
+     * S2 首页读口缓存失效器：下架行变动后让「上架/下架/净余量」等读口提交后重算。
+     * 失效失败只让数字短暂偏旧，不能回滚业务，故由失效器内部吞掉异常。
+     */
+    @Resource
+    private DashboardCacheEvictor s2DashboardCacheEvictor;
 
     @Override
     public JsonVO<AdPickDeatilVO> setectOneDeatil(String id) {
@@ -198,7 +206,12 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
     // 一批没有真实作业发生的假样本，直接毒化 M1a 的工时配对。
     @Override
     public int batchUpdateDownGoods(List<DownGoodsDTO> downGoodsDTOList) {
-        return wmToDownGoodsMapper.batchUpdateDownGoods(downGoodsDTOList);
+        int rows = wmToDownGoodsMapper.batchUpdateDownGoods(downGoodsDTOList);
+        if (rows > 0) {
+            // 需求量/数量变动会改变下架统计与净余量口径：提交后失效首页读口缓存。
+            s2DashboardCacheEvictor.evictAfterCommit();
+        }
+        return rows;
     }
 
     // 下架商品（硬删 wm_to_down_goods）
@@ -207,7 +220,12 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
     // 「撤销原因」可供落 REVERTED 语义。等 M1a 把撤销链路（谁撤的、撤的原因）补全后再埋。
     @Override
     public int downGoods(List<String> ids) {
-        return wmToDownGoodsMapper.downGoods(ids);
+        int rows = wmToDownGoodsMapper.downGoods(ids);
+        if (rows > 0) {
+            // 硬删下架行：下架统计与净余量都会变，提交后失效首页读口缓存。
+            s2DashboardCacheEvictor.evictAfterCommit();
+        }
+        return rows;
     }
 
     // 删除下架任务（硬删 wm_om_qm_i）
@@ -215,7 +233,12 @@ public class WmToDownGoodsServiceImpl extends ServiceImpl<WmToDownGoodsMapper, W
     // 同上，硬删路径不埋点。
     @Override
     public int removeDownGoods(String id) {
-        return wmToDownGoodsMapper.deleteDownGoods(id);
+        int rows = wmToDownGoodsMapper.deleteDownGoods(id);
+        if (rows > 0) {
+            // 删除下架任务同样影响统计口径：提交后失效首页读口缓存。
+            s2DashboardCacheEvictor.evictAfterCommit();
+        }
+        return rows;
     }
 
 

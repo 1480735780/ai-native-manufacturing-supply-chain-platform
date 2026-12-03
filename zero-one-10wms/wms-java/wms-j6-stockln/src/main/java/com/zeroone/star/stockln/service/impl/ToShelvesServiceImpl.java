@@ -17,7 +17,7 @@ import com.zeroone.star.stockln.entity.ToShelves;
 import com.zeroone.star.stockln.entity.WmToUpGoods;
 import com.zeroone.star.stockln.mapper.MdGoodsMapper;
 import com.zeroone.star.stockln.mapper.ToShelvesMapper;
-import com.zeroone.star.project.s2.read.S2DashboardCacheEvictor;
+import com.zeroone.star.project.s2.read.DashboardCacheEvictor;
 import com.zeroone.star.stockln.s1.ledger.S1PutawayLedgerHook;
 import com.zeroone.star.stockln.mapper.WmToUpGoodsMapper;
 import com.zeroone.star.stockln.service.IToShelvesService;
@@ -48,7 +48,7 @@ public class ToShelvesServiceImpl extends ServiceImpl<ToShelvesMapper, ToShelves
     @Resource
     S1PutawayLedgerHook s1PutawayLedgerHook;
     @Resource
-    S2DashboardCacheEvictor s2DashboardCacheEvictor;
+    DashboardCacheEvictor s2DashboardCacheEvictor;
 
 
     @Override
@@ -199,6 +199,10 @@ public class ToShelvesServiceImpl extends ServiceImpl<ToShelvesMapper, ToShelves
     @Override
     public boolean deleteById(String id) {
         int result = toShelvesMapper.deleteById(id);
+        if (result > 0) {
+            // 待上架行减少：提交后失效首页读口缓存（失效失败只让数字短暂偏旧，不能回滚删除）。
+            s2DashboardCacheEvictor.evictAfterCommit();
+        }
         return result > 0;
     }
 
@@ -230,7 +234,12 @@ public class ToShelvesServiceImpl extends ServiceImpl<ToShelvesMapper, ToShelves
             existingItem.setBaseOutGoodscount(dto.getBaseOutGoodscount());
 
             // 执行更新操作，使用主键 id 来更新记录
-            return toShelvesMapper.updateById(existingItem) > 0; // 如果更新成功，返回 true
+            boolean updated = toShelvesMapper.updateById(existingItem) > 0; // 如果更新成功，返回 true
+            if (updated) {
+                // 数量/批次/生产日期都可能改变待上架净余量：提交后失效读口缓存。
+                s2DashboardCacheEvictor.evictAfterCommit();
+            }
+            return updated;
         } else {
             return false; // 如果没有找到记录，返回 false
         }
@@ -248,6 +257,10 @@ public class ToShelvesServiceImpl extends ServiceImpl<ToShelvesMapper, ToShelves
         int rowsUpdated = toShelvesMapper.update(null, updateWrapper);
 
         // 如果更新的行数大于 0，说明更新成功
+        if (rowsUpdated > 0) {
+            // 指定储位会改变待上架/待办口径：提交后失效读口缓存。
+            s2DashboardCacheEvictor.evictAfterCommit();
+        }
         return rowsUpdated > 0;
     }
 
@@ -257,7 +270,12 @@ public class ToShelvesServiceImpl extends ServiceImpl<ToShelvesMapper, ToShelves
         updateWrapper.in("id", ids);
         updateWrapper.set("pro_data", proData);
         updateWrapper.set("update_date", LocalDateTime.now());
-        return toShelvesMapper.update(null, updateWrapper) > 0;
+        int rows = toShelvesMapper.update(null, updateWrapper);
+        if (rows > 0) {
+            // 生产日期改变会影响临期/待上架口径：提交后失效读口缓存。
+            s2DashboardCacheEvictor.evictAfterCommit();
+        }
+        return rows > 0;
     }
 
     @Override

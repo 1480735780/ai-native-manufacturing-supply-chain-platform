@@ -34,7 +34,7 @@ import java.util.List;
  * @author S2-M0a
  */
 @Component
-public class S2DashboardCacheEvictor {
+public class S2DashboardCacheEvictor implements DashboardCacheEvictor {
 
     private static final Logger log = LoggerFactory.getLogger(S2DashboardCacheEvictor.class);
 
