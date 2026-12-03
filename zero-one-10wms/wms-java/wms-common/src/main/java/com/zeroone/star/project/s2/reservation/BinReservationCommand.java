@@ -81,10 +81,10 @@ public final class BinReservationCommand {
         if (now != null && maxHoldUntil.isBefore(now)) {
             throw S2BinReservationException.badRequest("MAX_HOLD_IN_PAST", "max_hold_until 早于当前时间");
         }
-        if (kind.holdUntilOnly() && maxHoldUntil.isBefore(expiresAt)) {
-            // 隔离类只认 max_hold_until，若它还早于常规到期，等于一落库就该回收。
-            throw S2BinReservationException.badRequest("HOLD_BEFORE_EXPIRES",
-                    "隔离类预占的 max_hold_until 不得早于 expires_at");
+        if (kind.holdUntilOnly() && !maxHoldUntil.equals(expiresAt)) {
+            // 隔离/移库等待类只认 max_hold_until，两列必须同值，否则同一行有两个「到期时间」。
+            throw S2BinReservationException.badRequest("HOLD_UNTIL_MISMATCH",
+                    "隔离/移库等待类的 expires_at 必须等于 max_hold_until");
         }
     }
 

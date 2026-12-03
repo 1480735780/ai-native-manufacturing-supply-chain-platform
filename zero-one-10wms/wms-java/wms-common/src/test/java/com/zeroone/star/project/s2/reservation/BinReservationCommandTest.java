@@ -76,12 +76,22 @@ class BinReservationCommandTest {
     }
 
     @Test
-    @DisplayName("隔离类的 max_hold_until 不得早于 expires_at，否则落库即回收")
-    void holdKindRequiresLongerHold() {
-        assertCode("HOLD_BEFORE_EXPIRES", valid()
+    @DisplayName("隔离/移库等待类要求 expires_at 与 max_hold_until 同值")
+    void holdKindRequiresSameInstant() {
+        assertCode("HOLD_UNTIL_MISMATCH", valid()
                 .kind(BinReservationKind.QUARANTINE_HOLD)
                 .expiresAt(NOW.plusHours(5))
                 .maxHoldUntil(NOW.plusHours(4)));
+        assertCode("HOLD_UNTIL_MISMATCH", valid()
+                .kind(BinReservationKind.RELOCATION_WAIT)
+                .expiresAt(NOW.plusHours(4))
+                .maxHoldUntil(NOW.plusHours(5)));
+        // 同值即合法。
+        valid().kind(BinReservationKind.QUARANTINE_HOLD)
+                .expiresAt(NOW.plusHours(5))
+                .maxHoldUntil(NOW.plusHours(5))
+                .build()
+                .validate(NOW);
         // 常规 kind 不适用该约束：max_hold_until 只是占位值，不参与判定。
         valid().kind(BinReservationKind.PUTAWAY)
                 .expiresAt(NOW.plusHours(5))

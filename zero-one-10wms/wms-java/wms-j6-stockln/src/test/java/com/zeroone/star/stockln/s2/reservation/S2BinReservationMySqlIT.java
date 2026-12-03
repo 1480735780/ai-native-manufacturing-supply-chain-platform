@@ -240,6 +240,9 @@ class S2BinReservationMySqlIT {
 
     private static BinReservationCommand.Builder command(String holder, BinReservationKind kind) {
         LocalDateTime now = LocalDateTime.now();
+        // 隔离/移库等待类要求两列同值（validate 强校验），常规类 max_hold_until 只是占位。
+        LocalDateTime expiresAt = now.plusHours(2);
+        LocalDateTime maxHoldUntil = kind.holdUntilOnly() ? expiresAt : now.plusDays(2);
         return BinReservationCommand.builder()
                 .holderId(holder)
                 .kind(kind)
@@ -248,8 +251,8 @@ class S2BinReservationMySqlIT {
                 .goodsId("G001")
                 .qty(new BigDecimal("12"))
                 .reservedBy("it")
-                .expiresAt(now.plusHours(2))
-                .maxHoldUntil(now.plusDays(2));
+                .expiresAt(expiresAt)
+                .maxHoldUntil(maxHoldUntil);
     }
 
     /** 绕过 validate 直接落一条历史行（要造「已过期但仍是活跃态」的数据只能这样）。 */

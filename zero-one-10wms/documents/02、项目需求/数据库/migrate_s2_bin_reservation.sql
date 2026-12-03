@@ -44,6 +44,6 @@ CREATE TABLE IF NOT EXISTS `wm_bin_reservation` (
 
 -- 落地核对：应为 1 行，且 active_flag 是 GENERATED 列。
 SELECT COUNT(*) AS reservation_table_present,
-       SUM(CASE WHEN extra LIKE '%GENERATED%' THEN 1 ELSE 0 END) AS generated_columns
+       SUM(CASE WHEN generation_expression <> '' THEN 1 ELSE 0 END) AS generated_columns
 FROM information_schema.columns
 WHERE table_schema = DATABASE() AND table_name = 'wm_bin_reservation';

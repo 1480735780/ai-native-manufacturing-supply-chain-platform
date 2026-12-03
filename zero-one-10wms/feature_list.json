@@ -128,6 +128,6 @@
     {"id": "F-118", "area": "ai-agent", "title": "S2 待上架净余量三方口径登记与对账", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-118.md §4（9 例）", "evidence_file": "harness/evidence/F-118.md", "notes": "三谓词静态可证不同；待签署；只登记不改读口"},
     {"id": "F-119", "area": "ai-agent", "title": "S2 读口失效的真实 Redis 端到端取证", "status": "passing", "verification_level": "e2e_pass", "verification": "见 harness/evidence/F-119.md §4（真 Redis 5 例）", "evidence_file": "harness/evidence/F-119.md", "notes": "删对 8 键、不误删同前缀、提交后才删；密码不落库"},
     {"id": "F-120", "area": "ai-agent", "title": "S2-M0a 收尾：待办四口口径登记", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-120.md §6（12 例）", "evidence_file": "harness/evidence/F-120.md", "notes": "待收货无账本对照；bin_sta 跨表不同义；账本视图滤掉空 bin_id 行"},
-    {"id": "F-121", "area": "ai-agent", "title": "S2-M0b 库位预占代码侧预研", "status": "passing", "verification_level": "unit_pass", "verification": "见 F-121.md §5（16+12 例）", "evidence_file": "harness/evidence/F-121.md", "notes": "未接线；活跃位唯一靠生成列；回收按 kind 选列"}
+    {"id": "F-121", "area": "ai-agent", "title": "S2-M0b 库位预占代码侧预研", "status": "passing", "verification_level": "unit_pass", "verification": "见 F-121.md §5（16+12 例）", "evidence_file": "harness/evidence/F-121.md", "notes": "未接线；唯一靠生成列；回收按 kind；隔离类两列同值"}
   ]
 }

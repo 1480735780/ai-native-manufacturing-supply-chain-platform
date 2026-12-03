@@ -56,7 +56,8 @@ public class S2BinReservationRepository {
     private static final String SQL_EXPIRE =
             "UPDATE wm_bin_reservation SET status = 'EXPIRED', version = version + 1, "
                     + "updated_at = CURRENT_TIMESTAMP(3) "
-                    + "WHERE id IN ("
+                    + "WHERE status IN ('PENDING_CAPACITY','ACTIVE','IN_PROGRESS') "
+                    + "AND id IN ("
                     + "  SELECT id FROM ("
                     + "    SELECT id FROM wm_bin_reservation "
                     + "     WHERE status IN ('PENDING_CAPACITY','ACTIVE','IN_PROGRESS') "
