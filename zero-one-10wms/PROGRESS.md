@@ -67,6 +67,8 @@
 
 - S2-M0a 底座与 C++ P0（F-125 / F-126）：`s2_policy.yaml` 骨架（`v0.1.0-draft`，只做归一不做换算）+ `CriteriaParserAdapter`/`UnitNormalizer` 等 7 个类，12 例离线全绿，**未接线**（M1 才接 `doAccept`，装配会撞 `ComponentScan` 漏扫，故本片不加 `@Component`）；`DownGoodsDAO.cpp:49` 缺闭合反引号已修（UTF-8 无 BOM、CRLF 原样、反引号 15→16），MSVC 14.44 + Ninja 编译链接 EXIT=0，记 `static_pass + runtime_unverified`（未连库执行该 UPDATE）。证据 `harness/evidence/F-125.md`、`F-126.md`。
 - 场景 B 验收决策（F-127）：按冻结 PRD v1.1 §7.1–7.2 落 `B-00~B-07` 顺序首命中引擎（安全格永远优先于效期、仅 `B-06` 唤起 Agent、`B-04` 先于效期计算），`r_net=(剩余-周转)/总保质` 保留 4 位、允许负值；两张表 `wm_s2_acceptance_record`（47 列）与`wm_lot_channel_policy`（17 列，7 列唯一键幂等 upsert、特采隔离标必须锚定托盘或库位）已落 dev `zo_wms`，离线 26 + 真库 6 全绿；**未接 `doAccept`，策略数值（温层阈值/P_c/m/周转天数）全部入参注入、仍待签署**。证据 `harness/evidence/F-127.md`。
+- F-127 复核补判的三处边界已修（`acceptanceDate` 缺失、主渠道未在策略登记、温层规则缺失一律落 `B-00`/`B-04` 而不是 NPE），离线 17 例；`feature_list.json` 一次瘦身 30556→26638 字节（清已结项条目的 `notes`/`verification` 与重复证据指针）。
+- 场景 B 执行流（F-128）：`DecisionStatus` 八态里只有 `OPEN` 有出边（终态不再迁），`vetoed_flag` 在 `FOR UPDATE` 行锁内硬阻断 `SPECIAL_ACCEPTED` 且重复否决幂等；`s2_conflict_outbox`（18 列）用 fenced lease 做 `claim/ack/nack/requeue`——令牌随领取递增而非随重试，故过期回收后旧 owner 迟到 ack 必被拒；nack 把 `retry_count` 自增放在 SET 末位（MySQL 单表 UPDATE 按左到右求值）。幂等键带 `entityVersion`，复发算新事件。真库 10 例全绿，**未接业务入口**。证据 `harness/evidence/F-128.md`。
 
 ## 历史轮次（正文已外置）
 
