@@ -46,7 +46,7 @@ std::string DownGoodsDAO::queryConditionBuilder(const DownGoodsQuery::Wrapper& q
 // 修改数据
 int DownGoodsDAO::update(const DownGoodsModifyDO& uObj, const PayloadDTO& payload)
 {
-	string sql = "UPDATE `wm_to_down_goods` SET `goods_qua`=?, `goods_quaok`=?, `base_unit`=?, `goods_pro_date`=?, `bin_id_from=?, `ku_wei_bian_ma`=? WHERE `id`=?";
+	string sql = "UPDATE `wm_to_down_goods` SET `goods_qua`=?, `goods_quaok`=?, `base_unit`=?, `goods_pro_date`=?, `bin_id_from`=?, `ku_wei_bian_ma`=? WHERE `id`=?";
 	return sqlSession->executeUpdate(sql, "%s%s%s%s%s%s%s", uObj.getGoodsQua(), uObj.getGoodsQuaok(), uObj.getBaseUnit(), uObj.getGoodsProDate(), uObj.getBinIdFrom(), uObj.getKuWeiBianMa(), uObj.getId());
 }
 
