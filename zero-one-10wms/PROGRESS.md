@@ -75,6 +75,7 @@
 - 待上架净余量三处谓词不同（A 首页 `bin_sta='N'`、B 列表 `<>'Y' OR IS NULL`、C 账本 `IN('N','I')` 且用 `base_goodscount`），`s2_pending_balance.py` 只读对账（9 例 + dev 实测），建议以 C 为准待签署；证据 `harness/evidence/F-118.md`。
 - 真实 Redis 端到端（F-119）：`S2DashboardEvictorRedisIT` 连 dev Redis（需 AUTH，密码走系统属性不落库）5 例全绿——删对 8 键、不误删同前缀键、二次调用返 0、`afterCommit` 前不删；F-116 的「真实 Redis 未验证」边界就此关闭。
 - 待办四口口径登记（F-120）：待收货取 `wm_im_notice_i.bin_pre='N'`，**在 S1 视图里没有对照**（通知单不是实物账）；`bin_sta` 跨表不同义（`wm_in_qm_i` 的 N=待上架，`wm_om_qm_i` 的 N=拣货中、I=待拣货）；账本视图按 `bin_id` 联接 `md_bin` 会**整行滤掉**占用——dev 4 行夹具在首页算 119 件、账本可见 0 行，`s2_todo_ports.py` 连跑两次结果稳定（退出码 2 即「判定为漂移」）。
+- M0b 库位预占代码侧预研（F-121）：`wm_bin_reservation` 26 列，活跃位唯一性交给 STORED 生成列 `active_flag`（终态为 NULL，不参与唯一键比较，故释放后可再占）；回收按 `reservation_kind` 选列（隔离/移库等待只看 `max_hold_until`）；离线 16 + 真库 12 全绿，**未接线**（M2 口径未签）。
 
 ## 历史轮次（正文已外置）
 
