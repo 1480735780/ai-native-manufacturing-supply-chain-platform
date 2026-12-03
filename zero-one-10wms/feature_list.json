@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-02",
+  "updated_at": "2026-12-03",
   "source_of_truth_ref": "harness/feature-list-rules.md",
   "template_ref": "harness/feature-list-rules.md",
   "rules_ref": "harness/feature-list-rules.json",
   "evidence_policy_ref": "harness/feature-list-rules.json",
   "behavior_ref": "harness/feature-list-behaviors.md",
-  "next_candidate": "F-113",
+  "next_candidate": "F-117",
   "features": [
     {"id": "F-001", "area": "harness", "title": "建立可执行的初始化、状态与验证入口", "status": "passing", "verification_level": "static_pass", "evidence_file": "harness/evidence/F-001.md"},
     {"id": "F-006", "area": "ai-agent", "title": "wms-agent Python 服务骨架与 /agent/health 健康检查", "status": "passing", "verification_level": "e2e_pass", "adr_refs": ["ADR-001", "ADR-013", "ADR-015"], "evidence_file": "harness/evidence/F-006.md"},
@@ -118,10 +118,11 @@
     {"id": "F-108", "area": "harness", "title": "写端点护栏与聚合门禁的退出码取证", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-108.md §4：8 例 / harness 工具 205 passed / --quick PASS", "evidence_file": "harness/evidence/F-108.md", "notes": "渠道门禁只覆盖连不上；s1_gates 未验证子门禁失败向上传递"},
     {"id": "F-109", "area": "harness", "title": "PG/MySQL 体检工具校准：库名解析与注释误判", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-109.md", "evidence_file": "harness/evidence/F-109.md"},
     {"id": "F-110", "area": "ai-agent", "title": "S1 单拍运行记账：V023 agent_s1_tick_runs", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-110.md", "evidence_file": "harness/evidence/F-110.md"},
-    {"id": "F-111", "area": "ai-agent", "title": "S2-Pre 只读审计：写口缺陷清单与 plat_id 存量键形态", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-111.md §4（工具 9 例绿；审计退出码 2 属预期）", "evidence_file": "harness/evidence/F-111.md", "notes": "C++ P0 缺陷只登记不修；工具比 §3.4 多扫出 RemovalAdjustDAO.cpp:66"},
-    {"id": "F-112", "area": "harness", "title": "影子观测补当日快照连续性判据", "status": "passing", "verification_level": "unit_pass", "verification": "pytest harness/tools/tests/test_shadow_observe.py（19 例）+ test_shadow_daily.py（10 例）；真库只读实测：12-02 判不可用（gap 658 分钟、缺拍 52.6%），12-01/11-30 满槽可继续当样本。", "evidence_file": "harness/evidence/F-112.md", "notes": "只判有无连续拍；slot_minutes 需与排班一致。"},
-    {"id": "F-113", "area": "ai-agent", "title": "S2 S0 写安全底座：agent_* 幂等与授权表 DDL＋两阶段门闩", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-113.md §5", "evidence_file": "harness/evidence/F-113.md", "notes": "S2-M0a 首片；与 s1_* 并存不合并，用 scenario_code 分栏；HTTP 边界与压测未验"},
-    {"id": "F-114", "area": "ai-agent", "title": "S2 A0 月台锁锚：键归一、锚行串行与压台阻断", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-114.md §5（真库 IT 19 例 + 离线 11 例）", "evidence_file": "harness/evidence/F-114.md", "notes": "只覆盖 add/update 入口，cancel/arrive/depart 代码里不存在；压台口径比文档严一档；返工 5 项已修"},
-    {"id": "F-115", "area": "ai-agent", "title": "S2 上架任务：wm_up_task 与状态机仓储", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-115.md §5（真库 10 例 + 离线 10 例）", "evidence_file": "harness/evidence/F-115.md", "notes": "跃迁表待签署；7 读口归 F-116"}
+    {"id": "F-111", "area": "ai-agent", "title": "S2-Pre 只读审计：写口缺陷清单与 plat_id 存量键形态", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-111.md §4（9 例绿）", "evidence_file": "harness/evidence/F-111.md", "notes": "C++ P0 只登记不修；多扫出 RemovalAdjustDAO.cpp:66"},
+    {"id": "F-112", "area": "harness", "title": "影子观测补当日快照连续性判据", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-112.md §5（29 例）", "evidence_file": "harness/evidence/F-112.md", "notes": "只判有无连续拍；slot_minutes 需与排班一致。"},
+    {"id": "F-113", "area": "ai-agent", "title": "S2 S0 写安全底座：agent_* 幂等与授权表 DDL＋两阶段门闩", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-113.md §5", "evidence_file": "harness/evidence/F-113.md", "notes": "与 s1_* 并存，用 scenario_code 分栏；HTTP 边界未验"},
+    {"id": "F-114", "area": "ai-agent", "title": "S2 A0 月台锁锚：键归一、锚行串行与压台阻断", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-114.md §5（19+11 例）", "evidence_file": "harness/evidence/F-114.md", "notes": "只覆盖 add/update 入口；压台口径比文档严"},
+    {"id": "F-115", "area": "ai-agent", "title": "S2 上架任务：wm_up_task 与状态机仓储", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-115.md §5（10+10 例）", "evidence_file": "harness/evidence/F-115.md", "notes": "跃迁表待签署"},
+    {"id": "F-116", "area": "ai-agent", "title": "S2 读口登记与上架后缓存失效", "status": "passing", "verification_level": "unit_pass", "verification": "见 harness/evidence/F-116.md §5（11+2+8 例）", "evidence_file": "harness/evidence/F-116.md", "notes": "9 读口登记、8 键失效；真实 Redis 未验"}
   ]
 }

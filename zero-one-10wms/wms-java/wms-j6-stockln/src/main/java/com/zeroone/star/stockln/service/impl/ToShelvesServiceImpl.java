@@ -17,6 +17,7 @@ import com.zeroone.star.stockln.entity.ToShelves;
 import com.zeroone.star.stockln.entity.WmToUpGoods;
 import com.zeroone.star.stockln.mapper.MdGoodsMapper;
 import com.zeroone.star.stockln.mapper.ToShelvesMapper;
+import com.zeroone.star.project.s2.read.S2DashboardCacheEvictor;
 import com.zeroone.star.stockln.s1.ledger.S1PutawayLedgerHook;
 import com.zeroone.star.stockln.mapper.WmToUpGoodsMapper;
 import com.zeroone.star.stockln.service.IToShelvesService;
@@ -46,6 +47,8 @@ public class ToShelvesServiceImpl extends ServiceImpl<ToShelvesMapper, ToShelves
     MdGoodsMapper mdGoodsMapper;
     @Resource
     S1PutawayLedgerHook s1PutawayLedgerHook;
+    @Resource
+    S2DashboardCacheEvictor s2DashboardCacheEvictor;
 
 
     @Override
@@ -308,6 +311,11 @@ public class ToShelvesServiceImpl extends ServiceImpl<ToShelvesMapper, ToShelves
             updateWrapper.set("update_date", LocalDateTime.now());
             toShelvesMapper.update(null, updateWrapper);
             success++;
+        }
+        if (success > 0) {
+            // 上架改变了「待上架净余量」与上架统计：提交后失效首页读口缓存。
+            // 失效失败只让数字短暂偏旧，不能回滚已经成功的上架，故由失效器内部吞掉异常。
+            s2DashboardCacheEvictor.evictAfterCommit();
         }
         return success;
     }
