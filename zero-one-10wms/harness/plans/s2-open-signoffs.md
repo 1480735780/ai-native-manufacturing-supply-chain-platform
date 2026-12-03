@@ -60,8 +60,8 @@ dev `zo_wms` 实际核对（2026-12-03 17:1x）：`present=11 missing=1`，列�
 
 | # | 事项 | 备注 |
 |---|---|---|
-| C1 | PG `ragent` 槽位 `V024 ~ V028` | 目录 `wms-agent/app/scan/migrations/`（现有到 `V023__s1_tick_runs`）。五个槽位按 v2.2 §2 是：`agent_s2_snapshot_manifests`、`agent_s2_proposals / revisions / signatures`、`agent_s2_executions / units`、`agent_s2_budget_guard`、`agent_s2_metric_daily / switchback_windows`。**一行 DDL 都还没写** |
-| C2 | `wms-agent/app/s2/` 编排包 | 目前**不存在**。需要：场景 B 决策单元的 tick / 快照 / 提案与签章、预算熔断、KPI 回写 |
+| C1 | PG `ragent` 槽位 `V024 ~ V028` | 目录 `wms-agent/app/scan/migrations/`。**V024 `agent_s2_snapshot_manifests` 已由 F-130 落地**（11 列 + `uq_s2_manifest_warehouse_scenario_tick` + 4 个 CHECK + `idx_s2_manifest_recent`；up/down 齐备，down 先备份再删），已应用 dev `ragent` 与测试库。**V025 ~ V028 仍未开工**：v2.2 §2 只给表名清单（`agent_s2_proposals / revisions / signatures`、`agent_s2_executions / units`、`agent_s2_budget_guard`、`agent_s2_metric_daily / switchback_windows`）、**没有列级 DDL**，动笔前需先补设计并评审（已登记为 F-131 `not_started`） |
+| C2 | `wms-agent/app/s2/` 编排包 | **已起步（F-130）**，只含证据 Manifest 一片：`manifests.py`（纯函数：规范化、顺序无关 `index_hash`、确定性 `manifest_id`、只读校验）、`manifest_store.py`（PG 存储：幂等重放、同键内容不一致判冲突、缺表失败关闭）、`manifest_tool.py`（`python -m app.s2.manifest_tool` capture / verify）。**仍缺**：场景 B 决策单元的 tick / 提案与签章、预算熔断、KPI 回写——均依赖 V025~V028 与 B1~B7 |
 | C3 | Switchback 实验与指标日汇总 | 与 C1 的 V028 绑定；4 周真实订单流实验未启动 |
 | C4 | S2 前端抽屉（原 v2.1 `F-048`） | 未开工；前端栈要求浏览器 e2e 证据 |
 | C5 | S2 的网关路由与端到端 | `agent-route` 目前只有 S1 面；S2 需要新端点与真实 LLM / PG 联调 |
@@ -93,3 +93,4 @@ dev `zo_wms` 实际核对（2026-12-03 17:1x）：`present=11 missing=1`，列�
 3. **没有生产量级数据**：dev `wm_in_qm_i` 7 行、`wm_to_up_goods` 13 行，且关联键与基数量全为空。
 4. **C++ 侧只有编译链接证据**：`DownGoodsDAO.cpp:49` 修复记 `static_pass + runtime_unverified`。
 5. **主表 5 未建**，且 12 张表都没有真实业务入口写入过（唯一例外是月台锚的 add/update 路径）。
+6. **F-130 的 Manifest 尚无真实写入方**：S2 tick 不存在，当前只有 `python -m app.s2.manifest_tool` 与用例能写；CLI 冒烟用的 `source_refs` 是夹具引用而非真实拍输入；`policy_hash` 只存哈希、不存策略快照，无法复核策略内容本身。

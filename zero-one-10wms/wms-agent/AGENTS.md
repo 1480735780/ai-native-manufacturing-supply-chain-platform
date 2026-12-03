@@ -12,11 +12,12 @@
 | `app/llm/` | `provider.py` `openai_compatible.py` `mock.py`（离线可复现） |
 | `app/routers/` | `health.py` `query.py` `tools.py` |
 | `app/s1/` | S1 状态机：`axes.py` `state_machine.py` `exec_grant.py` `card_service.py` `lifecycle.py` `tick.py` `tick_runner.py` `repository.py` `ops_source.py` `router.py` |
+| `app/s2/` | S2 证据 Manifest：`manifests.py`（纯函数）`manifest_store.py`（PG）`manifest_tool.py`（`python -m app.s2.manifest_tool` capture/verify） |
 | `app/scan/` | 巡检：`config.py` `worker.py` `scheduler.py` `service.py` `repository.py` `metrics.py` `metrics_rollup.py` `retention.py` `maintenance.py` |
 | `app/storage/` | `store.py`（抽象）`postgres.py` `memory.py` |
 | `app/tools/` | `registry.py` `adapter.py` `gateway_client.py` `sanitizer.py` |
 | `config/scan.yaml` | 巡检阈值、词表、分档策略 |
-| `tests/` | pytest 用例（41 个文件） |
+| `tests/` | pytest 用例（69 个 `test_*.py`） |
 
 ## 标准命令
 
