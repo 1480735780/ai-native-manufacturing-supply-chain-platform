@@ -1,0 +1,95 @@
+# S2 实施方案：封箱清单与未决登记（截至 2026-12-03 17:0x）
+
+> 这份文件只登记**已经能跑的东西**、**需要外部决策的事项**、以及**尚未开工的部分**。
+> 实现细节与验证记录在 `harness/evidence/F-1xx.md`，状态在 `feature_list.json`。
+> 原则：能由实现自行判断的不进本表；进本表的一律**不得由代码单方面「解决」**。
+> 本文档对应的设计基线是 `S2_入库预约与智能上架Agent_代码实施设计文档_v2.2.md`（2026-12-03 刷新编号）。
+
+## A. 已 code-complete：Java / MySQL `zo_wms` 侧（F-111 ~ F-129）
+
+S2 侧片号：`F-111`、`F-113` ~ `F-122`、`F-124` ~ `F-129`
+（`F-112` 是并行会话的影子观测补判据、`F-123` 未启用，二者不属于 S2 主线）。
+12 张主表 **11 张已建成并有代码**，另有 2 张归档表；主表 5 唯一未建（见表下注）。
+
+dev `zo_wms` 实际核对（2026-12-03 17:1x）：`present=11 missing=1`，列数与设计文档一致
+（`wm_s2_acceptance_record` 47、`wm_up_task` 与 `wm_bin_reservation` 各 26、`wm_s2_relocation_draft` 22、
+`wm_lot_channel_policy` 17、`s2_conflict_outbox` 与 `agent_exec_grant_used` 各 18、
+`wm_dock_lock_anchor` 4、`wm_s2_legacy_up_anomaly` 10）。
+
+| 主表 | 表名 | 迁移件 | 落地片 | 验证 | 当前调用方 |
+|---|---|---|---|---|---|
+| 1~2 | `agent_idempotency_record`（+`_archive`）、`agent_idempotency_failure_log` | `migrate_s2_s0_write_safety.sql` | F-113 | `unit_pass`，真库 9 例 | 未接线（S0 门闩，等 M2 业务入口） |
+| 3 | `agent_exec_grant_used`（+`_archive`） | 同上 | F-113 | `unit_pass` | 未接线 |
+| 4 | `wm_bin_reservation` | `migrate_s2_bin_reservation.sql` | F-121 | `unit_pass`，离线 16 + 真库 12 | 未接线（M0b 容量投影） |
+| 5 | `wm_bin_lock_anchor` | **未建** | — | — | 见注 |
+| 6 | `wm_dock_lock_anchor` | `migrate_s2_a0_dock_lock.sql` | F-114 | `unit_pass`，真库 19 + 离线 11 | **已接**：`WmPlatIoServiceImpl` 的 add / update |
+| 7 | `wm_up_task` | `migrate_s2_up_task.sql` | F-115 | `unit_pass`，离线 10 + 真库 10 | 未接线 |
+| 8 | `wm_s2_legacy_up_anomaly` | 同上（建表）+ 检测器 | F-115 / **F-122** | `unit_pass`，真库 11 | **手动**：`detectAll()`，按约定**不挂定时任务** |
+| 9~10 | `wm_s2_acceptance_record`、`wm_lot_channel_policy` | `migrate_s2_acceptance.sql` | F-127 | `unit_pass`，离线 31 + 真库 6 | 未接线（`doAccept` 被 M2 冻结阻塞） |
+| 11 | `wm_s2_relocation_draft` | `migrate_s2_relocation_draft.sql` | F-129 | `unit_pass`，离线 7 + 真库 9 | 未接线（M1 才有调用方） |
+| 12 | `s2_conflict_outbox` | `migrate_s2_conflict_outbox.sql` | F-128 | `unit_pass`，真库 10 | 未接线（无消费端） |
+
+> **主表 5 `wm_bin_lock_anchor`**：DDL 已在 v2.2 §2.4 定稿，但没有任何一片需要它——储位加锁属于 M0b 容量投影的写路径，而 M0b 运行态受 M2 冻结。按「不追加无调用方的空壳」的约定，**它不单独建空表**，将与 M0b 的第一段加锁代码一起交付。这一条是本表里唯一「12 张表没有全部建成」的地方，不隐藏。
+
+非表能力（同属 M0a / M0b 范围，全部已落地并有真库或离线证据）：
+
+| 能力 | 片 | 要点 |
+|---|---|---|
+| S2-Pre 只读审计 | F-111 | 12 处写口（含文档漏列的 `RemovalAdjustDAO.cpp:66`）、`DownGoodsDAO.cpp:49` P0 缺陷、`ba_platform.id` 实为 `P01` 短码 |
+| 月台键归一与锁锚 | F-114 | 全别名压台检查、旧+新月台同锁、会话变量还原 |
+| 读口登记与缓存失效 | F-116 / F-117 | 9 键 / 8 上架域读口；上架、待上架、下架、批量改储位四个写口提交后失效 |
+| 真实 Redis 取证 | F-119 | 真 Redis 5 例 `e2e_pass`（密码不入库） |
+| 待上架净余量三方口径 | F-118 / F-120 | 三处谓词/单位/行集均不同，工具只读对账 |
+| 一致性检查工具 | F-124 | 读口清单、文档「8 读口」口径校验 |
+| 验收底座 | F-125 | `CriteriaParserAdapter` + `UnitNormalizer` + `s2_policy.yaml`（严格同单位，异单位 `B-00`），离线 14 例 |
+| 验收决策引擎 | F-127 | `B-00 ~ B-07` 八格按 PRD v1.1 §7.1–7.2 顺序判定，离线 17 例 |
+
+## B. 必须业务 / 技术会签才能继续（阻塞中）
+
+| # | 事项 | 现状 | 卡住什么 | 依据 |
+|---|---|---|---|---|
+| B1 | `s2_policy.yaml` 的**数值** | 骨架已建（`version: v0.1.0-draft`）：8 个规范单位、8 条同义词、天/日=1、月=30、年=365 | 品类温层阈值、各渠道 `P_c` / `m` / 周转天数未填，`AcceptancePolicy` 只能吃常量兜底 | `wms-agent/config/s2_policy.yaml`、F-125 |
+| B2 | `wm_up_task` 十态跃迁表 | 代码内有 `canTransitionTo`，**待签** | 状态机改动会连带仓储守卫与用例 | F-115 |
+| B3 | B-00 ~ B-07 的**外部配置** | 判定逻辑已冻结（PRD v1.1 §7.1–7.2）并实现；待签的只是数值 | 无签署则灰度判定只能人工 | 见 B1 |
+| B4 | M2 账本 Q1~Q4 终签 + `A5` 两列 | 未签；`wm_om_notice_h.channel_code`、`md_goods.unit_cost_ref` 仍缺 | **`doAccept` 接线前置**：验收决策要读账本余额 | `harness/plans/M2-*.md`、v2.2 §1.2 |
+| B5 | 压台口径「收紧一档」 | 现行：`in_data IS NOT NULL AND out_data IS NULL` 即阻断（比文档的 `[in_data, +∞)` 更严） | M0b 引入预约时间窗时要回退到区间相交 | F-114 证据 §3 |
+| B6 | 待上架净余量以哪一侧为准 | 工具已登记 A（首页）/ B（列表）/ C（S1 账本）三种谓词；建议以 C 为准 | 未签则首页与账本会持续对不上；另建议 `bin_id` 空值显式报错 | F-118、F-120 |
+| B7 | 移库草稿的跃迁表 | `PARTIAL_FAILED → DONE`（重试成功）与 `→ FAILED_FINAL` 的边界是推导 | 直接影响取消/结案语义 | F-129 证据 §3 |
+
+## C. 尚未开工：Python / PostgreSQL 编排层
+
+| # | 事项 | 备注 |
+|---|---|---|
+| C1 | PG `ragent` 槽位 `V024 ~ V028` | 目录 `wms-agent/app/scan/migrations/`（现有到 `V023__s1_tick_runs`）。五个槽位按 v2.2 §2 是：`agent_s2_snapshot_manifests`、`agent_s2_proposals / revisions / signatures`、`agent_s2_executions / units`、`agent_s2_budget_guard`、`agent_s2_metric_daily / switchback_windows`。**一行 DDL 都还没写** |
+| C2 | `wms-agent/app/s2/` 编排包 | 目前**不存在**。需要：场景 B 决策单元的 tick / 快照 / 提案与签章、预算熔断、KPI 回写 |
+| C3 | Switchback 实验与指标日汇总 | 与 C1 的 V028 绑定；4 周真实订单流实验未启动 |
+| C4 | S2 前端抽屉（原 v2.1 `F-048`） | 未开工；前端栈要求浏览器 e2e 证据 |
+| C5 | S2 的网关路由与端到端 | `agent-route` 目前只有 S1 面；S2 需要新端点与真实 LLM / PG 联调 |
+
+## D. 本仓已具备、相关方需要知道的能力
+
+- **迁移件**（7 个，全部 `IF NOT EXISTS`，已在 dev `zo_wms` 连跑两次验证幂等）：
+  `migrate_s2_s0_write_safety.sql`、`migrate_s2_a0_dock_lock.sql`、`migrate_s2_up_task.sql`、
+  `migrate_s2_bin_reservation.sql`、`migrate_s2_acceptance.sql`、`migrate_s2_conflict_outbox.sql`、
+  `migrate_s2_relocation_draft.sql`；另有只写不跑的 `migrate_s2_exec_grant_backfill.sql`（S1→S2 严格迁移，需停窗）。
+- **门禁**：`./init.sh --quick`（含 `feature_list.json` / `PROGRESS.md` 体积门禁）、
+  `./init.sh --cpp`（**必须先 `export PATH=/d/DownloadPackage/environment:$PATH`**，否则误报重复键）、
+  `harness/tools/` 下的 6 个 S2 工具 `s2_pre_audit.py`、`s2_s0_ddl.py`、`s2_pending_balance.py`、
+  `s2_todo_ports.py`、`s2_seven_read_ports.py`、`s2_read_ports.py`，以及 `harness/tools/tests/` 的对应离线用例。
+- **真库 IT 的统一约束**：都跑独立 schema（`s2_a0_it` / `s2_binres_it` / `s2_anom_it` / `s2_acc_it` /
+  `s2_outbox_it` / `s2_reloc_it`），`@AfterAll` 默认 DROP，`-Ds2.*.it.keepSchema` 保留现场；
+  连接参数一律 `192.168.89.128:3306`（`-Ds2.*.it.host/port/user/password` 可覆盖）。
+- **关键不变量**（跨片一致，改动前须同步）：
+  ① 所有写口只在 `affectedRows > 0` 后失效缓存，且在事务提交后（`evictAfterCommit`）；
+  ② 状态变更一律 `UPDATE ... WHERE version = ?`，0 行再区分「版本冲突 / 非法跃迁 / 不存在」；
+  ③ 连接一律 `DataSourceUtils` + `try/finally releaseConnection`，**不得 try-with-resources**；
+  ④ 入库单位严格同单位，异单位 / 空 / 未知一律 `B-00 DATA_MISSING`，不做换算；
+  ⑤ VETO 只在行锁内阻断 `SPECIAL_ACCEPTED`，且重复否决幂等。
+
+## E. 未验证边界（本批封箱时仍未证明的事）
+
+1. **没有 HTTP 层证据**：以上全部是 Java 类 / 仓储 / 真库层，控制器与事务边界未联调。
+2. **没有并发压测**：版本守卫与锁等待只有「两条并发事务」级别的用例。
+3. **没有生产量级数据**：dev `wm_in_qm_i` 7 行、`wm_to_up_goods` 13 行，且关联键与基数量全为空。
+4. **C++ 侧只有编译链接证据**：`DownGoodsDAO.cpp:49` 修复记 `static_pass + runtime_unverified`。
+5. **主表 5 未建**，且 12 张表都没有真实业务入口写入过（唯一例外是月台锚的 add/update 路径）。

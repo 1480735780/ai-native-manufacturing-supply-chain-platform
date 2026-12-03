@@ -72,6 +72,8 @@
 
 - 移库腾位草稿（F-129，M0b 预研）：`wm_s2_relocation_draft` 22 列 + `uk_reloc_corr` 已落 dev `zo_wms`，两次执行 OK；`prepare` 同 correlation 回读既有单（重试不算失败），`markDispatched/finish/cancel/markReconcile` 全部带 `version` 期望值，**只有 `PREPARED` 能取消**、下发后只能走 `DONE|PARTIAL_FAILED`，终态无出边。离线 7 + 真库 9 全绿（schema `s2_reloc_it`），**未接线**（M1 才有调用方）、跃迁表待签署。证据 `harness/evidence/F-129.md`。
 
+- **S2 封箱与未决登记**：12 张 MySQL 主表 11 张已建、能力清单 F-111~F-129，待签项（`s2_policy.yaml` 数值/温层、`wm_up_task` 跃迁、M2 冻结与 `doAccept` 前置）与未开工的 Python/PG 编排层（V024~V028、`wms-agent/app/s2/`）见 `harness/plans/s2-open-signoffs.md`。
+
 ## 历史轮次（正文已外置）
 
 - F-106~F-109 四节正文与 2026-11-28~12-02 各轮小节、F-018~F-092 逐片记录均见 `harness/progress-archive/`；归档口径：正文只留一份，此处只留指针。
