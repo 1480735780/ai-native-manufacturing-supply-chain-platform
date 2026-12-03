@@ -220,6 +220,9 @@ zo:
           # agent_user_customer_scope）校验；网关只负责凭证验签，不再叠加资源角色，
           # 否则新增 S1 端点时会被未登记清单误拦。
           - "/agent/s1/**"
+          # S2（入库预约与智能上架）人类角色端点：与 S1 同口径，权限由 Agent 侧
+          # 角色校验（app/s2/router.py），网关只验凭证，避免新增端点上未登记清单。
+          - "/agent/s2/**"
         # ADR-021：未在 AUTH:RESOURCE_ROLES 登记的路径是否拒绝。
         # 2026-11-26 实测（证据 .runtime_tmp/adr021_deny_unregistered_feasibility.json）：
         # t_s_function 中 functiontype=1 且带角色的资源仅 8 条；前端 src/apis 的 535 个接口路径里

@@ -133,3 +133,29 @@ s1:
     token-use: agent_service
   snapshot:
     human-roles: insp_read
+
+# S2 (inbound appointment / smart putaway agent) human role mapping.
+#
+# This block is NOT a runtime binding: the Python service does not read Nacos.
+# Authoritative definitions live in:
+#   wms-agent/app/s2/proposals.py  APPROVAL_ROLES / ROLES_ALLOWED_TO_APPROVE
+#   wms-agent/app/s2/router.py     403 boundaries (service token, s2_qa rewrite)
+# It is kept here so operators see the role mapping in one place; values must
+# match the code, and both sides change together with harness/evidence/F-131.md.
+#
+# The s2_qa role row itself is created by seed_s2_qa_role.sql
+# (documents/02*/seed_s2_qa_role.sql), which init.sh never executes
+# (same contract as the S1 seeds).
+s2:
+  roles:
+    # Commercial owner (shop operations): creates proposals, sole APPROVE_* signer.
+    owner: s1_ops
+    lead: s1_ldr
+    supervisor: s1_sup
+    manager: ckjl
+    fallback: gly
+    # Quality: SIGN_OFF / VETO only; cannot approve, cannot rewrite a revision.
+    quality: s2_qa
+  service-token:
+    # A service token must not sign or rewrite on behalf of a human (router 403).
+    human-signature-allowed: false

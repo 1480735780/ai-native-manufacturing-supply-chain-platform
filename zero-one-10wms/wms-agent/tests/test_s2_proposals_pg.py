@@ -22,7 +22,7 @@ from app.s2.proposal_store import (
     ProposalStateError,
     S2ProposalStoreUnavailableError,
 )
-from app.s2.proposals import build_proposal, dedup_key
+from app.s2.proposals import build_proposal, dedup_key, precondition_hash
 
 WAREHOUSE = "F131"
 HASH = "a" * 64
@@ -75,7 +75,11 @@ def _proposal(*, at: datetime = NOW, subject: dict[str, Any] | None = None, **ov
 def _revision(*, revision: int | None = None, **overrides: Any) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "options": [
-            {"option_id": "OPT-A", "label": "标准上架", "target": {"bin_id": "B-01-03"}},
+            {
+                "option_id": "OPT-A",
+                "label": "标准上架",
+                "target_preconditions": {"bin_id": "B-01-03"},
+            },
         ],
         "option_count": 1,
         "fallback_plan": {"mode": "reject_return", "detail": "无"},
@@ -204,7 +208,10 @@ async def test_add_revision_bumps_version_and_supersedes_approval(store):
     approved = await store.sign(proposal["proposal_id"], _signature("APPROVE_AS_IS", "s1_ldr"))
     assert approved.proposal["state"] == "APPROVED"
     updated = await store.add_revision(
-        proposal["proposal_id"], _revision(options=[{"option_id": "OPT-B"}], option_count=1)
+        proposal["proposal_id"], _revision(
+            options=[{"option_id": "OPT-B", "target_preconditions": {"bin_id": "B-01-04"}}],
+            option_count=1,
+        )
     )
     # 内容改了就回到待审：状态机本身没有 APPROVED -> PENDING_APPROVAL 这条边，
     # 由仓库层在追加修订时显式重置（见 proposals.REVISION_RESET_STATES 注释）。
@@ -215,7 +222,7 @@ async def test_add_revision_bumps_version_and_supersedes_approval(store):
     signatures = await store.signatures(proposal["proposal_id"])
     approvals = [row for row in signatures if row["kind"] == "APPROVE_AS_IS"]
     assert approvals and approvals[0]["superseded_at"] is not None
-    final = await store.sign(proposal["proposal_id"], _signature("APPROVE_AS_IS", "s1_ldr", revision=2))
+    final = await store.sign(proposal["proposal_id"], _signature("APPROVE_AS_IS", "s1_ldr", revision=2, option_id="OPT-B"))
     assert final.proposal["state"] == "APPROVED"
     assert final.proposal["selected_revision"] == 2
 
@@ -262,7 +269,10 @@ async def test_revision_change_requires_fresh_signoff(store):
     assert first_signoff.proposal["state"] == "PENDING_APPROVAL"
 
     bumped = await store.add_revision(
-        proposal["proposal_id"], _revision(options=[{"option_id": "OPT-B"}], option_count=1)
+        proposal["proposal_id"], _revision(
+            options=[{"option_id": "OPT-B", "target_preconditions": {"bin_id": "B-01-04"}}],
+            option_count=1,
+        )
     )
     # 追加修订必须把旧修订的会签一并 supersede，否则「签的是上一版内容」看不出来。
     old_rows = [
@@ -274,7 +284,12 @@ async def test_revision_change_requires_fresh_signoff(store):
 
     approved = await store.sign(
         proposal["proposal_id"],
-        _signature("APPROVE_AS_IS", "s1_ldr", revision=bumped["current_revision"]),
+        _signature(
+            "APPROVE_AS_IS",
+            "s1_ldr",
+            revision=bumped["current_revision"],
+            option_id="OPT-B",
+        ),
     )
     assert approved.proposal["state"] == "PENDING_APPROVAL", "旧会签不该让新修订直接可批"
 
@@ -377,3 +392,48 @@ async def test_dedup_key_stability_across_store(store):
     later = NOW + timedelta(seconds=301)
     other = await store.create(_proposal(at=later), _revision())
     assert other.proposal["dedup_key"] != proposal["dedup_key"]
+
+
+# ---------- Q1 组合哈希（复核补） ----------
+
+
+def _approval_row(dsn: str, proposal_id: str) -> dict[str, Any]:
+    with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT * FROM wms_agent.agent_s2_proposal_signatures"
+            " WHERE proposal_id = %s AND kind = 'APPROVE_AS_IS'"
+            " ORDER BY approval_seq DESC LIMIT 1",
+            (proposal_id,),
+        )
+        return dict(cur.fetchone())
+
+
+async def test_approval_records_combined_precondition_hash(store):
+    proposal = await _create(store)
+    approved = await store.sign(proposal["proposal_id"], _signature("APPROVE_AS_IS", "s1_ldr"))
+    assert approved.proposal["state"] == "APPROVED"
+
+    row = _approval_row(_dsn(), proposal["proposal_id"])
+    expected = precondition_hash(
+        {"bin_id": "B-01-02", "version": 3}, {"bin_id": "B-01-03"}
+    )
+    assert row["precondition_hash"] == expected
+    # 不能被调用方传入的占位哈希覆盖
+    assert row["precondition_hash"] != "d" * 64
+
+
+async def test_approval_rejects_mismatched_expected_hash(store):
+    proposal = await _create(store)
+    with pytest.raises(ProposalConflict):
+        await store.sign(
+            proposal["proposal_id"],
+            _signature("APPROVE_AS_IS", "s1_ldr", expected_precondition_hash="e" * 64),
+        )
+
+
+async def test_approval_requires_target_preconditions(store):
+    result = await store.create(
+        _proposal(), _revision(options=[{"option_id": "OPT-A"}], option_count=1)
+    )
+    with pytest.raises(ProposalConflict):
+        await store.sign(result.proposal["proposal_id"], _signature("APPROVE_AS_IS", "s1_ldr"))

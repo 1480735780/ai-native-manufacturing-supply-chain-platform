@@ -5,9 +5,13 @@
   真正的执行入口（`EXECUTING → EXECUTED`）留给 M2 放行后的独立片子。
 - 鉴权沿用 `app.security.require_principal`（JWT 自验）；角色从令牌 `authorities` 推导，
   请求体声明的角色必须在令牌角色集合内，否则 403。
-- `s2_qa` 只能会签（`SIGN_OFF`）/ 否决（`VETO`）、不能批准——判定留在
-  `app.s2.proposals.assert_new_signature`，HTTP 层只把令牌角色传下去，
-  避免把业务规则复制成两套。
+- **人类签章/修订端点不接受服务令牌**（`agent_service` / `agent_auto_exec` /
+  `agent_fallback_exec` 一律 403）；`s2_qa` 只能会签（`SIGN_OFF`）/ 否决（`VETO`），
+  既不能批准也不能改写方案。HTTP 层拒绝越权，业务不变量仍由
+  `app.s2.proposals.assert_new_signature` 兜底，避免把规则复制成两套。
+- **Q1 组合哈希在服务端计算**：`APPROVE_*` 的 `precondition_hash` 由服务端按
+  「当前修订 `base_preconditions` + 目标选项 `target_preconditions`」算出并落库，
+  调用方可传 `expected_precondition_hash` 做前置比对，不符返 409。
 
 错误外壳与既有 router 保持一致：`{"code": ..., "message": ..., "data": null}`。
 """
@@ -43,7 +47,7 @@ from app.s2.proposals import (
     ProposalStateError,
     build_proposal,
 )
-from app.security import Principal, require_principal
+from app.security import Principal, is_service_account, require_principal
 
 router = APIRouter(prefix="/s2")
 
@@ -209,6 +213,7 @@ class SignatureBody(BaseModel):
     option_id: str | None = None
     reason_code: str | None = None
     reason_detail: str | None = None
+    expected_precondition_hash: str | None = Field(default=None, pattern=_SHA256)
 
 
 def _revision_payload(body: RevisionBody, *, created_by: str) -> dict[str, Any]:
@@ -235,7 +240,7 @@ async def list_manifests(
     principal: Principal = Depends(require_principal),
     store: PostgresS2ManifestStore | None = Depends(get_s2_manifest_store),
     warehouse: str = Query(min_length=1, max_length=32),
-    scenario: Literal["A1", "B"] = Query(),
+    scenario: Literal["A1", "B", "C"] = Query(),
     limit: int = Query(default=50, ge=1, le=500),
 ) -> JSONResponse:
     if not _token_roles(principal):
@@ -386,6 +391,10 @@ async def add_revision(
 ) -> JSONResponse:
     if not _token_roles(principal):
         return _forbidden("令牌不含任何 S2 审批角色")
+    if is_service_account(principal):
+        return _forbidden("服务令牌不能改写提案方案，请用人类账号发起修订")
+    if not (_token_roles(principal) - {"s2_qa"}):
+        return _forbidden("s2_qa 只能会签或否决，不能改写方案")
     try:
         actor = _actor_id(principal)
     except ProposalStateError as exc:
@@ -430,6 +439,8 @@ async def sign_proposal(
         return _bad_request(str(exc))
 
     # 授权边界在 HTTP 层先拦（越权是 403），业务不变量仍由 assert_new_signature 兜（409/400）。
+    if is_service_account(principal):
+        return _forbidden("服务令牌不能代替人类签章（签章必须由人类账号落章）")
     if body.kind in APPROVAL_KINDS and role not in ROLES_ALLOWED_TO_APPROVE:
         return _forbidden(f"角色 {role} 无批准权（s2_qa 只能会签或否决）")
     if body.kind == "VETO" and role != "s2_qa":
@@ -446,7 +457,9 @@ async def sign_proposal(
         "option_id": body.option_id,
         "reason_code": body.reason_code,
         "reason_detail": body.reason_detail,
+        # APPROVE_* 的组合哈希由仓储在锁内按当前修订 + 目标选项算出并覆盖（Q1）。
         "precondition_hash": None,
+        "expected_precondition_hash": body.expected_precondition_hash,
         "grant_jti": None,
     }
     # 不传 revision 时由仓储取提案当前修订；传了 None 会让仓储 int(None) 崩掉。

@@ -87,8 +87,13 @@ def stores(dsn: str) -> tuple[PostgresS2ManifestStore, PostgresS2ProposalStore]:
     return PostgresS2ManifestStore(dsn), PostgresS2ProposalStore(dsn)
 
 
-def _principal(*roles: str) -> Principal:
-    return Principal(user_id=f"user-{roles[0] if roles else 'anon'}", user_name="tester", authorities=roles)
+def _principal(*roles: str, token_use: str | None = None) -> Principal:
+    return Principal(
+        user_id=f"user-{roles[0] if roles else 'anon'}",
+        user_name="tester",
+        authorities=roles,
+        token_use=token_use,
+    )
 
 
 def _app(
@@ -105,7 +110,11 @@ def _app(
 
 def _revision(**overrides: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
-        "options": [{"option_id": "OPT-A", "label": "标准上架", "target": {"bin_id": "B-01-03"}}],
+        "options": [{
+            "option_id": "OPT-A",
+            "label": "标准上架",
+            "target_preconditions": {"bin_id": "B-01-03"},
+        }],
         "option_count": 1,
         "fallback_plan": {"mode": "reject_return"},
         "base_preconditions": {"bin_id": "B-01-02", "version": 3},
@@ -293,7 +302,15 @@ def test_add_revision_requires_fresh_signoff(stores) -> None:
 
     revision = owner.post(
         f"/agent/s2/proposals/{pid}/revisions",
-        json=_revision(options=[{"option_id": "OPT-B", "label": "拆批上架"}]),
+        json=_revision(
+                options=[
+                    {
+                        "option_id": "OPT-B",
+                        "label": "拆批上架",
+                        "target_preconditions": {"bin_id": "B-01-04"},
+                    }
+                ]
+            ),
     )
     assert revision.status_code == 201, revision.text
     assert revision.json()["data"]["proposal"]["current_revision"] == 2
@@ -374,3 +391,69 @@ def test_manifest_list_and_detail_are_read_only(stores) -> None:
 def test_manifest_tick_is_recent_enough_for_listing() -> None:
     # 保证用例里的 TICK 不会因为时间窗过滤而消失（list_recent 不带时间窗）。
     assert datetime.now(timezone.utc) - TICK < timedelta(days=365)
+
+
+# ---------- 复核补：权限边界与服务端组合哈希 ----------
+
+
+def test_service_token_cannot_sign(stores, token_factory):
+    app = _app(stores, None)
+    app.dependency_overrides[require_principal] = lambda: _principal(
+        "s1_ops", token_use="agent_service"
+    )
+    client = TestClient(app)
+    response = client.post(
+        "/agent/s2/proposals/p2-missing/signatures",
+        json={"kind": "APPROVE_AS_IS", "option_id": "OPT-A"},
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == 9997
+
+
+def test_service_token_cannot_add_revision(stores):
+    app = _app(stores, None)
+    app.dependency_overrides[require_principal] = lambda: _principal(
+        "s1_ops", token_use="agent_service"
+    )
+    client = TestClient(app)
+    response = client.post(
+        "/agent/s2/proposals/p2-missing/revisions", json=_revision()
+    )
+    assert response.status_code == 403
+
+
+def test_s2_qa_cannot_add_revision(stores):
+    client = TestClient(_app(stores, ("s2_qa",)))
+    response = client.post(
+        "/agent/s2/proposals/p2-missing/revisions", json=_revision()
+    )
+    assert response.status_code == 403
+    assert "改写" in response.json()["message"]
+
+
+def test_approval_records_server_side_precondition_hash(stores):
+    client = TestClient(_app(stores, ("s1_ops",)))
+    created = client.post(
+        "/agent/s2/proposals", json=_proposal_body(required_signoffs=[], veto_roles=[])
+    )
+    assert created.status_code == 201, created.text
+    proposal_id = created.json()["data"]["proposal"]["proposal_id"]
+
+    signed = client.post(
+        f"/agent/s2/proposals/{proposal_id}/signatures",
+        json={"kind": "APPROVE_AS_IS", "option_id": "OPT-A"},
+    )
+    assert signed.status_code == 201, signed.text
+    data = signed.json()["data"]
+    assert data["proposal"]["state"] == "APPROVED"
+    assert data["signature"]["precondition_hash"] is not None
+    assert len(data["signature"]["precondition_hash"]) == 64
+
+
+def test_manifest_scenario_c_reads_empty(stores):
+    client = TestClient(_app(stores, ("s1_sup",)))
+    response = client.get(
+        "/agent/s2/manifests", params={"warehouse": WAREHOUSE, "scenario": "C"}
+    )
+    assert response.status_code == 200
+    assert response.json()["data"]["items"] == []

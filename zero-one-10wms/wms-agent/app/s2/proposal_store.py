@@ -31,7 +31,9 @@ from app.s2.proposals import (
     assert_new_signature,
     assert_transition,
     can_transition,
+    canonical_hash,
     effective_approval,
+    precondition_hash,
     missing_signoffs,
     vetoes,
 )
@@ -203,6 +205,16 @@ class PostgresS2ProposalStore:
     def _get_sync(self, proposal_id: str) -> dict[str, Any] | None:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(_SELECT_PROPOSAL + " WHERE proposal_id = %(proposal_id)s", {"proposal_id": proposal_id})
+            row = cur.fetchone()
+        return dict(row) if row else None
+
+    def _revision_sync(self, conn, proposal_id: str, revision: int) -> dict[str, Any] | None:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM " + SCHEMA + "." + REVISIONS
+                + " WHERE proposal_id = %(proposal_id)s AND revision = %(revision)s",
+                {"proposal_id": proposal_id, "revision": revision},
+            )
             row = cur.fetchone()
         return dict(row) if row else None
 
@@ -388,6 +400,13 @@ class PostgresS2ProposalStore:
                     reason_code=reason_code,
                 )
 
+                # Q1：APPROVE_* 的组合哈希在锁内按「当前修订 base + 目标选项 target」计算，
+                # 与签章同事务落库；调用方声明的 expected 只用于前置比对。
+                if kind in APPROVAL_KINDS:
+                    signature = self._with_precondition_hash(
+                        conn, proposal_id, revision, signature, option_id
+                    )
+
                 for existing in signatures:
                     if (
                         existing["kind"] == kind
@@ -455,6 +474,43 @@ class PostgresS2ProposalStore:
                 updated = dict(cur.fetchone())
             conn.commit()
         return SignResult(proposal=updated, signature=inserted, replayed=False)
+
+    def _with_precondition_hash(
+        self,
+        conn,
+        proposal_id: str,
+        revision: int,
+        signature: Mapping[str, Any],
+        option_id: Any,
+    ) -> dict[str, Any]:
+        row = self._revision_sync(conn, proposal_id, revision)
+        if row is None:
+            raise ProposalConflict(f"修订 {revision} 不存在，无法计算组合哈希")
+        base = row.get("base_preconditions") or {}
+        options = row.get("options") or []
+        option = next(
+            (item for item in options if item.get("option_id") == option_id), None
+        )
+        if option is None:
+            raise ProposalConflict(f"修订 {revision} 中没有选项 {option_id}")
+        target = option.get("target_preconditions")
+        if not isinstance(target, Mapping) or not target:
+            raise ProposalConflict(
+                f"选项 {option_id} 缺少 target_preconditions，无法计算组合哈希"
+            )
+        declared_target = option.get("target_precondition_hash")
+        if declared_target and declared_target != canonical_hash(dict(target)):
+            raise ProposalConflict(
+                f"选项 {option_id} 的 target_precondition_hash 与 target_preconditions 不一致"
+            )
+        computed = precondition_hash(dict(base), dict(target))
+        expected = signature.get("expected_precondition_hash")
+        if expected and expected != computed:
+            raise ProposalConflict(
+                "precondition_hash 不匹配：请求声明 "
+                f"{expected}，服务端按当前修订计算 {computed}"
+            )
+        return {**signature, "precondition_hash": computed}
 
     @staticmethod
     def _state_after_signature(
