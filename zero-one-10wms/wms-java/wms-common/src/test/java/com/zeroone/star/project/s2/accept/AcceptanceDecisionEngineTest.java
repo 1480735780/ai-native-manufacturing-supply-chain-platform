@@ -9,6 +9,7 @@ import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -161,6 +162,50 @@ class AcceptanceDecisionEngineTest {
                 AcceptanceDecisionEngine.netRatio(90, 95, 100)));
         assertEquals(0, new BigDecimal("0.9000").compareTo(
                 AcceptanceDecisionEngine.netRatio(90, 0, 100)));
+    }
+
+    @Test
+    @DisplayName("B-00：验收日缺失（此前会在 elapsedDays() 处 NPE）")
+    void b00WhenAcceptanceDateMissing() {
+        AcceptanceDecision d = engine.evaluate(base().acceptanceDate(null).build(), policy());
+        assertEquals("B-00", d.ruleCell());
+        assertTrue(d.missingFields().contains("acceptance_date"));
+        assertFalse(d.agentInvoked());
+    }
+
+    @Test
+    @DisplayName("B-04：目标主渠道未登记在策略里（此前会在 main.turnoverDays() 处 NPE）")
+    void b04WhenTargetMainChannelUnknown() {
+        AcceptanceDecision d = engine.evaluate(base().targetMainChannel("PDD").build(), policy());
+        assertEquals("B-04", d.ruleCell());
+        assertEquals(AcceptanceDecision.ZoneResult.POLICY_MISSING_MANUAL, d.zoneResult());
+        assertTrue(d.missingFields().contains("main_channel_rule:PDD"));
+    }
+
+    @Test
+    @DisplayName("B-04：目标主渠道带空白时按去空白后解析，同样不 NPE")
+    void b04WhenTargetMainChannelHasPadding() {
+        AcceptanceDecision d = engine.evaluate(base().targetMainChannel("  PDD  ").build(), policy());
+        assertEquals("B-04", d.ruleCell());
+        assertTrue(d.missingFields().contains("main_channel_rule:PDD"));
+    }
+
+    @Test
+    @DisplayName("B-04：主渠道已登记但缺阈值，不得按 0 参与计算")
+    void b04WhenMainRuleLacksThreshold() {
+        AcceptancePolicy broken = new AcceptancePolicy("MAIN", new BigDecimal("0.05"), COLD,
+                Arrays.asList(new ChannelRule("MAIN", 40, null, true)), true);
+        AcceptanceDecision d = engine.evaluate(base().build(), broken);
+        assertEquals("B-04", d.ruleCell());
+        assertTrue(d.missingFields().contains("main_channel_rule:MAIN"));
+    }
+
+    @Test
+    @DisplayName("温层规则为 null 在策略装载时就 fail-fast，而不是留到判定时 NPE")
+    void policyRejectsNullTemperatureRule() {
+        assertThrows(NullPointerException.class,
+                () -> new AcceptancePolicy("MAIN", new BigDecimal("0.05"), null,
+                        Arrays.asList(new ChannelRule("MAIN", 40, new BigDecimal("0.6"), true)), true));
     }
 
     // ---------- 夹具 ----------

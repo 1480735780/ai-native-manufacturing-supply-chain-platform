@@ -34,6 +34,11 @@ public final class AcceptanceDecisionEngine {
         Objects.requireNonNull(policy, "policy");
 
         List<String> missing = collectMissing(input);
+        if (policy.temperatureRule() == null) {
+            // 品类温层配置缺失属 B-00。策略装载层已 fail-fast，这里是最后一道防守：
+            // 不判就会在拿实测温度求值时 NPE，等于把「缺配置」变成 500。
+            missing.add("goods_temp_zone");
+        }
         if (!missing.isEmpty()) {
             return decision("B-00", AcceptanceDecision.ZoneResult.DATA_MISSING, false, null, null, missing);
         }
@@ -54,9 +59,17 @@ public final class AcceptanceDecisionEngine {
             return decision("B-03", AcceptanceDecision.ZoneResult.HOLD_RE_TEST, false, null, null, missing);
         }
 
+        // 目标主渠道按入参（去空白后）解析：策略里必须有这一条且配置完整，否则 B-04。
+        // 不能只看 policy.mainChannel()，否则传入未登记渠道时会在下面 main.turnoverDays() 处 NPE。
+        String mainCode = input.targetMainChannel() == null ? null : input.targetMainChannel().trim();
         String missingConfig = policy.firstMissingConfig();
-        if (missingConfig == null && (input.targetMainChannel() == null || input.targetMainChannel().trim().isEmpty())) {
+        if (mainCode == null || mainCode.isEmpty()) {
             missingConfig = "target_main_channel";
+        } else {
+            ChannelRule targetMain = policy.channel(mainCode);
+            if (targetMain == null || !targetMain.configured()) {
+                missingConfig = "main_channel_rule:" + mainCode;
+            }
         }
         if (missingConfig != null) {
             missing.add(missingConfig);
@@ -69,7 +82,6 @@ public final class AcceptanceDecisionEngine {
         for (ChannelRule rule : policy.sellableChannels()) {
             ratios.put(rule.code(), netRatio(remainingDays, rule.turnoverDays(), shelfLifeDays));
         }
-        String mainCode = input.targetMainChannel();
         ChannelRule main = policy.channel(mainCode);
         BigDecimal mainRatio = netRatio(remainingDays, main.turnoverDays(), shelfLifeDays);
         ratios.put(mainCode, mainRatio);
@@ -100,6 +112,10 @@ public final class AcceptanceDecisionEngine {
         }
         if (input.shelfLifeDays() == null || input.shelfLifeDays() <= 0) {
             missing.add("shelf_life_days");
+        }
+        // 验收日缺失会让 elapsedDays() 返回 null，后面拆箱即 NPE；它也是「生产日期 ≤ 验收日期」的前提。
+        if (input.acceptanceDate() == null) {
+            missing.add("acceptance_date");
         }
         if (!input.goodsTempZoneConfigured()) {
             missing.add("goods_temp_zone");
