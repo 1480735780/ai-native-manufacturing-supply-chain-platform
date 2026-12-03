@@ -132,6 +132,6 @@
     {"id":"F-128","area":"ai-agent","title":"S2-M1 场景B决策单元状态门闩与 Fenced Outbox","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-128.md"},
     {"id":"F-129","area":"ai-agent","title":"S2-M0b 移库腾位草稿表与状态机（代码侧预研）","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-129.md","notes":"22 列；同 correlation 回放；版本守卫 409；取消仅 PREPARED；未接线"},
     {"id":"F-130","area":"ai-agent","title":"S2 证据 Manifest：V024 迁移与 app/s2 快照清单切片","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-130.md","notes":"11 列 + 唯一键；index_hash 顺序无关；同键内容不一致判冲突；离线 28 + 真 PG 9；V024 已应用 dev ragent；S2 tick 未接线"},
-    {"id":"F-131","area":"ai-agent","title":"S2 V025 提案/会签槽位（agent_s2_proposals / revisions / signatures）","status":"not_started","verification_level":"not_started","verification":["补齐 v2.2 §2 未给出的列级 DDL（提案、修订、会签三表）并经评审","V025 up/down 在 dev ragent 与测试库幂等连跑两次","离线用例覆盖提案→修订→会签顺序、重复签章拒绝与非法跃迁","真 PG 用例覆盖并发会签与幂等重放","会签口径与 B1~B7 签署结论一致；未签则保持 not_started"],"notes":"前置：v2.2 只给表名清单、无列级 DDL；B1~B7 未签"}
+    {"id":"F-131","area":"ai-agent","title":"S2 V025 提案/会签槽位（agent_s2_proposals / revisions / signatures）","status":"in_progress","verification_level":"not_started","verification":["补齐 v2.2 §2 未给出的列级 DDL（提案、修订、会签三表）并经评审","V025 up/down 在 dev ragent 与测试库幂等连跑两次","离线用例覆盖提案→修订→会签顺序、重复签章拒绝与非法跃迁","真 PG 用例覆盖并发会签与幂等重放","会签口径与 B1~B7 签署结论一致；未签则保持 not_started"],"notes":"本轮已出列级设计草案（harness/plans/s2-v025-proposals-design-draft.md，10 条待会签）；未写迁移件与代码；B1~B7 未签"}
   ]
 }
