@@ -762,7 +762,11 @@ check_agent() {
 	fi
 
 	say "运行问数 Agent 测试（uv run pytest）"
-	if (cd "$agent_dir" && UV_CACHE_DIR="$agent_dir/.uv/cache" uv run "${py_args[@]+"${py_args[@]}"}" pytest); then
+	# 与 --s1-gates 的 agent 用例一致：注入测试库 DSN，真 PG 用例照常执行；
+	# 无 DSN 时用例内部显式 skip（见 tests/_dsn 约定），不会把门禁打红。
+	local agent_dsn="${WMS_AGENT_TEST_DB_URL:-postgresql://postgres:123456@127.0.0.1:5432/wms_agent_scan_test}"
+	if (cd "$agent_dir" && UV_CACHE_DIR="$agent_dir/.uv/cache" WMS_AGENT_TEST_DB_URL="$agent_dsn" \
+		PYTHONIOENCODING=utf-8 uv run "${py_args[@]+"${py_args[@]}"}" pytest); then
 		ok "wms-agent 测试通过"
 	else
 		fail "wms-agent 测试失败"

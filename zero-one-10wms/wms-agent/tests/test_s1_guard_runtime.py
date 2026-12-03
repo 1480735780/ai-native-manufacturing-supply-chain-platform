@@ -25,8 +25,11 @@ WAREHOUSE = "F032"
 
 def _dsn() -> str:
     dsn = os.environ.get("WMS_AGENT_TEST_DB_URL", "")
-    if not dsn or "test" not in dsn:
-        pytest.fail("需要 WMS_AGENT_TEST_DB_URL 指向真实测试库（库名必须含 test）")
+    if not dsn:
+        # `init.sh --agent` 不注入 DSN：没有测试库时跳过，而不是把门禁打红。
+        pytest.skip("需要 WMS_AGENT_TEST_DB_URL 指向真实测试库；未设置时跳过真 PG 用例")
+    if "test" not in dsn:
+        pytest.fail("WMS_AGENT_TEST_DB_URL 的库名必须含 test，避免误连业务库")
     return dsn
 
 

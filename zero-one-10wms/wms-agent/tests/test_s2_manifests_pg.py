@@ -36,9 +36,12 @@ REFS = [
 
 def _dsn() -> str:
     dsn = os.environ.get("WMS_AGENT_TEST_DB_URL", "")
+    if not dsn:
+        # 未设置 DSN 属于「本机没有测试库」，跳过而不是失败：`init.sh --agent` 不注入该变量。
+        pytest.skip("需要 WMS_AGENT_TEST_DB_URL 指向测试库；未设置时跳过真 PG 用例")
     database = dsn.rsplit("/", 1)[-1] if dsn else ""
-    if not dsn or "test" not in database:
-        pytest.fail("需要 WMS_AGENT_TEST_DB_URL 指向测试库（库名必须含 test）")
+    if "test" not in database:
+        pytest.fail("WMS_AGENT_TEST_DB_URL 的库名必须含 test，避免误连业务库")
     return dsn
 
 

@@ -43,6 +43,9 @@ from app.s1.ops_source import OpsSnapshotSource
 from app.s1.router import router as s1_router
 from app.s1.repository import PostgresS1CardStore
 from app.s1.tick_runner import S1TickRunner, S1TickScheduler
+from app.s2.manifest_store import PostgresS2ManifestStore
+from app.s2.proposal_store import PostgresS2ProposalStore
+from app.s2.router import router as s2_router
 from app.s1.trust_source import LotTrustSource
 from app.storage import build_store
 from app.tools.gateway_client import GatewayClient
@@ -97,6 +100,17 @@ def create_app() -> FastAPI:
     s1_lifecycle = (
         S1LifecycleScheduler(S1TimeoutWatcher(s1_store))
         if s1_store is not None
+        else None
+    )
+    # S2 只有 PG 存储（V024/V025 都在 wms_agent schema）；内存后端时端点统一 503。
+    s2_manifest_store = (
+        PostgresS2ManifestStore(settings.db_url)
+        if settings.store_backend == "postgres" and settings.db_url
+        else None
+    )
+    s2_proposal_store = (
+        PostgresS2ProposalStore(settings.db_url)
+        if settings.store_backend == "postgres" and settings.db_url
         else None
     )
     s1_card_service = S1CardService(s1_store) if s1_store is not None else None
@@ -245,6 +259,8 @@ def create_app() -> FastAPI:
     app.state.store = store
     app.state.scan_store = scan_store
     app.state.s1_store = s1_store
+    app.state.s2_manifest_store = s2_manifest_store
+    app.state.s2_proposal_store = s2_proposal_store
     app.state.s1_card_service = s1_card_service
     app.state.s1_lifecycle = s1_lifecycle
     app.state.s1_tick_runner = s1_tick_runner
@@ -261,6 +277,7 @@ def create_app() -> FastAPI:
     app.include_router(query.router, prefix="/agent")
     app.include_router(scan_router, prefix="/agent")
     app.include_router(s1_router, prefix="/agent")
+    app.include_router(s2_router, prefix="/agent")
 
     @app.exception_handler(AuthError)
     async def _auth_error_handler(request: Request, exc: AuthError) -> JSONResponse:

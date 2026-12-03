@@ -241,6 +241,59 @@ def test_assert_new_signature_rejects_stale_revision_and_terminal_states() -> No
         )
 
 
+def test_assert_new_signature_rejects_executing_state() -> None:
+    """执行已开始就只剩执行终态：不允许跳回 VETOED/REJECTED，也不再收会签。"""
+    proposal = _proposal(state="EXECUTING")
+    with pytest.raises(ProposalStateError):
+        assert_new_signature(
+            proposal,
+            [],
+            kind="VETO",
+            role="s2_qa",
+            actor_id="qa-1",
+            revision=1,
+            option_id=None,
+            reason_code="QA_RISK",
+        )
+    with pytest.raises(ProposalStateError):
+        assert_new_signature(
+            proposal,
+            [],
+            kind="SIGN_OFF",
+            role="s2_qa",
+            actor_id="qa-1",
+            revision=1,
+            option_id=None,
+            reason_code=None,
+        )
+
+
+def test_state_machine_allows_veto_after_approval() -> None:
+    """APPROVED 仍可被质量否决（与 `_state_after_signature` 的 VETO 分支对齐）。"""
+    assert can_transition("APPROVED", "VETOED")
+    with pytest.raises(ProposalStateError):
+        assert_transition("APPROVED", "REJECTED")
+
+
+def test_missing_signoffs_ignores_earlier_revision() -> None:
+    """追加修订后旧修订的会签不算数——否则「内容已改、会签还是上一版」。"""
+    signatures = [
+        _sig(kind="SIGN_OFF", role="s2_qa", seq=1, revision=1),
+        _sig(kind="SIGN_OFF", role="s1_ldr", seq=2, revision=2),
+    ]
+    assert missing_signoffs(["s2_qa", "s1_ldr"], signatures, current_revision=2) == ("s2_qa",)
+    assert missing_signoffs(["s2_qa", "s1_ldr"], signatures, current_revision=1) == ("s1_ldr",)
+    assert missing_signoffs(["s2_qa"], signatures) == ()
+
+
+def test_can_approve_requires_signoff_on_current_revision() -> None:
+    signatures = [_sig(kind="SIGN_OFF", role="s2_qa", seq=1, revision=1)]
+    with pytest.raises(ProposalStateError):
+        assert_can_approve(
+            "s1_ldr", ["s2_qa"], signatures, actor_role="s1_ldr", current_revision=2
+        )
+
+
 def test_assert_new_signature_rejects_approval_by_non_owner() -> None:
     proposal = _proposal(owner_role="s1_ldr")
     with pytest.raises(ProposalStateError):

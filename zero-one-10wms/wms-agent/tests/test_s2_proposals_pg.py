@@ -32,9 +32,12 @@ SUBJECT = {"warehouse": WAREHOUSE, "bin_id": "B-01-02", "goods_id": "G-1", "qty"
 
 def _dsn() -> str:
     dsn = os.environ.get("WMS_AGENT_TEST_DB_URL", "")
+    if not dsn:
+        # 未设置 DSN 属于「本机没有测试库」，跳过而不是失败：`init.sh --agent` 不注入该变量。
+        pytest.skip("需要 WMS_AGENT_TEST_DB_URL 指向测试库；未设置时跳过真 PG 用例")
     database = dsn.rsplit("/", 1)[-1] if dsn else ""
-    if not dsn or "test" not in database:
-        pytest.fail("需要 WMS_AGENT_TEST_DB_URL 指向测试库（库名必须含 test）")
+    if "test" not in database:
+        pytest.fail("WMS_AGENT_TEST_DB_URL 的库名必须含 test，避免误连业务库")
     return dsn
 
 
@@ -250,6 +253,47 @@ async def test_approval_waits_for_required_signoffs(store):
     assert approved.proposal["state"] == "PENDING_APPROVAL"
     final = await store.sign(proposal["proposal_id"], _signature("SIGN_OFF", "s2_qa"))
     assert final.proposal["state"] == "APPROVED"
+
+
+async def test_revision_change_requires_fresh_signoff(store):
+    """Rev1 会签 → 追加 Rev2 → 旧会签失效，必须对新修订重签才能批准。"""
+    proposal = await _create(store, required_signoffs=["s2_qa"])
+    first_signoff = await store.sign(proposal["proposal_id"], _signature("SIGN_OFF", "s2_qa"))
+    assert first_signoff.proposal["state"] == "PENDING_APPROVAL"
+
+    bumped = await store.add_revision(
+        proposal["proposal_id"], _revision(options=[{"option_id": "OPT-B"}], option_count=1)
+    )
+    # 追加修订必须把旧修订的会签一并 supersede，否则「签的是上一版内容」看不出来。
+    old_rows = [
+        row
+        for row in await store.signatures(proposal["proposal_id"])
+        if row["kind"] == "SIGN_OFF"
+    ]
+    assert old_rows and all(row["superseded_at"] is not None for row in old_rows)
+
+    approved = await store.sign(
+        proposal["proposal_id"],
+        _signature("APPROVE_AS_IS", "s1_ldr", revision=bumped["current_revision"]),
+    )
+    assert approved.proposal["state"] == "PENDING_APPROVAL", "旧会签不该让新修订直接可批"
+
+    fresh = await store.sign(
+        proposal["proposal_id"], _signature("SIGN_OFF", "s2_qa", revision=bumped["current_revision"])
+    )
+    assert fresh.proposal["state"] == "APPROVED"
+    assert fresh.proposal["selected_revision"] == bumped["current_revision"]
+
+
+async def test_executing_rejects_further_signatures(store):
+    proposal = await _create(store)
+    approved = await store.sign(proposal["proposal_id"], _signature("APPROVE_AS_IS", "s1_ldr"))
+    executing = await store.transition(
+        proposal["proposal_id"], approved.proposal["version"], "EXECUTING"
+    )
+    assert executing["state"] == "EXECUTING"
+    with pytest.raises(ProposalStateError):
+        await store.sign(proposal["proposal_id"], _signature("VETO", "s2_qa"))
 
 
 async def test_duplicate_signature_replays_without_bumping_seq(store):

@@ -346,11 +346,13 @@ class PostgresS2ProposalStore:
                     "created_by": revision["created_by"],
                 }
                 cur.execute(_INSERT_REVISION, params)
+                # 追加修订要同时废掉旧修订的「审批」和「会签」：只废审批的话，
+                # 旧修订的 SIGN_OFF 仍挂着 superseded_at IS NULL，看起来会签齐备，
+                # 实际签的是已经被替换掉的内容。
                 cur.execute(
                     f"UPDATE {SCHEMA}.{SIGNATURES} SET superseded_at = now()"
-                    " WHERE proposal_id = %(proposal_id)s AND superseded_at IS NULL"
-                    " AND kind = ANY(%(kinds)s)",
-                    {"proposal_id": proposal_id, "kinds": sorted(APPROVAL_KINDS)},
+                    " WHERE proposal_id = %(proposal_id)s AND superseded_at IS NULL",
+                    {"proposal_id": proposal_id},
                 )
                 cur.execute(
                     f"UPDATE {SCHEMA}.{PROPOSALS} SET current_revision = %(revision)s,"
@@ -428,7 +430,9 @@ class PostgresS2ProposalStore:
                 cur.execute(_INSERT_SIGNATURE, params)
                 inserted = dict(cur.fetchone())
 
-                all_signatures = self._signatures_sync(conn, proposal_id) + [inserted]
+                # `_signatures_sync` 在同一事务里已经能看到刚插入的签名，
+                # 再拼一次会让「生效审批」「会签齐备」重复计算。
+                all_signatures = self._signatures_sync(conn, proposal_id)
                 target_state = self._state_after_signature(proposal, all_signatures, inserted)
                 update = {
                     "proposal_id": proposal_id,
@@ -468,7 +472,11 @@ class PostgresS2ProposalStore:
         approval = effective_approval(signatures)
         if approval is None:
             return PENDING_APPROVAL
-        if missing_signoffs(proposal["required_signoffs"], signatures):
+        if missing_signoffs(
+            proposal["required_signoffs"],
+            signatures,
+            current_revision=int(proposal["current_revision"]),
+        ):
             return PENDING_APPROVAL
         return APPROVED
 

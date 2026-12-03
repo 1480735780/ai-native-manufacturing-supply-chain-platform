@@ -72,7 +72,10 @@ REVISION_RESET_STATES = frozenset({PENDING_APPROVAL, APPROVED})
 #: 跃迁表只有这一处（Q3）：V025 与 V026 都调用它，不各自复制。
 ALLOWED_TRANSITIONS: Mapping[str, frozenset[str]] = {
     PENDING_APPROVAL: frozenset({APPROVED, REJECTED, VETOED, EXPIRED, STALE}),
-    APPROVED: frozenset({EXECUTING, EXPIRED, STALE}),
+    # 已批准仍可被质量否决（食品安全否决权不受商业审批阻断），与
+    # `_state_after_signature()` 的 VETO 分支保持一致；但一旦进入 EXECUTING
+    # 就只剩执行终态，不允许跳回 REJECTED/VETOED。
+    APPROVED: frozenset({EXECUTING, VETOED, EXPIRED, STALE}),
     EXECUTING: frozenset({EXECUTED, PARTIALLY_EXECUTED, FAILED}),
     # 执行失败不进「自动重试」：要么人工重提（新提案），要么走部分成功口径。
     FAILED: frozenset(),
@@ -213,13 +216,26 @@ def vetoes(signatures: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 
 
 def missing_signoffs(
-    required_signoffs: Sequence[str], signatures: Iterable[Mapping[str, Any]]
+    required_signoffs: Sequence[str],
+    signatures: Iterable[Mapping[str, Any]],
+    *,
+    current_revision: int | None = None,
 ) -> tuple[str, ...]:
-    """强制会签还缺哪些角色（只认 SIGN_OFF，且必须来自该角色本人）。"""
+    """强制会签还缺哪些角色（只认 SIGN_OFF，且必须来自该角色本人）。
+
+    ``current_revision`` 给定时只计入该修订的会签：追加修订会把旧修订的会签
+    一并 supersede，但「旧修订签过」本来也不该让新修订免签——这是同一件事的
+    两道保险，缺一条都会出现「内容已改、会签却还是上一版」的漏洞。
+    """
     present = {
         str(sig.get("role"))
         for sig in signatures
-        if sig.get("kind") == "SIGN_OFF" and sig.get("superseded_at") is None
+        if sig.get("kind") == "SIGN_OFF"
+        and sig.get("superseded_at") is None
+        and (
+            current_revision is None
+            or int(sig.get("revision", 0)) == int(current_revision)
+        )
     }
     return tuple(role for role in dict.fromkeys(required_signoffs) if role not in present)
 
@@ -235,14 +251,17 @@ def assert_can_approve(
     signatures: Sequence[Mapping[str, Any]],
     *,
     actor_role: str,
+    current_revision: int | None = None,
 ) -> None:
-    """approve 的前置：owner 身份、无否决、强制会签齐。"""
+    """approve 的前置：owner 身份、无否决、强制会签齐（且会签来自当前修订）。"""
     if actor_role != owner_role:
         raise ProposalStateError(f"只有 owner 角色 {owner_role} 能批准，收到 {actor_role}")
     if actor_role not in ROLES_ALLOWED_TO_APPROVE:
         raise ProposalStateError(f"角色 {actor_role} 不允许批准（质量角色只能会签或否决）")
     assert_veto_clear(signatures)
-    missing = missing_signoffs(required_signoffs, signatures)
+    missing = missing_signoffs(
+        required_signoffs, signatures, current_revision=current_revision
+    )
     if missing:
         raise ProposalStateError("强制会签未齐: " + ",".join(missing))
 
@@ -266,6 +285,9 @@ def assert_new_signature(
     assert_key_limits(proposal_id=str(proposal.get("proposal_id", "")), actor_id=actor_id, option_id=option_id)
     if proposal.get("state") in TERMINAL_STATES:
         raise ProposalStateError(f"提案已终结（{proposal.get('state')}），不能再签章")
+    if proposal.get("state") == EXECUTING:
+        # 执行已开始：只剩执行终态，不允许跳回 REJECTED/VETOED，也不再接受会签。
+        raise ProposalStateError("提案已进入 EXECUTING，不能再落新签章")
     if int(revision) != int(proposal.get("current_revision", 0)):
         raise ProposalStateError(
             f"只能对当前修订签章：当前 {proposal.get('current_revision')}，收到 {revision}"
