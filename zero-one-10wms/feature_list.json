@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "updated_at": "2026-12-04",
-  "next_candidate": "F-138",
+  "next_candidate": "F-139",
   "features": [
     {"id":"F-001","area":"harness","title":"建立可执行的初始化、状态与验证入口","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-001.md"},
     {"id":"F-006","area":"ai-agent","title":"wms-agent Python 服务骨架与 /agent/health 健康检查","status":"passing","verification_level":"e2e_pass","adr_refs":["ADR-001","ADR-013","ADR-015"],"evidence_file":"harness/evidence/F-006.md"},
@@ -130,15 +130,16 @@
     {"id":"F-126","area":"wms-cpp","title":"修复 C++ 下架改量写口缺闭合反引号","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-126.md"},
     {"id":"F-127","area":"ai-agent","title":"S2 验收决策引擎与两张验收主表","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-127.md"},
     {"id":"F-128","area":"ai-agent","title":"S2-M1 场景B决策单元状态门闩与 Fenced Outbox","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-128.md"},
-    {"id":"F-129","area":"ai-agent","title":"S2-M0b 移库腾位草稿表与状态机（代码侧预研）","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-129.md","notes":"22 列；同 correlation 回放；版本守卫 409；取消仅 PREPARED；未接线"},
-    {"id":"F-130","area":"ai-agent","title":"S2 证据 Manifest：V024 迁移与 app/s2 快照清单切片","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-130.md","notes":"11 列 + 唯一键；index_hash 顺序无关；同键内容不一致判冲突；离线 28 +…"},
+    {"id":"F-129","area":"ai-agent","title":"S2-M0b 移库腾位草稿表与状态机（代码侧预研）","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-129.md","notes":"22 列；同 corr…"},
+    {"id":"F-130","area":"ai-agent","title":"S2 证据 Manifest：V024 迁移与 app/s2 快照清单切片","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-130.md","notes":"11 列 + 唯一键；…"},
     {"id":"F-131","area":"ai-agent","title":"S2 V025 提案/会签槽位（agent_s2_proposals / revisions / signatures）","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-131.md","verification":["补齐 v2.2 §2 未给出的列级 DDL（提案、修订、会签三表）并经评审","V025 up/down 在 dev ragent 与测试库幂等连跑两次","离线用例覆盖提案→修订→会签顺序、重复签章拒绝与非法跃迁","真 PG 用例覆盖并发会签与幂等重放","会签口径与 B1~B7 签署结论一致；未签则保持 not_started","S2 端点经 FastAPI TestClient + 真 PG 锁死 401/403/409/503 与五角色边界","s2_qa 只能会签/否决，审批落章仅 owner 角色","APPROVE_* 的 precondition_hash 由服务端在锁内回读修订计算并落库","网关 inner-paths 登记 /agent/s2/**、Nacos s2 角色声明、s2_qa 种子在 dev 幂等落一行","真实网关端到端：无令牌 401 / s1_cs 403 / s1_ops 200（inner-paths 生效）","授 s2_qa 后换发令牌 authorities 含 s2_qa，APPROVE 403、SIGN_OFF 201；8 路并发签章仅 1 条新章"],"notes":"V025 已签（Q1 组合哈希/Q2 事务内递增 se…"},
-    {"id":"F-132","area":"ai-agent","title":"S2 提案审批前端抽屉与通用抽屉壳","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-132.md","verification":"vitest 定向 17 passed，全量 150/160（失败数同基线）；pnpm build 40s；…","notes":"只做用户可见界面；批准只到 APPROVED，不放行执行/live；纯会签角色只见会签、ow…"},
+    {"id":"F-132","area":"ai-agent","title":"S2 提案审批前端抽屉与通用抽屉壳","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-132.md","verification":"vitest 定向 17 passed，全量 150/160（失败数同基线）；pnpm build 40s；…","notes":"只做用户可见界面；批准…"},
     {"id":"F-133","area":"ai-agent","title":"S2 预算三级熔断桶（V027）与只读端点","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-133.md"},
-    {"id":"F-134","area":"S2 智能上架 Agent","title":"影子态提案生成：真实 LLM → 真实 Token 记账 → V025 提案","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-134.md","notes":"真实 LLM 生成 SUBOPTIMAL_ZONE_PUTAWAY 并落 PENDING_A…"},
-    {"id":"F-135","area":"S2 智能上架 Agent","title":"预算口径重基：按 total_tokens 全量计费，场景日初值上调至 20k/18k","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-135.md","notes":"方案 B：不剔除 reasoning_tokens，上调初值；PRD §11 加 r1；旧桶保留建桶时上限"},
+    {"id":"F-134","area":"S2 智能上架 Agent","title":"影子态提案生成：真实 LLM → 真实 Token 记账 → V025 提案","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-134.md","notes":"真实 LLM 生成 S…"},
+    {"id":"F-135","area":"S2 智能上架 Agent","title":"预算口径重基：按 total_tokens 全量计费，场景日初值上调至 20k/18k","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-135.md","notes":"方案 B：不剔除 re…"},
     {"id":"F-136","area":"S2 智能上架 Agent","title":"首页待拣货/拣货中 bin_sta 按 PRD 对齐并清空 drift","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-136.md"},
     {"id":"F-137","area":"S2 智能上架 Agent","title":"预算三级熔断真实链路：80/95/100 落档与调用前拦截","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-137.md"},
-    {"id":"F-138","area":"S2 智能上架 Agent","title":"live 放行预检：结构化缺口清单与只读端点","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-138.md","notes":"抽屉详情已渲染 7 条真实缺口（浏览器 e2e）"}
+    {"id":"F-138","area":"S2 智能上架 Agent","title":"live 放行预检：结构化缺口清单与只读端点","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-138.md","notes":"抽屉详情已渲染 7 条真实缺口（浏览器 e2e）"},
+    {"id":"F-139","area":"S2 智能上架 Agent","title":"验收记录写入契约：47 列归属与幂等口径","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-139.md","notes":"纯规格；§8 八项未决待签"}
   ]
 }
