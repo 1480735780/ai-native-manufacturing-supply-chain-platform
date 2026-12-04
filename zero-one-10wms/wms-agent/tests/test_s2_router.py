@@ -457,3 +457,47 @@ def test_manifest_scenario_c_reads_empty(stores):
     )
     assert response.status_code == 200
     assert response.json()["data"]["items"] == []
+
+
+# ---------- F-133：预算熔断桶只读端点 ----------
+
+
+def test_budget_guard_returns_buckets_and_thresholds(dsn: str) -> None:
+    import asyncio
+
+    from app.s2.budget_store import PostgresS2BudgetStore
+
+    store = PostgresS2BudgetStore(dsn)
+    asyncio.run(
+        store.ensure(
+            "SCENARIO_DAY", "W0BUD", "B", datetime(2026, 12, 4, 9, tzinfo=timezone.utc)
+        )
+    )
+
+    app = _app(None, ("s1_ops",))
+    app.state.s2_budget_store = store
+    client = TestClient(app)
+    response = client.get("/agent/s2/budget/guard", params={"warehouse": "W0BUD"})
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["count"] >= 1
+    assert data["items"][0]["scope_kind"] == "SCENARIO_DAY"
+    assert data["thresholds"]["warn"] == 0.80
+    assert data["thresholds"]["degrade_scenario_c"] == 0.95
+    assert data["thresholds"]["exhausted"] == 1.00
+
+
+def test_budget_guard_requires_s2_role(stores) -> None:
+    client = TestClient(_app(stores, ("s1_cs",)))
+    response = client.get("/agent/s2/budget/guard")
+    assert response.status_code == 403
+    assert response.json()["code"] == 9997
+
+
+def test_budget_guard_unavailable_without_store(stores) -> None:
+    app = _app(stores, ("s1_ops",))
+    app.state.s2_budget_store = None
+    client = TestClient(app)
+    response = client.get("/agent/s2/budget/guard")
+    assert response.status_code == 503
+    assert response.json()["code"] == 9998

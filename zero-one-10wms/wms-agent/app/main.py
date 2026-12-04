@@ -44,6 +44,7 @@ from app.s1.router import router as s1_router
 from app.s1.repository import PostgresS1CardStore
 from app.s1.tick_runner import S1TickRunner, S1TickScheduler
 from app.s2.manifest_store import PostgresS2ManifestStore
+from app.s2.budget_store import PostgresS2BudgetStore
 from app.s2.proposal_store import PostgresS2ProposalStore
 from app.s2.router import router as s2_router
 from app.s1.trust_source import LotTrustSource
@@ -110,6 +111,11 @@ def create_app() -> FastAPI:
     )
     s2_proposal_store = (
         PostgresS2ProposalStore(settings.db_url)
+        if settings.store_backend == "postgres" and settings.db_url
+        else None
+    )
+    s2_budget_store = (
+        PostgresS2BudgetStore(settings.db_url)
         if settings.store_backend == "postgres" and settings.db_url
         else None
     )
@@ -261,6 +267,7 @@ def create_app() -> FastAPI:
     app.state.s1_store = s1_store
     app.state.s2_manifest_store = s2_manifest_store
     app.state.s2_proposal_store = s2_proposal_store
+    app.state.s2_budget_store = s2_budget_store
     app.state.s1_card_service = s1_card_service
     app.state.s1_lifecycle = s1_lifecycle
     app.state.s1_tick_runner = s1_tick_runner

@@ -26,6 +26,12 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.s2.budget_store import (
+    BudgetConflict,
+    BudgetNotFound,
+    PostgresS2BudgetStore,
+    S2BudgetStoreUnavailableError,
+)
 from app.s2.manifest_store import (
     PostgresS2ManifestStore,
     S2ManifestStoreUnavailableError,
@@ -74,6 +80,10 @@ def get_s2_manifest_store(request: Request) -> PostgresS2ManifestStore | None:
 
 def get_s2_proposal_store(request: Request) -> PostgresS2ProposalStore | None:
     return getattr(request.app.state, "s2_proposal_store", None)
+
+
+def get_s2_budget_store(request: Request) -> PostgresS2BudgetStore | None:
+    return getattr(request.app.state, "s2_budget_store", None)
 
 
 # ---------- 响应外壳 ----------
@@ -487,4 +497,48 @@ async def sign_proposal(
     )
 
 
-__all__ = ["router", "get_s2_manifest_store", "get_s2_proposal_store"]
+# ---------- 预算：只读熔断看板（V027） ----------
+
+
+@router.get("/budget/guard")
+async def list_budget_guards(
+    principal: Principal = Depends(require_principal),
+    store: PostgresS2BudgetStore | None = Depends(get_s2_budget_store),
+    warehouse: str | None = Query(default=None, min_length=1, max_length=32),
+    scope_kind: Literal["SCENARIO_DAY", "GLOBAL_MONTH"] | None = Query(default=None),
+    period: str | None = Query(default=None, pattern=r"^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$"),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> JSONResponse:
+    """列出预算桶与其档位。
+
+    只读：消费入口（`consume`）不开 HTTP 端点，写入方留待 tick / 提案结算片接入，
+    所以本端点不会改变任何预算状态，也不会触发降级动作。
+    """
+    if not _token_roles(principal):
+        return _forbidden("令牌不含任何 S2 审批角色")
+    if store is None:
+        return _unavailable_response("S2 预算存储未配置（需要 postgres 后端与 PG DSN）")
+    try:
+        items = await store.list(
+            warehouse=warehouse, scope_kind=scope_kind, period=period, limit=limit
+        )
+    except S2BudgetStoreUnavailableError as exc:
+        return _unavailable_response(str(exc))
+    except BudgetConflict as exc:
+        return _conflict(str(exc))
+    payload = [item.as_dict() for item in items]
+    thresholds = {
+        "warn": 0.80,
+        "degrade_scenario_c": 0.95,
+        "exhausted": 1.00,
+        "rule": "80% 告警；95% 优先降级场景 C、保场景 B；100% 全量 DEGRADED_RULE_ONLY",
+    }
+    return _ok({"items": payload, "count": len(payload), "thresholds": thresholds})
+
+
+__all__ = [
+    "router",
+    "get_s2_manifest_store",
+    "get_s2_proposal_store",
+    "get_s2_budget_store",
+]
