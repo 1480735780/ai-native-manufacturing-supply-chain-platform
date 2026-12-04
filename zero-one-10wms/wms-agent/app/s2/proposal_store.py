@@ -594,6 +594,15 @@ class PostgresS2ProposalStore:
 
         return await asyncio.to_thread(self._guard, _call)
 
+    async def revision(self, proposal_id: str, revision: int) -> dict[str, Any] | None:
+        """读某一版修订（放行预检要拿 `evidence_items`，只读）。"""
+
+        def _call() -> dict[str, Any] | None:
+            with self._connect() as conn:
+                return self._revision_sync(conn, proposal_id, int(revision))
+
+        return await asyncio.to_thread(self._guard, _call)
+
     async def create(self, proposal: Mapping[str, Any], revision: Mapping[str, Any]) -> CreateResult:
         return await asyncio.to_thread(self._guard, self._create_sync, dict(proposal), dict(revision))
 

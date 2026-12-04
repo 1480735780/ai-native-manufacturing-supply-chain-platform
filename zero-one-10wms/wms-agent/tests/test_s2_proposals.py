@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import pytest
 
@@ -25,6 +26,7 @@ from app.s2.proposals import (
     assert_new_signature,
     assert_transition,
     assert_veto_clear,
+    live_blockers,
     build_proposal,
     can_transition,
     canonical_hash,
@@ -448,3 +450,75 @@ def test_build_proposal_validates_scenario_action_and_roles() -> None:
             snapshot_token="s",
             config_hash=HASH,
         )
+
+
+# ---------- live 放行预检（F-138） ----------
+
+
+def _ready_proposal(**overrides: Any) -> dict[str, Any]:
+    proposal: dict[str, Any] = {
+        "proposal_id": "p2-abc",
+        "state": "APPROVED",
+        "current_revision": 1,
+        "manifest_id": "m-1",
+        "required_signoffs": [],
+        "expires_at": None,
+    }
+    proposal.update(overrides)
+    return proposal
+
+
+def _strong_evidence(count: int = 1) -> list[dict[str, Any]]:
+    return [{"kind": "java-read", "consistency": "STRONG"} for _ in range(count)]
+
+
+def test_live_blockers_empty_when_everything_ready() -> None:
+    assert live_blockers(_ready_proposal(), _strong_evidence()) == []
+
+
+def test_live_blockers_names_state_and_manifest_and_evidence() -> None:
+    blockers = live_blockers(
+        _ready_proposal(state="PENDING_APPROVAL", manifest_id=None),
+        [],
+    )
+    codes = [item["code"] for item in blockers]
+    assert codes == ["STATE_NOT_APPROVED:PENDING_APPROVAL", "MANIFEST_MISSING", "EVIDENCE_EMPTY"]
+
+
+def test_live_blockers_marks_unverified_evidence_by_index() -> None:
+    items = [{"consistency": "STRONG"}, {"consistency": "UNVERIFIED"}, {"consistency": "BOUNDED_STALE"}]
+    codes = [item["code"] for item in live_blockers(_ready_proposal(), items)]
+    assert codes == ["EVIDENCE_UNVERIFIED:1"]
+
+
+def test_live_blockers_reports_missing_signoffs_and_vetoes() -> None:
+    signatures = [
+        {"kind": "VETO", "role": "s2_qa", "superseded_at": None},
+        {"kind": "SIGN_OFF", "role": "ckjl", "revision": 1, "superseded_at": None},
+    ]
+    blockers = live_blockers(
+        _ready_proposal(state="VETOED", required_signoffs=("ckjl", "s1_ldr")),
+        _strong_evidence(),
+        signatures=signatures,
+    )
+    codes = [item["code"] for item in blockers]
+    assert "VETOED" in codes
+    assert "SIGNOFFS_MISSING:s1_ldr" in codes
+    # ckjl 已签且未作废，不能再被算成缺签。
+    assert "SIGNOFFS_MISSING:ckjl" not in codes
+
+
+def test_live_blockers_respects_budget_admission() -> None:
+    blockers = live_blockers(
+        _ready_proposal(),
+        _strong_evidence(),
+        budget_admission="DEGRADE",
+        budget_state="DEGRADE_C",
+    )
+    assert [item["code"] for item in blockers] == ["BUDGET_DEGRADE（桶档位 DEGRADE_C）"]
+
+
+def test_assert_live_ready_still_raises_with_same_codes() -> None:
+    with pytest.raises(LiveNotAllowed) as excinfo:
+        assert_live_ready(_ready_proposal(manifest_id=None), [])
+    assert "MANIFEST_MISSING" in excinfo.value.codes

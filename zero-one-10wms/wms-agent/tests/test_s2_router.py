@@ -501,3 +501,83 @@ def test_budget_guard_unavailable_without_store(stores) -> None:
     response = client.get("/agent/s2/budget/guard")
     assert response.status_code == 503
     assert response.json()["code"] == 9998
+
+
+# ---------- live 放行预检（F-138） ----------
+
+
+def test_readiness_reports_blockers_for_pending_proposal(stores) -> None:
+    client = TestClient(_app(stores, roles=("s1_ops",)))
+    proposal = _create(client)
+    pid = proposal["proposal_id"]
+
+    response = client.get(f"/agent/s2/proposals/{pid}/readiness")
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["ready"] is False
+    codes = {item["code"] for item in data["blockers"]}
+    # 还没批、会签也没齐：两条都必须被点名，而不是只回一句「不行」。
+    assert "STATE_NOT_APPROVED:PENDING_APPROVAL" in codes
+    assert "SIGNOFFS_MISSING:ckjl" in codes
+    assert all(item["message"] for item in data["blockers"])
+    # 只读：预检不得改动提案。
+    detail = client.get(f"/agent/s2/proposals/{pid}").json()["data"]["proposal"]
+    assert detail["state"] == "PENDING_APPROVAL"
+    assert detail["version"] == 1
+
+
+def test_readiness_ready_after_approval_and_signoff(stores) -> None:
+    owner = TestClient(_app(stores, roles=("s1_ops",)))
+    pid = _create(owner)["proposal_id"]
+    owner.post(
+        f"/agent/s2/proposals/{pid}/signatures",
+        json={"kind": "APPROVE_AS_IS", "option_id": "OPT-A"},
+    )
+    manager = TestClient(_app(stores, roles=("ckjl",)))
+    manager.post(f"/agent/s2/proposals/{pid}/signatures", json={"kind": "SIGN_OFF"})
+
+    response = owner.get(f"/agent/s2/proposals/{pid}/readiness")
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["ready"] is True, data["blockers"]
+    assert data["blockers"] == []
+    assert data["proposal"]["state"] == "APPROVED"
+    assert data["proposal"]["manifest_id"] == "m-1"
+
+
+def test_readiness_flags_vetoed_proposal(stores) -> None:
+    owner = TestClient(_app(stores, roles=("s1_ops",)))
+    pid = _create(owner)["proposal_id"]
+    qa = TestClient(_app(stores, roles=("s2_qa",)))
+    veto = qa.post(
+        f"/agent/s2/proposals/{pid}/signatures",
+        json={"kind": "VETO", "reason_code": "QUALITY_RISK"},
+    )
+    assert veto.status_code == 201, veto.text
+
+    data = owner.get(f"/agent/s2/proposals/{pid}/readiness").json()["data"]
+
+    assert data["ready"] is False
+    codes = {item["code"] for item in data["blockers"]}
+    assert "VETOED" in codes
+    assert "STATE_NOT_APPROVED:VETOED" in codes
+
+
+def test_readiness_missing_proposal_404(stores) -> None:
+    client = TestClient(_app(stores, roles=("s1_ops",)))
+
+    response = client.get("/agent/s2/proposals/p2-doesnotexist/readiness")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == 9999
+
+
+def test_readiness_requires_s2_role(stores) -> None:
+    client = TestClient(_app(stores, roles=("insp_read",)))
+
+    response = client.get("/agent/s2/proposals/p2-any/readiness")
+
+    assert response.status_code == 403
+    assert response.json()["code"] == 9997

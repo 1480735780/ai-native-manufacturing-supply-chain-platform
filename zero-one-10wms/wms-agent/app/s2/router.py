@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.s2.budget import build_snapshot, period_key, utcnow
 from app.s2.budget_store import (
     BudgetConflict,
     BudgetNotFound,
@@ -52,6 +53,7 @@ from app.s2.proposals import (
     ProposalKeyError,
     ProposalStateError,
     build_proposal,
+    live_blockers,
 )
 from app.security import Principal, is_service_account, require_principal
 
@@ -390,6 +392,68 @@ async def get_proposal(
 
 
 # ---------- 提案：追加修订 ----------
+
+
+@router.get("/proposals/{proposal_id}/readiness")
+async def proposal_readiness(
+    proposal_id: str,
+    principal: Principal = Depends(require_principal),
+    store: PostgresS2ProposalStore | None = Depends(get_s2_proposal_store),
+    budget_store: PostgresS2BudgetStore | None = Depends(get_s2_budget_store),
+) -> JSONResponse:
+    """live 放行预检（只读）：回答「还差什么」，不改任何状态。"""
+    if not _token_roles(principal):
+        return _forbidden("令牌不含任何 S2 审批角色")
+    if store is None:
+        return _unavailable_response("S2 提案存储未配置（需要 postgres 后端与 PG DSN）")
+    try:
+        proposal = await store.get(proposal_id)
+        if proposal is None:
+            return _not_found(f"提案不存在: {proposal_id}")
+        signatures = await store.signatures(proposal_id)
+        revision = await store.revision(proposal_id, int(proposal.get("current_revision") or 1))
+        budget_state: str | None = None
+        budget_admission: str | None = None
+        if budget_store is not None:
+            buckets = await budget_store.list(
+                warehouse=proposal.get("warehouse") or "W01",
+                scope_kind="SCENARIO_DAY",
+                period=period_key("SCENARIO_DAY", utcnow()),
+                limit=10,
+            )
+            for snapshot in buckets:
+                if snapshot.scenario == proposal.get("scenario"):
+                    budget_state = snapshot.state
+                    budget_admission = snapshot.admission()
+                    break
+
+    except S2ProposalStoreUnavailableError as exc:
+        return _unavailable_response(str(exc))
+
+    evidence_items = list((revision or {}).get("evidence_items") or [])
+    blockers = live_blockers(
+        proposal,
+        evidence_items,
+        signatures=signatures,
+        budget_admission=budget_admission if proposal.get("scenario") == "B" else None,
+        budget_state=budget_state,
+        now=utcnow(),
+    )
+    return _ok(
+        {
+            "ready": not blockers,
+            "blockers": blockers,
+            "proposal": {
+                "proposal_id": proposal.get("proposal_id"),
+                "state": proposal.get("state"),
+                "current_revision": proposal.get("current_revision"),
+                "manifest_id": proposal.get("manifest_id"),
+                "scenario": proposal.get("scenario"),
+                "warehouse": proposal.get("warehouse"),
+            },
+            "budget": {"state": budget_state, "admission": budget_admission},
+        }
+    )
 
 
 @router.post("/proposals/{proposal_id}/revisions")

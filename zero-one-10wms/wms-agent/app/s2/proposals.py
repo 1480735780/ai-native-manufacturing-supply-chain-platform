@@ -319,25 +319,63 @@ def assert_live_ready(
     now: datetime | None = None,
 ) -> None:
     """Q4 + Q5 的 live 门禁；不过就抛 `LiveNotAllowed`（不要静默降级成 shadow）。"""
-    reasons: list[str] = []
+    reasons = [blocker["code"] for blocker in live_blockers(proposal, evidence_items, now=now)]
+    if reasons:
+        raise LiveNotAllowed(reasons)
+
+
+def live_blockers(
+    proposal: Mapping[str, Any],
+    evidence_items: Sequence[Mapping[str, Any]],
+    *,
+    signatures: Sequence[Mapping[str, Any]] = (),
+    budget_admission: str | None = None,
+    budget_state: str | None = None,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """把 live 放行的缺口算成结构化清单（`assert_live_ready` 是它的抛错版本）。
+
+    只读、不抛错：闸门要能回答「还差什么」，而不是只丢一句拒绝。
+    `budget_admission` / `budget_state` 由调用方从 V027 预算桶取，缺省表示本次不校验预算。
+    """
+    blockers: list[dict[str, Any]] = []
+
+    def add(code: str, message: str) -> None:
+        blockers.append({"code": code, "message": message})
+
     state = proposal.get("state")
     if state != APPROVED:
-        reasons.append(f"STATE_NOT_APPROVED:{state}")
+        add(f"STATE_NOT_APPROVED:{state}", f"提案当前状态是 {state}，只有 APPROVED 才可能放行")
+    if signatures and vetoes(signatures):
+        add("VETOED", "存在未撤销的质量否决，特采落点被硬阻断")
+    # 会签缺口必须无视「有没有签过」都算：一张都没签时，全部会签角色都算缺。
+    for role in missing_signoffs(
+        proposal.get("required_signoffs") or (),
+        signatures,
+        current_revision=proposal.get("current_revision"),
+    ):
+        add(f"SIGNOFFS_MISSING:{role}", f"会签角色 {role} 尚未签署")
     if not proposal.get("manifest_id"):
-        reasons.append("MANIFEST_MISSING")
+        add("MANIFEST_MISSING", "提案未绑定证据 Manifest，执行路径不可回链")
     if not evidence_items:
-        reasons.append("EVIDENCE_EMPTY")
+        add("EVIDENCE_EMPTY", "证据清单为空")
     for index, item in enumerate(evidence_items):
         level = str(item.get("consistency", "UNVERIFIED"))
         if level not in LIVE_CONSISTENCY:
-            reasons.append(f"EVIDENCE_UNVERIFIED:{index}")
+            add(f"EVIDENCE_UNVERIFIED:{index}", f"第 {index} 条证据的一致性档位是 {level}")
     expires_at = proposal.get("expires_at")
     if expires_at is not None and now is not None:
         moment = now if expires_at.tzinfo else now.replace(tzinfo=None)
         if moment > expires_at:
-            reasons.append("EXPIRED")
-    if reasons:
-        raise LiveNotAllowed(reasons)
+            add("EXPIRED", "提案已过期，需重新生成后再审批")
+    if budget_admission is not None and budget_admission != "ALLOW":
+        suffix = f"（桶档位 {budget_state}）" if budget_state else ""
+        add(
+            f"BUDGET_{budget_admission}{suffix}",
+            f"当日预算入口为 {budget_admission}，不再放行新调用",
+        )
+    return blockers
+
 
 
 def build_proposal(
