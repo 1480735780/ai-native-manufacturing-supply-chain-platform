@@ -56,15 +56,20 @@ dev `zo_wms` 实际核对（2026-12-03 17:1x）：`present=11 missing=1`，列�
 | B6 | 待上架净余量以哪一侧为准 | 工具已登记 A（首页）/ B（列表）/ C（S1 账本）三种谓词；建议以 C 为准 | 未签则首页与账本会持续对不上；另建议 `bin_id` 空值显式报错 | F-118、F-120 |
 | B7 | 移库草稿的跃迁表 | `PARTIAL_FAILED → DONE`（重试成功）与 `→ FAILED_FINAL` 的边界是推导 | 直接影响取消/结案语义 | F-129 证据 §3 |
 
-## C. 尚未开工：Python / PostgreSQL 编排层
+## C. Python / PostgreSQL 编排层（部分已落地，其余未开工）
 
 | # | 事项 | 备注 |
 |---|---|---|
-| C1 | PG `ragent` 槽位 `V024 ~ V028` | 目录 `wms-agent/app/scan/migrations/`。**V024 已由 F-130 落地**、**V025 已由 F-131 落地**（`agent_s2_proposals` 22 列 / `_revisions` 15 列 / `_signatures` 14 列 + 部分唯一索引 `uq_s2_proposal_dedup`，up/down 齐备并已应用 dev `ragent` 与测试库）。**V026 ~ V028 仍未开工**：v2.2 §2 只给表名清单、无列级 DDL，需先补设计评审（V026 受 MySQL 写口与 M2 冻结阻塞，V028 受 4 周订单流阻塞）。 |
-| C2 | `wms-agent/app/s2/` 编排包 | **已落地三片**：证据 Manifest（F-130：`manifests.py` / `manifest_store.py` / `manifest_tool.py`）、提案审批签章（F-131：`proposals.py` 纯函数状态机 / `proposal_store.py` PG 仓储 / `router.py` HTTP 面）、以及与 Java `agent_exec_grant_used` v2 的只读字段对照工具。**仍缺**：场景 B 决策单元 tick、执行与预算熔断（V026/V027）、KPI 回写（V028）——均依赖 B1~B7 与业务放行。 |
+| C1 | PG `ragent` 槽位 `V024 ~ V028` | 目录 `wms-agent/app/scan/migrations/`。**V024 已由 F-130 落地**、**V025 已由 F-131 落地**（`agent_s2_proposals` 22 列 / `_revisions` 15 列 / `_signatures` 14 列 + 部分唯一索引 `uq_s2_proposal_dedup`）、**V027 已由 F-133 落地**（`agent_s2_budget_guard` 11 列 + 唯一键 + 5 条 CHECK + `idx_s2_budget_period`），三者 up/down 齐备并已应用 dev `ragent` 与测试库。**V026、V028 仍未开工**：v2.2 §2 只给表名清单、无列级 DDL，需先补设计评审（V026 受 MySQL 写口与 M2 冻结阻塞，V028 受 4 周订单流阻塞）。 |
+| C2 | `wms-agent/app/s2/` 编排包 | **已落地四片**：证据 Manifest（F-130）、提案审批签章（F-131：`proposals.py` / `proposal_store.py` / `router.py`，并含与 Java `agent_exec_grant_used` v2 的只读字段对照工具）、预算三级熔断桶（F-133：`budget.py` / `budget_store.py`，`consume()` 单条 UPDATE 完成累加、档位取劣与版本递增，只开放只读端点 `GET /agent/s2/budget/guard`）。**仍缺**：场景 B 决策单元 tick、执行结算与「按真实 `usage.total_tokens` 记账」的接线、KPI 回写（V028）——均依赖 B1~B7 与业务放行。 |
 | C3 | Switchback 实验与指标日汇总 | 与 C1 的 V028 绑定；4 周真实订单流实验未启动 |
-| C4 | S2 前端抽屉 | **已起步（F-132）**：抽出通用壳 `components/agent-drawer-shell`，新增 `components/s2-drawer`（列表 / 详情 / 证据 Manifest / 签章历史 + 五角色按钮隔离），数据层 `src/apis/s2-proposals.ts`，挂在 `layouts/default.vue`；**未做真实浏览器 e2e**，因此只记 `unit_pass`。 |
-| C5 | S2 的网关路由与端到端 | **已打通（F-131 e2e）**：网关 `inner-paths` 含 `/agent/s2/**`、Nacos 有 `s2` 配置块、`s2_qa` 角色已种入 dev RBAC；真实网关 10001 + oauth2 10400 实测放行 / 401 / 403 / 8 路并发签章 `new=1 / replayed=7`。仍缺：生产同构环境、≥64 并发、真实 LLM 生成提案。 |
+| C4 | S2 前端抽屉 | **已 e2e（F-132）**：通用壳 `components/agent-drawer-shell` + `components/s2-drawer`（列表 / 详情 / 证据 Manifest / 签章历史 + 五角色按钮隔离），数据层 `src/apis/s2-proposals.ts`，挂在 `layouts/default.vue`；真实浏览器 e2e 9 条断言全过（Edge headless + CDP，截图 `.runtime_tmp/f132_s2_drawer.png`），`verification_level = e2e_pass`。未做：多角色/多视口/跨浏览器。 |
+| C5 | S2 的网关路由与端到端 | **已打通（F-131 e2e）**：网关 `inner-paths` 含 `/agent/s2/**`、Nacos 有 `s2` 配置块、`s2_qa` 角色已种入 dev RBAC；真实网关 10001 + oauth2 10400 实测放行 / 401 / 403 / 8 路并发签章 `new=1 / replayed=7`。F-133 的只读端点目前只在 TestClient 验过，未过网关。仍缺：生产同构环境、≥64 并发、真实 LLM 生成提案。 |
+
+> **接线备注（F-133 遗留）**：`GLOBAL_MONTH` 桶当前只有「用量 / 档位」两件事，`admission()` 返回空映射。
+> 后续把它接到 B/C 准入时，**95% 与 100% 两档必须同时约束 B、C 的准入**（月度上限是全局兜底，不应只降 C）；
+> 具体语义（是否比 SCENARIO_DAY 更严）需与会签 B 类一并定。
+
 
 ## D. 本仓已具备、相关方需要知道的能力
 
@@ -88,7 +93,7 @@ dev `zo_wms` 实际核对（2026-12-03 17:1x）：`present=11 missing=1`，列�
 
 ## E. 未验证边界（本批封箱时仍未证明的事）
 
-1. **没有 HTTP 层证据**：以上全部是 Java 类 / 仓储 / 真库层，控制器与事务边界未联调。
+1. **Java 写口仍无 HTTP 层证据**：F-111~F-129 全部是 Java 类 / 仓储 / 真库层，控制器与事务边界未联调；Python 侧 `/agent/s2/*` 已有真实网关 e2e（F-131）与浏览器 e2e（F-132）。
 2. **没有并发压测**：版本守卫与锁等待只有「两条并发事务」级别的用例。
 3. **没有生产量级数据**：dev `wm_in_qm_i` 7 行、`wm_to_up_goods` 13 行，且关联键与基数量全为空。
 4. **C++ 侧只有编译链接证据**：`DownGoodsDAO.cpp:49` 修复记 `static_pass + runtime_unverified`。
