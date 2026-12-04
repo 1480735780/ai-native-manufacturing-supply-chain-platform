@@ -19,12 +19,14 @@ F-118 登记了「待上架」的三处谓词；本工具补齐剩下三个待�
 2. 首页「待拣货 + 拣货中」的件数是否等于账本「下架段」按 base_goodscount 的件数；
 3. 首页「待拣货 + 拣货中」的行数是否等于账本「下架段」的行数。
 
-`bin_sta` 的字母在两张表里含义不同，这是本片最容易被忽略的坑：
+`bin_sta` 的字母在两张表里含义不同，而且 `wm_om_qm_i` 上「PRD 口径」与「Java 首页实现」互相矛盾：
 
-    wm_in_qm_i : N=待上架（首页「待上架」就取它）, I=入库中
-    wm_om_qm_i : I=未分波次（首页叫「待拣货」）, N=已分波次待下架（首页叫「拣货中」）
+    wm_in_qm_i : N=待上架（首页「待上架」取它）, I=入库中
+    wm_om_qm_i : PRD B-2 / §10.4 → N=有单未拣（待拣货）、I=拣货中
+                 Java 首页实现   → I=待拣货（:40）、N=拣货中（:76），与 PRD 相反
 
-所以任何「统一谓词」都必须带表限定，不能跨表复用 bin_sta 的字面值。
+本工具**按 PRD 登记**（待拣货='N'、拣货中='I'），并把与它相反的 Java 行号放进 `drift` 字段；
+真值以业务签署为准，改签署就同时改这里与 `s2-open-signoffs.md` 的 B6，别只改一处。
 
 用法
 ----
@@ -76,23 +78,33 @@ PORTS: Tuple[Dict[str, str], ...] = (
     },
     {
         "code": "AWAITING_PICKING",
+        # PRD v1.1 §10.4：N = 有单未拣（待拣货）；I = 扫码拣货中。
+        # 注意：Java 首页实现与 PRD 相反（WmOmQmIServiceImpl.java:40 用 I 当待拣货、:76 用 N 当拣货中），
+        # 本工具按 PRD 口径登记，该冲突已记入 s2-open-signoffs.md B6。
         "label": "待拣货",
-        "table": "wm_om_qm_i",
-        "predicate": "bin_sta = 'I'",
-        "column": "qm_ok_quat",
-        "unit": "件",
-        "source": "wms-java/wms-j1-dashboard/src/main/java/com/zeroone/star/j1/dashboard/"
-                  "service/impl/WmOmQmIServiceImpl.java:40",
-    },
-    {
-        "code": "PICKING",
-        "label": "拣货中",
         "table": "wm_om_qm_i",
         "predicate": "bin_sta = 'N'",
         "column": "qm_ok_quat",
         "unit": "件",
         "source": "wms-java/wms-j1-dashboard/src/main/java/com/zeroone/star/j1/dashboard/"
+                  "service/impl/WmOmQmIServiceImpl.java:40",
+        # 代码行与本登记相反（:40 用 'I' 当待拣货），真值待业务签署。
+        "drift": "wms-java/wms-j1-dashboard/src/main/java/com/zeroone/star/j1/dashboard/"
+                 "service/impl/WmOmQmIServiceImpl.java:40",
+        "policy": "wms-agent/docs/业务分析/S2_入库预约与智能上架Agent_PRD_v1.1.md:109",
+    },
+    {
+        "code": "PICKING",
+        "label": "拣货中",
+        "table": "wm_om_qm_i",
+        "predicate": "bin_sta = 'I'",
+        "column": "qm_ok_quat",
+        "unit": "件",
+        "source": "wms-java/wms-j1-dashboard/src/main/java/com/zeroone/star/j1/dashboard/"
                   "service/impl/WmOmQmIServiceImpl.java:76",
+        "drift": "wms-java/wms-j1-dashboard/src/main/java/com/zeroone/star/j1/dashboard/"
+                 "service/impl/WmOmQmIServiceImpl.java:76",
+        "policy": "wms-agent/docs/业务分析/S2_入库预约与智能上架Agent_PRD_v1.1.md:109",
     },
 )
 
@@ -118,10 +130,10 @@ SELECT
     (SELECT COUNT(*)                      FROM wm_im_notice_i WHERE bin_pre = 'N')  AS awaiting_receipt_rows,
     (SELECT IFNULL(SUM(qm_ok_quat), 0)    FROM wm_in_qm_i    WHERE bin_sta = 'N')   AS awaiting_up_qty,
     (SELECT COUNT(*)                      FROM wm_in_qm_i    WHERE bin_sta = 'N')   AS awaiting_up_rows,
-    (SELECT IFNULL(SUM(qm_ok_quat), 0)    FROM wm_om_qm_i    WHERE bin_sta = 'I')   AS awaiting_picking_qty,
-    (SELECT COUNT(*)                      FROM wm_om_qm_i    WHERE bin_sta = 'I')   AS awaiting_picking_rows,
-    (SELECT IFNULL(SUM(qm_ok_quat), 0)    FROM wm_om_qm_i    WHERE bin_sta = 'N')   AS picking_qty,
-    (SELECT COUNT(*)                      FROM wm_om_qm_i    WHERE bin_sta = 'N')   AS picking_rows,
+    (SELECT IFNULL(SUM(qm_ok_quat), 0)    FROM wm_om_qm_i    WHERE bin_sta = 'N')   AS awaiting_picking_qty,
+    (SELECT COUNT(*)                      FROM wm_om_qm_i    WHERE bin_sta = 'N')   AS awaiting_picking_rows,
+    (SELECT IFNULL(SUM(qm_ok_quat), 0)    FROM wm_om_qm_i    WHERE bin_sta = 'I')   AS picking_qty,
+    (SELECT COUNT(*)                      FROM wm_om_qm_i    WHERE bin_sta = 'I')   AS picking_rows,
     (SELECT IFNULL(SUM(base_goodscount), 0) FROM wm_om_qm_i  WHERE bin_sta IN ('N', 'I')) AS ledger_alloc_qty,
     (SELECT COUNT(*)                      FROM wm_om_qm_i    WHERE bin_sta IN ('N', 'I')) AS ledger_alloc_rows,
     (SELECT IFNULL(SUM(om.base_goodscount), 0) FROM wm_om_qm_i om
@@ -286,7 +298,8 @@ def render(report: PortReport) -> str:
     lines.append("  [LEDGER] %s  %s.%s WHERE %s  (%s)" % (
         LEDGER["label"], LEDGER["table"], LEDGER["column"], LEDGER["predicate"], LEDGER["source"]))
     lines.append("  行数口径同predicate、不同单位: %s" % ROW_COUNT_SOURCE)
-    lines.append("  注意 bin_sta 字母跨表不同义：wm_in_qm_i N=待上架 / wm_om_qm_i N=拣货中、I=待拣货")
+    lines.append("  注意 bin_sta 字母跨表不同义：wm_in_qm_i N=待上架 / wm_om_qm_i 按 PRD N=待拣货、I=拣货中"
+                 "（Java 首页实现与 PRD 相反，见 s2-open-signoffs.md B6）")
 
     if report.skipped_db:
         lines.append("")

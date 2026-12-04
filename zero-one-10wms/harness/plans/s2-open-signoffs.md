@@ -35,7 +35,7 @@ dev `zo_wms` 实际核对（2026-12-03 17:1x）：`present=11 missing=1`，列�
 
 | 能力 | 片 | 要点 |
 |---|---|---|
-| S2-Pre 只读审计 | F-111 | 12 处写口（含文档漏列的 `RemovalAdjustDAO.cpp:66`）、`DownGoodsDAO.cpp:49` P0 缺陷、`ba_platform.id` 实为 `P01` 短码 |
+| S2-Pre 只读审计 | F-111 | 12 处写口（Java 8 + C++ 4：C++ 侧 2 处改数量/库位、2 处仅描述列）、`DownGoodsDAO.cpp:49` P0 缺陷、`ba_platform.id` 实为 `P01` 短码 |
 | 月台键归一与锁锚 | F-114 | 全别名压台检查、旧+新月台同锁、会话变量还原 |
 | 读口登记与缓存失效 | F-116 / F-117 | 9 键 / 8 上架域读口；上架、待上架、下架、批量改储位四个写口提交后失效 |
 | 真实 Redis 取证 | F-119 | 真 Redis 5 例 `e2e_pass`（密码不入库） |
@@ -59,6 +59,18 @@ dev `zo_wms` 实际核对（2026-12-03 17:1x）：`present=11 missing=1`，列�
 > **签署记录（技术口径）**：2026-12-04，由项目负责人拍板确认 B2 / B5 / B6 / B7 四项工程口径；
 > 均为**仓内可实现、无外部依赖**的决定，签后即按上表执行。B1 / B3 / B4 仍待业务与上游，
 > 其中 B3 的数值一旦由业务填表，B1 的 `s2_policy.yaml` 同步生效（`version` 升到 `v0.2.0` 需重签）。
+
+### B6 附：`bin_sta` 字母口径校正（2026-12-04）
+
+`wm_om_qm_i.bin_sta` 存在两套互相矛盾的含义，本表按 **PRD** 为准：
+
+| 含义 | PRD B-2 / §10.4 | Java 首页实现 |
+| :--- | :--- | :--- |
+| 待拣货（有单未拣） | `bin_sta = 'N'` | `bin_sta = 'I'`（`WmOmQmIServiceImpl.java:40`） |
+| 拣货中（扫码中） | `bin_sta = 'I'` | `bin_sta = 'N'`（`WmOmQmIServiceImpl.java:76`） |
+
+`harness/tools/s2_todo_ports.py` 已按 PRD 对调登记，并用 `drift` 字段钉住相反的 Java 行号、锚点用例防回退。
+Java 首页实现是**待改项**，不属本期签署范围；若业务最终签成「按现有代码」，需同时改工具登记、本表与首页 SQL 三处。
 
 ## C. Python / PostgreSQL 编排层（部分已落地，其余未开工）
 

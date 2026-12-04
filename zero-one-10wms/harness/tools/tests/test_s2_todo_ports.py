@@ -114,19 +114,43 @@ def test_rows_filtered_by_md_bin_join_are_visible_to_report():
 
 
 def test_declared_sources_point_at_real_predicates():
-    """登记表里的 source 必须对得上真实代码：文件存在，且该行含该列与谓词字母。"""
+    """无漂移的口：source 行必须含该列与谓词字母。有漂移的口：source 行必须是**相反**字母。"""
     root = mod.REPO_ROOT
     for port in mod.PORTS:
         path_text, line_text = port["source"].rsplit(":", 1)
         path = root / path_text
         assert path.is_file(), "登记表指向不存在的文件: %s" % path_text
-        lines = path.read_text(encoding="utf-8").splitlines()
-        target = lines[int(line_text) - 1]
+        target = path.read_text(encoding="utf-8").splitlines()[int(line_text) - 1]
         assert port["column"] in target, "第 %s 行不含列名 %s: %s" % (line_text, port["column"], target)
         head = port["predicate"].split("=")[0].strip()
         assert head in target, "第 %s 行不含谓词列 %s: %s" % (line_text, head, target)
         letter = port["predicate"].rsplit("'", 2)[1]
-        assert letter in target, "第 %s 行不含状态值 %s: %s" % (line_text, letter, target)
+        if port.get("drift"):
+            opposite = "N" if letter == "I" else "I"
+            assert opposite in target, (
+                "漂移口 %s 的代码行应当仍是旧字母 %s，但该行是: %s" % (port["code"], opposite, target))
+        else:
+            assert letter in target, "第 %s 行不含状态值 %s: %s" % (line_text, letter, target)
+
+
+def test_picking_semantics_follow_prd_and_record_java_drift():
+    """PRD B-2 说 `bin_sta='I'` 在 wm_om_qm_i 是「拣货中」；工具按 PRD 登记，Java 首页仍是反的。"""
+    ports = {p["code"]: p for p in mod.PORTS}
+    assert ports["PICKING"]["predicate"] == "bin_sta = 'I'"
+    assert ports["AWAITING_PICKING"]["predicate"] == "bin_sta = 'N'"
+
+    policy_path, policy_line = ports["PICKING"]["policy"].rsplit(":", 1)
+    line = (mod.REPO_ROOT / policy_path).read_text(encoding="utf-8").splitlines()[int(policy_line) - 1]
+    assert "拣货中" in line and "bin_sta='I'" in line, "PRD 口径行已漂移: %s" % line
+
+    # Java 首页把两件事做反了：待拣货取 'I'、拣货中取 'N'。这条漂移必须与被修的登记同时存在。
+    def drift_line(code):
+        port = ports[code]
+        path_text, line_text = port["drift"].rsplit(":", 1)
+        return (mod.REPO_ROOT / path_text).read_text(encoding="utf-8").splitlines()[int(line_text) - 1]
+
+    assert 'eq("bin_sta","I")' in drift_line("AWAITING_PICKING").replace(" ", "")
+    assert 'eq("bin_sta","N")' in drift_line("PICKING").replace(" ", "")
 
 
 def test_declared_ledger_source_points_at_row_count():
@@ -138,7 +162,8 @@ def test_declared_ledger_source_points_at_row_count():
 
 
 def test_cross_table_status_collision_is_documented():
-    """wm_in_qm_i 的 N 是待上架、wm_om_qm_i 的 N 是拣货中——这条必须留在文案里。"""
+    """wm_in_qm_i 的 N 是待上架；wm_om_qm_i 的 N 是待拣货、I 是拣货中（且 Java 首页写反了）。"""
     text = mod.REPO_ROOT.joinpath("harness", "tools", "s2_todo_ports.py").read_text(encoding="utf-8")
     assert "wm_in_qm_i : N=待上架" in text
-    assert "wm_om_qm_i : I=未分波次" in text
+    assert "PRD B-2 / §10.4 → N=有单未拣（待拣货）、I=拣货中" in text
+    assert "与 PRD 相反" in text
