@@ -13,7 +13,7 @@ import pytest
 from psycopg.rows import dict_row
 
 from app.scan.migrations.runner import apply_migrations_sync
-from app.s2.budget import BudgetKeyError
+from app.s2.budget import DEFAULT_SCENARIO_TOKEN_LIMIT, BudgetKeyError
 from app.s2.budget_store import (
     BudgetConflict,
     BudgetNotFound,
@@ -107,7 +107,7 @@ def test_migration_rerun_is_idempotent() -> None:
 def test_ensure_is_idempotent_and_uses_prd_defaults(store: PostgresS2BudgetStore) -> None:
     first = _call(store.ensure("SCENARIO_DAY", WAREHOUSE, "B", AT))
     assert first.created is True
-    assert first.snapshot.token_limit == 4500  # PRD §11：B ≤ 4,500
+    assert first.snapshot.token_limit == DEFAULT_SCENARIO_TOKEN_LIMIT["B"]  # PRD §11 r1：B ≤ 20,000
     assert first.snapshot.tokens_used == 0
     assert first.snapshot.state == "NORMAL"
 
@@ -118,7 +118,7 @@ def test_ensure_is_idempotent_and_uses_prd_defaults(store: PostgresS2BudgetStore
 
 def test_ensure_scenario_c_default_limit(store: PostgresS2BudgetStore) -> None:
     result = _call(store.ensure("SCENARIO_DAY", WAREHOUSE, "C", AT))
-    assert result.snapshot.token_limit == 4000  # PRD §11：C ≤ 4,000
+    assert result.snapshot.token_limit == DEFAULT_SCENARIO_TOKEN_LIMIT["C"]  # PRD §11 r1：C ≤ 18,000
 
 
 def test_consume_advances_state_at_thresholds(store: PostgresS2BudgetStore) -> None:

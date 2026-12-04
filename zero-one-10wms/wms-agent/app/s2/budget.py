@@ -25,9 +25,13 @@ TIER_WARN = 0.80
 TIER_DEGRADE_C = 0.95
 TIER_EXHAUSTED = 1.00
 
-#: PRD §11 表格里的场景级 Token 预算初值（B ≤ 4,500 / C ≤ 4,000）。
-#: 只是建桶时的默认值；真实上限落在 `agent_s2_budget_guard.token_limit`，可按周复盘调参。
-DEFAULT_SCENARIO_TOKEN_LIMIT = {"B": 4500, "C": 4000}
+#: PRD §11 表格里的场景级 Token 预算初值。
+#: 2026-12-04 重基（PRD v1.1 修订 r1）：实测推理模型单次调用 5,889 tokens
+#: （其中 reasoning 4,351），原 4,500/日 一次就烧穿，故按约 4 倍量级重设为
+#: B ≤ 20,000 / C ≤ 18,000（维持 C 约为 B 的 0.9 倍原比例）。
+#: 真实上限落在 `agent_s2_budget_guard.token_limit`，可按周复盘调参；
+#: 已存在的桶保留建桶时的旧上限，换桶（跨日/改行）才生效。
+DEFAULT_SCENARIO_TOKEN_LIMIT = {"B": 20000, "C": 18000}
 
 GuardState = Literal["NORMAL", "WARN", "DEGRADE_C", "DEGRADED_RULE_ONLY"]
 ScopeKind = Literal["SCENARIO_DAY", "GLOBAL_MONTH"]

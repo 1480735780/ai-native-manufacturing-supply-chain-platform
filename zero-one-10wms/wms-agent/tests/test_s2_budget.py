@@ -22,20 +22,20 @@ from app.s2.budget import (
     tier_state,
 )
 
-LIMIT = DEFAULT_SCENARIO_TOKEN_LIMIT["B"]  # 4500
+LIMIT = DEFAULT_SCENARIO_TOKEN_LIMIT["B"]  # 2026-12-04 重基后为 20000
 
 
 @pytest.mark.parametrize(
     ("used", "expected"),
     [
         (0, "NORMAL"),
-        (3599, "NORMAL"),
-        (3600, "WARN"),        # 80% 整点进入告警
-        (4274, "WARN"),        # 94.98%
-        (4275, "DEGRADE_C"),   # 95% 整点
-        (4499, "DEGRADE_C"),
-        (4500, "DEGRADED_RULE_ONLY"),  # 100% 整点，rtnl 超限也停在这一档
-        (9000, "DEGRADED_RULE_ONLY"),
+        (int(LIMIT * 0.79), "NORMAL"),
+        (int(LIMIT * 0.80), "WARN"),        # 80% 整点进入告警
+        (int(LIMIT * 0.95) - 1, "WARN"),
+        (int(LIMIT * 0.95), "DEGRADE_C"),   # 95% 整点
+        (LIMIT - 1, "DEGRADE_C"),
+        (LIMIT, "DEGRADED_RULE_ONLY"),  # 100% 整点，rtnl 超限也停在这一档
+        (LIMIT * 2, "DEGRADED_RULE_ONLY"),
     ],
 )
 def test_tier_state_boundaries(used: int, expected: str) -> None:
@@ -118,7 +118,7 @@ def _row(**overrides: object) -> dict:
         "scenario": "B",
         "period_key": "2026-12-04",
         "token_limit": LIMIT,
-        "tokens_used": 4275,
+        "tokens_used": int(LIMIT * 0.95),  # 95% 整点 → DEGRADE_C
         "state": "DEGRADE_C",
         "version": 3,
     }
@@ -129,7 +129,7 @@ def _row(**overrides: object) -> dict:
 def test_snapshot_derives_ratio_remaining_and_admission() -> None:
     snapshot = build_snapshot(_row())
     assert snapshot.ratio == 0.95
-    assert snapshot.remaining == 225
+    assert snapshot.remaining == LIMIT - int(LIMIT * 0.95)
     assert snapshot.admission() == {"B": "ALLOW", "C": "DEGRADE"}
     payload = snapshot.as_dict()
     assert payload["state"] == "DEGRADE_C"

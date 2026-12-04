@@ -22,7 +22,7 @@ def snapshot(**overrides) -> BudgetSnapshot:
         warehouse="W01",
         scenario="B",
         period_key="2026-12-04",
-        token_limit=4500,
+        token_limit=20000,
         tokens_used=0,
         state="NORMAL",
         version=1,
@@ -151,7 +151,7 @@ async def test_missing_usage_fails_closed_without_charging() -> None:
 
 async def test_degraded_dispatches_rule_only_and_skips_llm() -> None:
     provider = FakeProvider(reply(candidate(), usage={"total_tokens": 10}))
-    budget = FakeBudgetStore(day=snapshot(state="DEGRADED_RULE_ONLY", tokens_used=4500))
+    budget = FakeBudgetStore(day=snapshot(state="DEGRADED_RULE_ONLY", tokens_used=20000))
     with pytest.raises(agent.AdmissionDenied) as info:
         await generate(provider=provider, budget=budget)
     assert info.value.state == "DEGRADED_RULE_ONLY"
@@ -162,7 +162,7 @@ async def test_degraded_dispatches_rule_only_and_skips_llm() -> None:
 async def test_global_month_95_blocks_c_but_not_b() -> None:
     month = snapshot(scope_kind="GLOBAL_MONTH", warehouse="*", scenario="", state="DEGRADE_C")
     provider = FakeProvider(reply(candidate(), usage={"total_tokens": 10}))
-    budget = FakeBudgetStore(day=snapshot(scenario="C", token_limit=4000), month=month)
+    budget = FakeBudgetStore(day=snapshot(scenario="C", token_limit=18000), month=month)
 
     with pytest.raises(agent.AdmissionDenied) as info:
         await generate(provider=provider, budget=budget, scenario="C", global_token_limit=100000)
