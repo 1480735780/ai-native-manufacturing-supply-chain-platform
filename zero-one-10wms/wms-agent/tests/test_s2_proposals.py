@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from app.s2.proposals import (
+    blocker_bucket,
     APPROVAL_ROLES,
     DEDUP_BUCKET_SECONDS,
     LIVE_CONSISTENCY,
@@ -522,3 +523,14 @@ def test_assert_live_ready_still_raises_with_same_codes() -> None:
     with pytest.raises(LiveNotAllowed) as excinfo:
         assert_live_ready(_ready_proposal(manifest_id=None), [])
     assert "MANIFEST_MISSING" in excinfo.value.codes
+
+
+def test_blocker_bucket_collapses_parameterised_codes():
+    assert blocker_bucket("SIGNOFFS_MISSING:s1_ldr") == "SIGNOFFS_MISSING"
+    assert blocker_bucket("EVIDENCE_UNVERIFIED:3") == "EVIDENCE_UNVERIFIED"
+    assert blocker_bucket("STATE_NOT_APPROVED:PENDING_APPROVAL") == "STATE_NOT_APPROVED"
+
+
+def test_blocker_bucket_keeps_aggregate_codes():
+    assert blocker_bucket("MANIFEST_MISSING") == "MANIFEST_MISSING"
+    assert blocker_bucket("BUDGET_DEGRADE") == "BUDGET_DEGRADE"

@@ -45,11 +45,13 @@ from app.s2.proposal_store import (
 )
 from app.s2.proposals import (
     ACTION_CODES,
+    ACTIVE_STATES,
     APPROVAL_KINDS,
     APPROVAL_ROLES,
     PROPOSAL_STATES,
     ROLES_ALLOWED_TO_APPROVE,
     ProposalError,
+    blocker_bucket,
     ProposalKeyError,
     ProposalStateError,
     build_proposal,
@@ -65,6 +67,9 @@ CODE_CONFLICT = 9996
 CODE_FORBIDDEN = 9997
 CODE_UNAVAILABLE = 9998
 CODE_BAD_REQUEST = 9994
+
+# 组合视图允许按场景筛选（与 V024 的 scenario 取值对齐）。
+ACTIVE_SCENARIOS = frozenset({"B", "C"})
 
 _SHA256 = r"^[0-9a-f]{64}$"
 
@@ -430,6 +435,17 @@ async def proposal_readiness(
     except S2ProposalStoreUnavailableError as exc:
         return _unavailable_response(str(exc))
 
+    return _ok(_readiness_payload(proposal, signatures, revision, budget_state, budget_admission))
+
+
+def _readiness_payload(
+    proposal: dict,
+    signatures: list[dict],
+    revision: dict | None,
+    budget_state: str | None,
+    budget_admission: str | None,
+) -> dict:
+    """单条提案的预检结果（详情端点与组合视图共用，避免两处判定漂移）。"""
     evidence_items = list((revision or {}).get("evidence_items") or [])
     blockers = live_blockers(
         proposal,
@@ -439,21 +455,19 @@ async def proposal_readiness(
         budget_state=budget_state,
         now=utcnow(),
     )
-    return _ok(
-        {
-            "ready": not blockers,
-            "blockers": blockers,
-            "proposal": {
-                "proposal_id": proposal.get("proposal_id"),
-                "state": proposal.get("state"),
-                "current_revision": proposal.get("current_revision"),
-                "manifest_id": proposal.get("manifest_id"),
-                "scenario": proposal.get("scenario"),
-                "warehouse": proposal.get("warehouse"),
-            },
-            "budget": {"state": budget_state, "admission": budget_admission},
-        }
-    )
+    return {
+        "ready": not blockers,
+        "blockers": blockers,
+        "proposal": {
+            "proposal_id": proposal.get("proposal_id"),
+            "state": proposal.get("state"),
+            "current_revision": proposal.get("current_revision"),
+            "manifest_id": proposal.get("manifest_id"),
+            "scenario": proposal.get("scenario"),
+            "warehouse": proposal.get("warehouse"),
+        },
+        "budget": {"state": budget_state, "admission": budget_admission},
+    }
 
 
 @router.post("/proposals/{proposal_id}/revisions")
@@ -599,6 +613,99 @@ async def list_budget_guards(
     }
     return _ok({"items": payload, "count": len(payload), "thresholds": thresholds})
 
+
+@router.get("/readiness/summary")
+async def readiness_summary(
+    warehouse: str = Query(default="W01", min_length=1, max_length=32),
+    scenario: str = Query(default="B"),
+    limit: int = Query(default=20, ge=1, le=50),
+    principal: Principal = Depends(require_principal),
+    store: PostgresS2ProposalStore | None = Depends(get_s2_proposal_store),
+    budget_store: PostgresS2BudgetStore | None = Depends(get_s2_budget_store),
+) -> JSONResponse:
+    """审批组合视图（只读）：把活跃提案的放行缺口按桶汇总，回答「今天卡在哪」。
+
+    与单条 `readiness` 用同一个 `_readiness_payload`，避免两处判定漂移。
+    `limit` 是**参与统计的提案上限**，不是分页：组合视图回答的是「当下这批」而非全量历史。
+    """
+    if not _token_roles(principal):
+        return _forbidden("令牌不含任何 S2 审批角色")
+    if scenario not in ACTIVE_SCENARIOS:
+        return _bad_request(f"未知场景: {scenario}")
+    if store is None:
+        return _unavailable_response("S2 提案存储未配置（需要 postgres 后端与 PG DSN）")
+
+    try:
+        collected: dict[str, dict] = {}
+        for state in sorted(ACTIVE_STATES):
+            for proposal in await store.list_proposals(
+                warehouse=warehouse, scenario=scenario, state=state, limit=limit
+            ):
+                collected.setdefault(str(proposal.get("proposal_id")), proposal)
+                if len(collected) >= limit:
+                    break
+            if len(collected) >= limit:
+                break
+
+        budget_state: str | None = None
+        budget_admission: str | None = None
+        if budget_store is not None:
+            buckets = await budget_store.list(
+                warehouse=warehouse,
+                scope_kind="SCENARIO_DAY",
+                period=period_key("SCENARIO_DAY", utcnow()),
+                limit=10,
+            )
+            for snapshot in buckets:
+                if snapshot.scenario == scenario:
+                    budget_state = snapshot.state
+                    budget_admission = snapshot.admission()
+                    break
+
+        counts: dict[str, int] = {}
+        ready = 0
+        stale = 0
+        examples: list[dict] = []
+        for proposal_id, proposal in list(collected.items())[:limit]:
+            signatures = await store.signatures(proposal_id)
+            revision = await store.revision(proposal_id, int(proposal.get("current_revision") or 1))
+            payload = _readiness_payload(
+                proposal, signatures, revision, budget_state, budget_admission
+            )
+            buckets_for_one = sorted({blocker_bucket(b["code"]) for b in payload["blockers"]})
+            if payload["ready"]:
+                ready += 1
+                continue
+            if "EXPIRED" in buckets_for_one:
+                stale += 1
+            for bucket in buckets_for_one:
+                counts[bucket] = counts.get(bucket, 0) + 1
+            if len(examples) < 5:
+                examples.append(
+                    {
+                        "proposal_id": proposal_id,
+                        "state": proposal.get("state"),
+                        "buckets": buckets_for_one,
+                    }
+                )
+    except S2ProposalStoreUnavailableError as exc:
+        return _unavailable_response(str(exc))
+
+    evaluated = len(collected)
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return _ok(
+        {
+            "warehouse": warehouse,
+            "scenario": scenario,
+            "evaluated": evaluated,
+            "ready": ready,
+            "blocked": evaluated - ready,
+            "stale_active": stale,
+            "counts": [{"code": code, "proposals": total} for code, total in ordered],
+            "blocked_examples": examples,
+            "budget": {"state": budget_state, "admission": budget_admission},
+        }
+    )
 
 __all__ = [
     "router",

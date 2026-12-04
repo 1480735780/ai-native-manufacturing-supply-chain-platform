@@ -431,3 +431,12 @@ def build_proposal(
         "expires_at": expires_at,
         "version": 1,
     }
+
+
+def blocker_bucket(code: str) -> str:
+    """把参数化缺口码折成可聚合的桶：``SIGNOFFS_MISSING:s1_ldr`` → ``SIGNOFFS_MISSING``。
+
+    只折叠「冒号之后是实例参数」的族（会签角色、证据下标等）；``BUDGET_DEGRADE``
+    这类本身已经是聚合码的原样保留。组合视图按桶计数，否则每个角色都会各占一列。
+    """
+    return code.split(":", 1)[0]

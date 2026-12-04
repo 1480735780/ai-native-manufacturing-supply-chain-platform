@@ -581,3 +581,50 @@ def test_readiness_requires_s2_role(stores) -> None:
 
     assert response.status_code == 403
     assert response.json()["code"] == 9997
+
+def test_readiness_summary_aggregates_blockers(stores) -> None:
+    client = TestClient(_app(stores, roles=("s1_ops",)))
+    first = _create(client)["proposal_id"]
+    second = _create(client, subject={"mode": "other"})["proposal_id"]
+
+    response = client.get(
+        f"/agent/s2/readiness/summary?warehouse={WAREHOUSE}&scenario={SCENARIO}"
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["evaluated"] == 2, data
+    assert data["ready"] == 0
+    assert data["blocked"] == 2
+    codes = {item["code"] for item in data["counts"]}
+    # 桶必须折叠掉角色/状态参数，否则每个角色各占一列，组合视图就没法看了。
+    assert "SIGNOFFS_MISSING" in codes
+    assert "STATE_NOT_APPROVED" in codes
+    assert not any(":" in code for code in codes)
+    assert all(item["proposals"] >= 1 for item in data["counts"])
+    examples = {item["proposal_id"] for item in data["blocked_examples"]}
+    assert examples == {first, second}
+    assert all(item["buckets"] for item in data["blocked_examples"])
+    # 只读：预检不得推进任何提案。
+    for pid in (first, second):
+        detail = client.get(f"/agent/s2/proposals/{pid}").json()["data"]["proposal"]
+        assert detail["state"] == "PENDING_APPROVAL"
+        assert detail["version"] == 1
+
+
+def test_readiness_summary_rejects_unknown_scenario(stores) -> None:
+    client = TestClient(_app(stores, roles=("s1_ops",)))
+
+    response = client.get(f"/agent/s2/readiness/summary?warehouse={WAREHOUSE}&scenario=A1")
+
+    assert response.status_code == 400, response.text
+    assert response.json()["code"] == 9994
+
+
+def test_readiness_summary_requires_s2_role(stores) -> None:
+    client = TestClient(_app(stores, roles=("insp_read",)))
+
+    response = client.get(f"/agent/s2/readiness/summary?warehouse={WAREHOUSE}&scenario={SCENARIO}")
+
+    assert response.status_code == 403, response.text
+    assert response.json()["code"] == 9997
