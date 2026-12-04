@@ -10,13 +10,17 @@
 |---|---|---|---|---|
 | A1 | 同桶移库动作（灰区→清货） | **已落地（2026-12-02，F-096）**：新增 `LOCATION_MOVE` 复合 op + `LOCATION_MOVE_OUT/IN` 半笔；只搬无占用实物、只换库位；`TRANSFER_IN` 保持专指发运在途 | 该会签项已闭环；残留是"带预留的实物能否换库位"仍按拒绝处理 | `harness/evidence/F-074.md` |
 | A2 | RELEASE 的触发点是否只限「撤销出库通知单」 | 已实现（`removeNoticeH` 前释放 `bin_sta='N'` 行） | 若还有其他删单路径，占用会漏减 | `harness/evidence/F-063.md` |
-| A3 | `TRANSFER_REVERT` 是否要做 | 未实现 | 需要「转移撤销」的账本口径（冲销 vs 反向两笔） | 实施方案 §6.5 |
+| A3 | `TRANSFER_REVERT` 是否要做 | **已签（技术口径，2026-12-04）**：本阶段**不做**，需要时走人工冲正单（一笔冲销），归 M3+；不采用「反向两笔」账本口径 | 已闭环；不再阻塞账本与门禁 | 实施方案 §6.5 |
 | A4 | 渠道映射初版导入阈值（≥95% / UNMAPPED ≤10%） | 门禁工具已就绪；dev 表已于 2026-12-02 建好（F-093）但**规则集 0 行**，四条覆盖率判据无分母 | 需要业务回收并导入规则集（`harness/plans/M2-outbound-01-channel-mapping-rulesheet.md`），否则轴四渠道判定只能吃 `UNKNOWN` | `harness/evidence/F-048.md`、`F-093.md` |
 | A5 | `wm_om_notice_h.channel_code`、`md_goods.unit_cost_ref` 缺列 | 共享表，本仓不 ALTER | 上游渠道轨、货值口径 | `harness/plans/M2-data-source-remediation-tracking.md` |
-| A6 | `md_om_sta_whitelist` 的 4 个业务问题 | 表已建、常量兜底已改为读表 | 需要业务回答「复核完成≡出库确认完成？」等 | `harness/plans/M2-om-sta-whitelist-draft.md` §5 |
+| A6 | `md_om_sta_whitelist` 的 4 个业务问题 | **已签（技术口径，2026-12-04）：采纳方案 A** —— `复核完成` 允许 `DEDUCT`，其余未知/未列状态**默认拒绝**；表已建、常量兜底已改为读表 | 白名单行集仍需业务按方案 A 补录确认（「复核完成≡出库确认完成」这条暂按等价处理），另 3 问不影响本阶段行为 | `harness/plans/M2-om-sta-whitelist-draft.md` §5 |
 | A7 | TBD-1/TBD-3/TBD-4 退出证据 | 未采集 | M2 冻结前置 | 实施方案 §5 |
 | A8 | 7 天影子观察满窗 | 当前 2/7（2026-11-30、12-01） | 需等到 2026-12-06 之后 | `harness/evidence/F-061.md` |
 | A9 | 对账 2 的 `chl_shl` 口径与冻结粒度 | **已按推荐口径收严（2026-12-02，F-095）**：单位换算不一致只出人工修复单 + 摘要告警，**不再冻结整仓**；数量漂移 / 在途漂移 / 守恒违规仍整仓冻结。`chl_shl` 真实含义仍待生产样本 | 误冻风险已消除；是否进一步收紧到储位/批次粒度，等生产样本确认 `chl_shl` 含义后再定 | `harness/evidence/F-095.md` |
+
+> **签署记录（技术口径）**：2026-12-04，由项目负责人拍板确认 A3（本阶段不做 `TRANSFER_REVERT`，走人工冲正单，归 M3+）
+> 与 A6（采纳方案 A：`复核完成` 允许 `DEDUCT`，其余未知默认拒绝）。两项均为仓内可执行的决定，签后即按上表执行；
+> 需要业务补录的只剩 A4 规则集、A5 两列与 A6 白名单行集（不影响本阶段行为）。
 
 ## B. 明文未放行（实现已完成但不得开）
 

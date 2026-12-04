@@ -49,12 +49,16 @@ dev `zo_wms` 实际核对（2026-12-03 17:1x）：`present=11 missing=1`，列�
 | # | 事项 | 现状 | 卡住什么 | 依据 |
 |---|---|---|---|---|
 | B1 | `s2_policy.yaml` 的**数值** | 骨架已建（`version: v0.1.0-draft`）：8 个规范单位、8 条同义词、天/日=1、月=30、年=365 | 品类温层阈值、各渠道 `P_c` / `m` / 周转天数未填，`AcceptancePolicy` 只能吃常量兜底 | `wms-agent/config/s2_policy.yaml`、F-125 |
-| B2 | `wm_up_task` 十态跃迁表 | 代码内有 `canTransitionTo`，**待签** | 状态机改动会连带仓储守卫与用例 | F-115 |
+| B2 | `wm_up_task` 十态跃迁表 | **已签（技术口径，2026-12-04）**：确认 `CREATED → DATA_MISSING/DIRECT_DISPATCH_READY/RESERVED/WAIT_CAPACITY`、`RESERVED → IN_PROGRESS/EXPIRED/CANCELLED`、`IN_PROGRESS → CONFLICT_PENDING/COMPLETED`、`CONFLICT_PENDING → IN_PROGRESS/COMPLETED`，终态无出边；`CREATED` 不得直达 `COMPLETED` | 已闭环；后续改边须同步 `UpTaskStatus` 与真库用例 | F-115 |
 | B3 | B-00 ~ B-07 的**外部配置** | 判定逻辑已冻结（PRD v1.1 §7.1–7.2）并实现；待签的只是数值 | 无签署则灰度判定只能人工 | 见 B1 |
 | B4 | M2 账本 Q1~Q4 终签 + `A5` 两列 | 未签；`wm_om_notice_h.channel_code`、`md_goods.unit_cost_ref` 仍缺 | **`doAccept` 接线前置**：验收决策要读账本余额 | `harness/plans/M2-*.md`、v2.2 §1.2 |
-| B5 | 压台口径「收紧一档」 | 现行：`in_data IS NOT NULL AND out_data IS NULL` 即阻断（比文档的 `[in_data, +∞)` 更严） | M0b 引入预约时间窗时要回退到区间相交 | F-114 证据 §3 |
-| B6 | 待上架净余量以哪一侧为准 | 工具已登记 A（首页）/ B（列表）/ C（S1 账本）三种谓词；建议以 C 为准 | 未签则首页与账本会持续对不上；另建议 `bin_id` 空值显式报错 | F-118、F-120 |
-| B7 | 移库草稿的跃迁表 | `PARTIAL_FAILED → DONE`（重试成功）与 `→ FAILED_FINAL` 的边界是推导 | 直接影响取消/结案语义 | F-129 证据 §3 |
+| B5 | 压台口径「收紧一档」 | **已签（技术口径，2026-12-04）**：过渡期以 `in_data IS NOT NULL AND out_data IS NULL` 即阻断为准（比文档 `[in_data, +∞)` 更严）；`out_data` 非空（办理离场）不受阻断 | M0b 引入预约时间窗时再回退到区间相交，届时需重新签 | F-114 证据 §3 |
+| B6 | 待上架净余量以哪一侧为准 | **已签（技术口径，2026-12-04）**：以 **C 侧（S1 账本口径，`bin_sta IN ('N','I')` + `base_goodscount`）为唯一真相**；A（首页 `bin_sta='N'`）与 B（列表 `<> 'Y' OR IS NULL`）视作展示口径，差异由 `harness/tools/s2_pending_balance.py` 持续观测 | 首页/列表与账本的对不上从此是**已知差异**，不再是口径悬案；`bin_id` 空值仍建议显式报错（待 B4 落地时一并处理） | F-118、F-120 |
+| B7 | 移库草稿的跃迁表 | **已签（技术口径，2026-12-04）**：`PREPARED → DISPATCHED/CANCELLED`、`DISPATCHED → DONE/PARTIAL_FAILED`、`PARTIAL_FAILED → DONE/FAILED_FINAL`，`DONE/CANCELLED/FAILED_FINAL` 无出边；只有 `PREPARED` 可取消 | 已闭环；`PARTIAL_FAILED` 的两条出口由重试结果决定，不再是推导 | F-129 证据 §3 |
+
+> **签署记录（技术口径）**：2026-12-04，由项目负责人拍板确认 B2 / B5 / B6 / B7 四项工程口径；
+> 均为**仓内可实现、无外部依赖**的决定，签后即按上表执行。B1 / B3 / B4 仍待业务与上游，
+> 其中 B3 的数值一旦由业务填表，B1 的 `s2_policy.yaml` 同步生效（`version` 升到 `v0.2.0` 需重签）。
 
 ## C. Python / PostgreSQL 编排层（部分已落地，其余未开工）
 
