@@ -20,6 +20,7 @@ import LogoutDialog from "./components/LogoutDialog.vue";
 
 import AiAssistant from "@/components/ai-assistant/index.vue";
 import S1Drawer from "@/components/s1-drawer/index.vue";
+import S2Drawer from "@/components/s2-drawer/index.vue";
 
 import avatarImage from "@/assets/layoutIcon/avatar2.png";
 import guestImage from "@/assets/layoutIcon/游客.png";
@@ -595,6 +596,8 @@ onMounted(() => {
 	<AiAssistant />
 	<!-- S1 每日巡检 Agent 形态 B 右侧抽屉（默认折叠，F-026） -->
 	<S1Drawer />
+	<!-- S2 上架提案审批右侧抽屉（默认折叠，F-132） -->
+	<S2Drawer />
 </template>
 
 <style scoped>
