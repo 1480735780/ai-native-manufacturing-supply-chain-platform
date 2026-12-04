@@ -89,6 +89,35 @@ def scenario_admission(state: str, scenario: str) -> str:
     return "ALLOW"
 
 
+def global_admission(state: str) -> dict[str, str]:
+    """全局月桶档位对两个场景的准入（B6 签署时的接线备注）。
+
+    PRD §11 只写了「95% 优先降级 C 保 B、100% 全量兜底」，落到全局桶上是：
+    95% 起压 C、B 仍放行；100% 起两个场景都压。全局兜底不区分场景，
+    因为它约束的是整月的总消耗，而场景桶只约束当天的单场景消耗。
+    """
+    if state == "DEGRADED_RULE_ONLY":
+        return {"B": "DEGRADE", "C": "DEGRADE"}
+    if state == "DEGRADE_C":
+        return {"B": "ALLOW", "C": "DEGRADE"}
+    return {"B": "ALLOW", "C": "ALLOW"}
+
+
+def combined_admission(
+    scenario_state: str, global_state: str | None, scenario: str
+) -> str:
+    """场景桶与全局桶取劣：任一为 `DEGRADE` 就拒绝。
+
+    只按场景桶判断会让全局月预算失效；只按全局桶判断会让当天超支的场景继续跑。
+    """
+    result = scenario_admission(scenario_state, scenario)
+    if global_state is not None:
+        global_result = global_admission(global_state)[scenario]
+        if global_result == "DEGRADE":
+            result = "DEGRADE"
+    return result
+
+
 def period_key(scope_kind: str, at: datetime | date) -> str:
     """按作用域生成桶键：场景日 `YYYY-MM-DD`，全局月 `YYYY-MM`。"""
     if scope_kind == "SCENARIO_DAY":
