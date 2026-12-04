@@ -36,12 +36,26 @@ class FakeRunner:
         return []
 
 
-def test_backtick_defect_is_detected():
-    a = mod.scan_backtick()
-    # 存量 P0 缺陷：DownGoodsDAO.cpp:49 缺闭合反引号，审计必须报出来而不是放行
+def test_backtick_defect_is_detected(tmp_path):
+    # 复刻 F-111 登记的历史缺陷行（`bin_id_from=? 缺闭合反引号），审计必须报出来而不是放行。
+    # 用夹具而不是真实仓文件：真实缺陷已在 F-126 修复，若断言「仓库里必须还有缺陷」，
+    # 修好之后用例会反过来失败，逼人删断言。
+    f = tmp_path / "DownGoods.cpp"
+    f.write_text(
+        'UPDATE `wm_to_down_goods` SET `goods_qua`=?, `bin_sta`=?, `bin_id_from=?, `bin_id_to`=?;\n',
+        encoding="utf-8",
+    )
+    a = mod.scan_backtick(f)
     assert a.passed is False
-    assert a.line_no == 49
+    assert a.line_no == 1
     assert a.backtick_count % 2 == 1
+
+
+def test_real_write_port_is_clean_since_f126():
+    # 真实文件必须通过：防止有人把反引号改回去或被别的补丁覆盖。
+    a = mod.scan_backtick()
+    assert a.passed is True, a.detail
+    assert a.backtick_count % 2 == 0
 
 
 def test_backtick_scan_passes_on_clean_file(tmp_path):

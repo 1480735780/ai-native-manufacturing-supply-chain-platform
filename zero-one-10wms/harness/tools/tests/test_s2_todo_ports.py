@@ -133,8 +133,8 @@ def test_declared_sources_point_at_real_predicates():
             assert letter in target, "第 %s 行不含状态值 %s: %s" % (line_text, letter, target)
 
 
-def test_picking_semantics_follow_prd_and_record_java_drift():
-    """PRD B-2 说 `bin_sta='I'` 在 wm_om_qm_i 是「拣货中」；工具按 PRD 登记，Java 首页仍是反的。"""
+def test_picking_semantics_follow_prd_and_java_matches_it():
+    """PRD B-2 是权威：登记按 PRD，且 Java 首页两处 SQL 已与登记一致（drift 必须为空）。"""
     ports = {p["code"]: p for p in mod.PORTS}
     assert ports["PICKING"]["predicate"] == "bin_sta = 'I'"
     assert ports["AWAITING_PICKING"]["predicate"] == "bin_sta = 'N'"
@@ -143,14 +143,16 @@ def test_picking_semantics_follow_prd_and_record_java_drift():
     line = (mod.REPO_ROOT / policy_path).read_text(encoding="utf-8").splitlines()[int(policy_line) - 1]
     assert "拣货中" in line and "bin_sta='I'" in line, "PRD 口径行已漂移: %s" % line
 
-    # Java 首页把两件事做反了：待拣货取 'I'、拣货中取 'N'。这条漂移必须与被修的登记同时存在。
-    def drift_line(code):
-        port = ports[code]
-        path_text, line_text = port["drift"].rsplit(":", 1)
+    # 2026-12-04 已把 WmOmQmIServiceImpl 两处 SQL 改成与 PRD 一致；若哪天代码又漂回去，这条先红。
+    assert not ports["AWAITING_PICKING"].get("drift"), "待拣货仍登记着代码漂移，说明 Java 未修"
+    assert not ports["PICKING"].get("drift"), "拣货中仍登记着代码漂移，说明 Java 未修"
+
+    def source_line(code):
+        path_text, line_text = ports[code]["source"].rsplit(":", 1)
         return (mod.REPO_ROOT / path_text).read_text(encoding="utf-8").splitlines()[int(line_text) - 1]
 
-    assert 'eq("bin_sta","I")' in drift_line("AWAITING_PICKING").replace(" ", "")
-    assert 'eq("bin_sta","N")' in drift_line("PICKING").replace(" ", "")
+    assert 'eq("bin_sta","N")' in source_line("AWAITING_PICKING").replace(" ", "")
+    assert 'eq("bin_sta","I")' in source_line("PICKING").replace(" ", "")
 
 
 def test_declared_ledger_source_points_at_row_count():

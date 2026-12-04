@@ -62,15 +62,15 @@ dev `zo_wms` 实际核对（2026-12-03 17:1x）：`present=11 missing=1`，列�
 
 ### B6 附：`bin_sta` 字母口径校正（2026-12-04）
 
-`wm_om_qm_i.bin_sta` 存在两套互相矛盾的含义，本表按 **PRD** 为准：
+`wm_om_qm_i.bin_sta` 曾有两套互相矛盾的含义（PRD 与 Java 首页相反），2026-12-04 已按 PRD 修正代码：
 
 | 含义 | PRD B-2 / §10.4 | Java 首页实现 |
 | :--- | :--- | :--- |
-| 待拣货（有单未拣） | `bin_sta = 'N'` | `bin_sta = 'I'`（`WmOmQmIServiceImpl.java:40`） |
-| 拣货中（扫码中） | `bin_sta = 'I'` | `bin_sta = 'N'`（`WmOmQmIServiceImpl.java:76`） |
+| 待拣货（有单未拣） | `bin_sta = 'N'` | `bin_sta = 'N'`（`WmOmQmIServiceImpl.java:42`，2026-12-04 由 `I` 改正） |
+| 拣货中（扫码中） | `bin_sta = 'I'` | `bin_sta = 'I'`（`WmOmQmIServiceImpl.java:80`，2026-12-04 由 `N` 改正） |
 
-`harness/tools/s2_todo_ports.py` 已按 PRD 对调登记，并用 `drift` 字段钉住相反的 Java 行号、锚点用例防回退。
-Java 首页实现是**待改项**，不属本期签署范围；若业务最终签成「按现有代码」，需同时改工具登记、本表与首页 SQL 三处。
+`harness/tools/s2_todo_ports.py` 的 `drift` 已清空（该字段保留给日后再次漂移），用例同时钉住「登记=PRD」与「代码行=登记」。
+历史缓存由 `GOODS_AWAITING_PICKING` / `GOODS_PICKING_IN_PROGRESS` 两个 Redis 键承载，TTL 仅 1~10 分钟，无需手工清理。
 
 ## C. Python / PostgreSQL 编排层（部分已落地，其余未开工）
 

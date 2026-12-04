@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "updated_at": "2026-12-04",
-  "next_candidate": "F-133",
+  "next_candidate": "F-136",
   "features": [
     {"id":"F-001","area":"harness","title":"建立可执行的初始化、状态与验证入口","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-001.md"},
     {"id":"F-006","area":"ai-agent","title":"wms-agent Python 服务骨架与 /agent/health 健康检查","status":"passing","verification_level":"e2e_pass","adr_refs":["ADR-001","ADR-013","ADR-015"],"evidence_file":"harness/evidence/F-006.md"},
@@ -136,6 +136,7 @@
     {"id":"F-132","area":"ai-agent","title":"S2 提案审批前端抽屉与通用抽屉壳","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-132.md","verification":"vitest 定向 17 passed，全量 150/160（失败数同基线）；pnpm build 40s；…","notes":"只做用户可见界面；批准只到 APPROVED，不放行执行/live；纯会签角色只见会签、owner 才见批准与驳回；无真实浏览器 e2e 与真实数据，故 unit_pass"},
     {"id":"F-133","area":"ai-agent","title":"S2 预算三级熔断桶（V027）与只读端点","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-133.md"},
     {"id":"F-134","area":"S2 智能上架 Agent","title":"影子态提案生成：真实 LLM → 真实 Token 记账 → V025 提案","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-134.md","notes":"真实 LLM 生成 SUBOPTIMAL_ZONE_PUTAWAY 并落 PENDING_APPROVAL 提案；5889 tokens 实测把 W01/B 当日桶打到 DEGRADED_RULE_ONLY（推理 token 4351，PRD 4500/日 口径偏小，待签署）"},
-    {"id":"F-135","area":"S2 智能上架 Agent","title":"预算口径重基：按 total_tokens 全量计费，场景日初值上调至 20k/18k","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-135.md","notes":"采纳方案 B：不剔除 reasoning_tokens，改为上调初值；PRD §11 加修订 r1 与口径注；旧桶保留建桶时上限，换桶或改行才生效"}
+    {"id":"F-135","area":"S2 智能上架 Agent","title":"预算口径重基：按 total_tokens 全量计费，场景日初值上调至 20k/18k","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-135.md","notes":"采纳方案 B：不剔除 reasoning_tokens，改为上调初值；PRD §11 加修订 r1 与口径注；旧桶保留建桶时上限，换桶或改行才生效"},
+    {"id":"F-136","area":"S2 智能上架 Agent","title":"首页待拣货/拣货中 bin_sta 按 PRD 对齐并清空 drift","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-136.md","notes":"WmOmQmIServiceImpl 两处谓词对调（N=待拣货、I=拣货中）；工具 drift 清空、source 行号 42/80；服务实测 74.0/45.0 与登记一致；未过网关/前端"}
   ]
 }

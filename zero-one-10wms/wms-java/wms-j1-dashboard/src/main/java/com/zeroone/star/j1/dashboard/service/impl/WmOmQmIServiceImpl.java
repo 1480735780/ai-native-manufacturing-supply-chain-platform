@@ -37,7 +37,9 @@ public class WmOmQmIServiceImpl extends ServiceImpl<WmOmQmIMapper, WmOmQmI> impl
         goodsPendingVO.setGoodsNumber(goodsNumber);
         if (goodsNumber == null){
             QueryWrapper<WmOmQmI> queryWrapper = new QueryWrapper<>();
-            queryWrapper.select("qm_ok_quat").eq("bin_sta","I");
+            // PRD v1.1 B-2 / §10.4：wm_om_qm_i.bin_sta = 'N' 是「有单未拣（待拣货）」。
+            // 2026-12-04 修正：本行原写 'I'，与 PRD 相反（F-111 口径校正）。
+            queryWrapper.select("qm_ok_quat").eq("bin_sta","N");
             List< WmOmQmI> wmOmQmIList = baseMapper.selectList(queryWrapper);
             if (wmOmQmIList== null){
                 throw new RuntimeException("待拣货的货物数量查询失败");
@@ -73,7 +75,9 @@ public class WmOmQmIServiceImpl extends ServiceImpl<WmOmQmIMapper, WmOmQmI> impl
         goodsPendingVO.setGoodsNumber(goodsNumber);
         if (goodsNumber == null){
             QueryWrapper<WmOmQmI> queryWrapper = new QueryWrapper<>();
-            queryWrapper.select("qm_ok_quat").eq("bin_sta","N");
+            // PRD v1.1 B-2 / §10.4：wm_om_qm_i.bin_sta = 'I' 是「扫码拣货中」。
+            // 2026-12-04 修正：本行原写 'N'，与 PRD 相反（F-111 口径校正）。
+            queryWrapper.select("qm_ok_quat").eq("bin_sta","I");
             List< WmOmQmI> wmOmQmIList = baseMapper.selectList(queryWrapper);
             if (wmOmQmIList== null){
                 throw new RuntimeException("拣货中的货物数量查询失败");

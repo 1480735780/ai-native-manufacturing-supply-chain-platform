@@ -25,7 +25,7 @@ F-118 登记了「待上架」的三处谓词；本工具补齐剩下三个待�
     wm_om_qm_i : PRD B-2 / §10.4 → N=有单未拣（待拣货）、I=拣货中
                  Java 首页实现   → I=待拣货（:40）、N=拣货中（:76），与 PRD 相反
 
-本工具**按 PRD 登记**（待拣货='N'、拣货中='I'），并把与它相反的 Java 行号放进 `drift` 字段；
+本工具**按 PRD 登记**（待拣货='N'、拣货中='I'）；2026-12-04 已把 Java 首页两处 SQL 改成一致，`drift` 字段保留给「日后再次漂移」的情况（非空即代表代码与登记不符）；
 真值以业务签署为准，改签署就同时改这里与 `s2-open-signoffs.md` 的 B6，别只改一处。
 
 用法
@@ -79,18 +79,14 @@ PORTS: Tuple[Dict[str, str], ...] = (
     {
         "code": "AWAITING_PICKING",
         # PRD v1.1 §10.4：N = 有单未拣（待拣货）；I = 扫码拣货中。
-        # 注意：Java 首页实现与 PRD 相反（WmOmQmIServiceImpl.java:40 用 I 当待拣货、:76 用 N 当拣货中），
-        # 本工具按 PRD 口径登记，该冲突已记入 s2-open-signoffs.md B6。
+        # 2026-12-04 起 Java 首页 WmOmQmIServiceImpl.java:42 已改为 N，登记与代码一致（无 drift）。
         "label": "待拣货",
         "table": "wm_om_qm_i",
         "predicate": "bin_sta = 'N'",
         "column": "qm_ok_quat",
         "unit": "件",
         "source": "wms-java/wms-j1-dashboard/src/main/java/com/zeroone/star/j1/dashboard/"
-                  "service/impl/WmOmQmIServiceImpl.java:40",
-        # 代码行与本登记相反（:40 用 'I' 当待拣货），真值待业务签署。
-        "drift": "wms-java/wms-j1-dashboard/src/main/java/com/zeroone/star/j1/dashboard/"
-                 "service/impl/WmOmQmIServiceImpl.java:40",
+                  "service/impl/WmOmQmIServiceImpl.java:42",
         "policy": "wms-agent/docs/业务分析/S2_入库预约与智能上架Agent_PRD_v1.1.md:109",
     },
     {
@@ -101,9 +97,7 @@ PORTS: Tuple[Dict[str, str], ...] = (
         "column": "qm_ok_quat",
         "unit": "件",
         "source": "wms-java/wms-j1-dashboard/src/main/java/com/zeroone/star/j1/dashboard/"
-                  "service/impl/WmOmQmIServiceImpl.java:76",
-        "drift": "wms-java/wms-j1-dashboard/src/main/java/com/zeroone/star/j1/dashboard/"
-                 "service/impl/WmOmQmIServiceImpl.java:76",
+                  "service/impl/WmOmQmIServiceImpl.java:80",
         "policy": "wms-agent/docs/业务分析/S2_入库预约与智能上架Agent_PRD_v1.1.md:109",
     },
 )
@@ -299,7 +293,7 @@ def render(report: PortReport) -> str:
         LEDGER["label"], LEDGER["table"], LEDGER["column"], LEDGER["predicate"], LEDGER["source"]))
     lines.append("  行数口径同predicate、不同单位: %s" % ROW_COUNT_SOURCE)
     lines.append("  注意 bin_sta 字母跨表不同义：wm_in_qm_i N=待上架 / wm_om_qm_i 按 PRD N=待拣货、I=拣货中"
-                 "（Java 首页实现与 PRD 相反，见 s2-open-signoffs.md B6）")
+                 "（Java 首页自 2026-12-04 已对齐，见 s2-open-signoffs.md B6）")
 
     if report.skipped_db:
         lines.append("")
