@@ -7,6 +7,7 @@ import { useUserStore } from "stores/user";
 import {
 	allowedActions,
 	getProposal,
+	getReadiness,
 	listManifests,
 	listProposals,
 	normalizeS2Error,
@@ -19,6 +20,7 @@ import {
 	type S2ApprovalRole,
 	type S2Manifest,
 	type S2Proposal,
+	type S2Readiness,
 	type S2Signature,
 	type S2SignatureKind,
 } from "apis/s2-proposals";
@@ -49,6 +51,7 @@ const proposals = ref<S2Proposal[]>([]);
 const selectedId = ref<string | null>(null);
 const detail = ref<S2Proposal | null>(null);
 const signatures = ref<S2Signature[]>([]);
+const readiness = ref<S2Readiness | null>(null);
 const manifests = ref<S2Manifest[]>([]);
 
 const role = computed<S2ApprovalRole | null>(() => primaryS2Role(getUser.value?.roles as string[] | undefined));
@@ -114,10 +117,13 @@ async function selectProposal(proposalId: string) {
 		const payload = await getProposal(proposalId);
 		detail.value = payload.proposal;
 		signatures.value = payload.signatures;
+		// 预检是只读旁路：拿不到就退化成「未取到」，不能挡住详情与签章。
+		readiness.value = await getReadiness(proposalId).catch(() => null);
 	} catch (cause) {
 		error.value = normalizeS2Error(cause).message;
 		detail.value = null;
 		signatures.value = [];
+		readiness.value = null;
 	} finally {
 		detailLoading.value = false;
 	}
@@ -185,6 +191,7 @@ watch(visible, (next) => {
 onBeforeUnmount(() => {
 	proposals.value = [];
 	detail.value = null;
+	readiness.value = null;
 });
 
 defineExpose({ loadList, selectProposal, submit });
@@ -247,6 +254,27 @@ defineExpose({ loadList, selectProposal, submit });
 						<dt>证据 Manifest</dt>
 						<dd>{{ detail.manifest_id ?? "未绑定（live 前必须绑定）" }}</dd>
 					</dl>
+
+					<h4 class="s2-drawer__section">放行预检（live）</h4>
+					<template v-if="readiness">
+						<p class="s2-drawer__readiness">
+							<el-tag v-if="readiness.ready" type="success" size="small" effect="plain">
+								静态条件已齐（执行仍由后端闸门放行）
+							</el-tag>
+							<el-tag v-else type="warning" size="small" effect="plain">
+								还差 {{ readiness.blockers.length }} 项
+							</el-tag>
+							<span v-if="readiness.budget?.state" class="s2-drawer__hint">
+								预算 {{ readiness.budget.state }} · 准入 {{ readiness.budget.admission ?? "-" }}
+							</span>
+						</p>
+						<ul v-if="readiness.blockers.length" class="s2-drawer__blockers">
+							<li v-for="blocker in readiness.blockers" :key="blocker.code">
+								<code>{{ blocker.code }}</code> {{ blocker.message }}
+							</li>
+						</ul>
+					</template>
+					<el-empty v-else :image-size="40" description="未取到预检结果（不影响审批）" />
 
 					<h4 class="s2-drawer__section">签章历史（{{ signatures.length }}）</h4>
 					<el-empty v-if="signatures.length === 0" :image-size="48" description="尚无签章" />
@@ -357,6 +385,25 @@ defineExpose({ loadList, selectProposal, submit });
 	margin: 0;
 	color: #303133;
 	word-break: break-all;
+}
+
+.s2-drawer__readiness {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 6px;
+}
+
+.s2-drawer__blockers {
+	margin: 0;
+	padding-left: 16px;
+	font-size: 12px;
+	color: #b88230;
+	line-height: 1.9;
+}
+
+.s2-drawer__blockers code {
+	color: #303133;
 }
 
 .s2-drawer__signatures,

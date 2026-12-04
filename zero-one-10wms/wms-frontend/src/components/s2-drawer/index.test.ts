@@ -3,8 +3,9 @@ import ElementPlus from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getProposal, listManifests, listProposals, signProposal } = vi.hoisted(() => ({
+const { getProposal, getReadiness, listManifests, listProposals, signProposal } = vi.hoisted(() => ({
 	getProposal: vi.fn(),
+	getReadiness: vi.fn(),
 	listManifests: vi.fn(),
 	listProposals: vi.fn(),
 	signProposal: vi.fn(),
@@ -15,6 +16,7 @@ vi.mock("apis/s2-proposals", async (importOriginal) => {
 	return {
 		...actual,
 		getProposal: (...args: unknown[]) => getProposal(...args),
+		getReadiness: (...args: unknown[]) => getReadiness(...args),
 		listManifests: (...args: unknown[]) => listManifests(...args),
 		listProposals: (...args: unknown[]) => listProposals(...args),
 		signProposal: (...args: unknown[]) => signProposal(...args),
@@ -64,12 +66,26 @@ describe("S2 上架提案审批抽屉", () => {
 		setActivePinia(createPinia());
 		localStorage.clear();
 		getProposal.mockReset();
+	getReadiness.mockReset();
 		listManifests.mockReset();
 		listProposals.mockReset();
 		signProposal.mockReset();
 		listProposals.mockResolvedValue({ items: [makeProposal()], count: 1 });
 		listManifests.mockResolvedValue({ items: [], count: 0 });
 		getProposal.mockResolvedValue({ proposal: makeProposal(), signatures: [] });
+	getReadiness.mockResolvedValue({
+		ready: false,
+		blockers: [{ code: "MANIFEST_MISSING", message: "提案未绑定证据 Manifest" }],
+		proposal: {
+			proposal_id: "p2-drawer-1",
+			state: "PENDING_APPROVAL",
+			current_revision: 1,
+			manifest_id: null,
+			scenario: "B",
+			warehouse: "W01",
+		},
+		budget: { state: "NORMAL", admission: "ALLOW" },
+	});
 	});
 
 	it("默认折叠，只露出触发器", () => {
@@ -182,4 +198,27 @@ describe("S2 上架提案审批抽屉", () => {
 		);
 		expect(listProposals).toHaveBeenCalledTimes(2);
 	});
+	it("详情里展示放行预检与缺口清单", async () => {
+		setRoles(["s1_ops"]);
+		const wrapper = mountDrawer();
+		await openDrawer(wrapper);
+
+		expect(getReadiness).toHaveBeenCalledWith("p2-drawer-1");
+		const rendered = wrapper.text();
+		expect(rendered).toContain("放行预检（live）");
+		expect(rendered).toContain("还差 1 项");
+		expect(rendered).toContain("MANIFEST_MISSING");
+		expect(rendered).toContain("预算 NORMAL");
+	});
+
+	it("预检未取到时退回占位且仍可审批", async () => {
+		setRoles(["s1_ops"]);
+		getReadiness.mockRejectedValue(new AgentError("boom", 503));
+		const wrapper = mountDrawer();
+		await openDrawer(wrapper);
+
+		expect(wrapper.text()).toContain("未取到预检结果");
+		expect(wrapper.text()).toContain("驳回");
+	});
+
 });

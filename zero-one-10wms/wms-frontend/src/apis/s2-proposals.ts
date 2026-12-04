@@ -294,6 +294,42 @@ export async function listManifests(params: {
 	}
 }
 
+export interface S2ReadinessBlocker {
+	code: string;
+	message: string;
+}
+
+export interface S2Readiness {
+	ready: boolean;
+	blockers: S2ReadinessBlocker[];
+	proposal: {
+		proposal_id: string;
+		state: string | null;
+		current_revision: number | null;
+		manifest_id: string | null;
+		scenario: string | null;
+		warehouse: string | null;
+	};
+	budget: { state: string | null; admission: string | null };
+}
+
+/**
+ * live 放行预检（只读）：回答「还差什么」，不改任何状态。
+ *
+ * 注意：`ready === true` 只是说静态条件齐了，**不代表可以执行**——真正的
+ * 放行闸门在服务端 `assert_live_ready` 与 Java 侧的 `decision_status`。
+ */
+export async function getReadiness(proposalId: string): Promise<S2Readiness> {
+	try {
+		const response = await agentHttp.get<AgentEnvelope<S2Readiness>>(
+			`/agent/s2/proposals/${encodeURIComponent(proposalId)}/readiness`,
+		);
+		return unwrap(response.data, "S2 放行预检");
+	} catch (error) {
+		throw normalizeS2Error(error);
+	}
+}
+
 export async function signProposal(
 	proposalId: string,
 	body: {

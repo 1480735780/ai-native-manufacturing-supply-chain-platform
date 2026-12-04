@@ -139,6 +139,6 @@
     {"id":"F-135","area":"S2 智能上架 Agent","title":"预算口径重基：按 total_tokens 全量计费，场景日初值上调至 20k/18k","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-135.md","notes":"方案 B：不剔除 reasoning_tokens，上调初值；PRD §11 加 r1；旧桶保留建桶时上限"},
     {"id":"F-136","area":"S2 智能上架 Agent","title":"首页待拣货/拣货中 bin_sta 按 PRD 对齐并清空 drift","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-136.md"},
     {"id":"F-137","area":"S2 智能上架 Agent","title":"预算三级熔断真实链路：80/95/100 落档与调用前拦截","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-137.md"},
-    {"id":"F-138","area":"S2 智能上架 Agent","title":"live 放行预检：结构化缺口清单与只读端点","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-138.md"}
+    {"id":"F-138","area":"S2 智能上架 Agent","title":"live 放行预检：结构化缺口清单与只读端点","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-138.md","notes":"抽屉详情已渲染 7 条真实缺口（浏览器 e2e）"}
   ]
 }
