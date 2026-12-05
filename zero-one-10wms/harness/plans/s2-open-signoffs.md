@@ -4,6 +4,7 @@
 > 实现细节与验证记录在 `harness/evidence/F-1xx.md`，状态在 `feature_list.json`。
 > 原则：能由实现自行判断的不进本表；进本表的一律**不得由代码单方面「解决」**。
 > 本文档对应的设计基线是 `S2_入库预约与智能上架Agent_代码实施设计文档_v2.2.md`（2026-12-03 刷新编号）。
+> **放开 live 的四道闸门与逐条验收命令见 `harness/plans/s2-m2-unblock-checklist.md`**（会签 → 数据源落地 → Java 写端点 → 灰度判据）。
 
 ## A. 已 code-complete：Java / MySQL `zo_wms` 侧（F-111 ~ F-129）
 
