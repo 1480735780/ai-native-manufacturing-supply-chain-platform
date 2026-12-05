@@ -438,5 +438,9 @@ def blocker_bucket(code: str) -> str:
 
     只折叠「冒号之后是实例参数」的族（会签角色、证据下标等）；``BUDGET_DEGRADE``
     这类本身已经是聚合码的原样保留。组合视图按桶计数，否则每个角色都会各占一列。
+    预算缺口后面的「（桶档位 X）」只是展示后缀，同样折掉——档位不同不该拆成两个桶。
     """
-    return code.split(":", 1)[0]
+    head = code.split(":", 1)[0]
+    if head.startswith("BUDGET_") and "（" in head:
+        head = head.split("（", 1)[0]
+    return head

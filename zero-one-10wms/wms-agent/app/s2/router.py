@@ -429,7 +429,8 @@ async def proposal_readiness(
             for snapshot in buckets:
                 if snapshot.scenario == proposal.get("scenario"):
                     budget_state = snapshot.state
-                    budget_admission = snapshot.admission()
+                    # admission() 是 {B, C} 两个场景的字典；预检只认本场景的 ALLOW / DEGRADE。
+                    budget_admission = snapshot.admission().get(snapshot.scenario)
                     break
 
     except S2ProposalStoreUnavailableError as exc:
@@ -659,7 +660,8 @@ async def readiness_summary(
             for snapshot in buckets:
                 if snapshot.scenario == scenario:
                     budget_state = snapshot.state
-                    budget_admission = snapshot.admission()
+                    # 同单条预检：只取本场景的 ALLOW / DEGRADE。传整本字典会让预检恒判「不等于 ALLOW」。
+                    budget_admission = snapshot.admission().get(scenario)
                     break
 
         counts: dict[str, int] = {}

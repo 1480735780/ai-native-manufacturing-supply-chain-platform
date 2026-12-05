@@ -593,6 +593,14 @@ def test_readiness_summary_aggregates_blockers(stores) -> None:
 
     assert response.status_code == 200, response.text
     data = response.json()["data"]
+    # 契约形状：前端就绪页（F-142）按这组键渲染；键名或类型一变，页面就会整块渲染错。
+    assert set(data) == {
+        "warehouse", "scenario", "evaluated", "ready", "blocked", "stale_active",
+        "counts", "blocked_examples", "budget",
+    }
+    assert all(set(item) == {"code", "proposals"} for item in data["counts"])
+    assert all(set(item) == {"proposal_id", "state", "buckets"} for item in data["blocked_examples"])
+    assert data["budget"] == {"state": None, "admission": None}
     assert data["evaluated"] == 2, data
     assert data["ready"] == 0
     assert data["blocked"] == 2
@@ -628,3 +636,92 @@ def test_readiness_summary_requires_s2_role(stores) -> None:
 
     assert response.status_code == 403, response.text
     assert response.json()["code"] == 9997
+
+
+def _drop_today_budget(dsn: str) -> None:
+    """删掉测试仓库的当日场景桶；用例前后各跑一次，免得上次中断留下的桶影响其它预检用例。"""
+    from app.s2.budget import guard_id_for, period_key, utcnow
+
+    guard_id = guard_id_for("SCENARIO_DAY", WAREHOUSE, SCENARIO, period_key("SCENARIO_DAY", utcnow()))
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM wms_agent.agent_s2_budget_guard WHERE guard_id = %s", (guard_id,))
+
+
+def _client_with_real_budget(dsn: str) -> TestClient:
+    """预检端点挂上真实的预算存储（V027），其余 store 与鉴权覆盖同其它用例。"""
+    from app.s2.budget_store import PostgresS2BudgetStore
+
+    app = _app((PostgresS2ManifestStore(dsn), PostgresS2ProposalStore(dsn)), ("s1_ops",))
+    app.state.s2_budget_store = PostgresS2BudgetStore(dsn)
+    return TestClient(app)
+
+
+def test_readiness_open_bucket_at_allow_tier_adds_no_budget_blocker(dsn: str) -> None:
+    """回归：两处预检路由曾把 {B, C} 两场景的准入字典整本传给按字符串判断的 `live_blockers`。
+
+    后果是只要当天开过桶——哪怕档位 NORMAL、准入全是 ALLOW——B 场景提案也全部被判
+    「预算不放行」，组合视图里还会多出 ``BUDGET_{'B'`` 这种无法聚合的畸形桶。
+    """
+    import asyncio
+
+    from app.s2.budget import utcnow
+
+    _drop_today_budget(dsn)
+    try:
+        from app.s2.budget_store import PostgresS2BudgetStore
+
+        budget = PostgresS2BudgetStore(dsn)
+        snapshot = asyncio.run(budget.ensure("SCENARIO_DAY", WAREHOUSE, SCENARIO, utcnow())).snapshot
+        snapshot = asyncio.run(budget.consume(snapshot.guard_id, 500))
+        assert snapshot.state == "NORMAL"
+
+        client = _client_with_real_budget(dsn)
+        proposal_id = _create(client)["proposal_id"]
+
+        summary = client.get(f"/agent/s2/readiness/summary?warehouse={WAREHOUSE}&scenario={SCENARIO}")
+        assert summary.status_code == 200, summary.text
+        data = summary.json()["data"]
+        assert data["budget"] == {"state": "NORMAL", "admission": "ALLOW"}
+        assert not any(str(item["code"]).startswith("BUDGET_") for item in data["counts"]), data["counts"]
+
+        detail = client.get(f"/agent/s2/proposals/{proposal_id}/readiness")
+        assert detail.status_code == 200, detail.text
+        payload = detail.json()["data"]
+        assert payload["budget"] == {"state": "NORMAL", "admission": "ALLOW"}
+        assert not any(str(item["code"]).startswith("BUDGET_") for item in payload["blockers"]), payload["blockers"]
+    finally:
+        _drop_today_budget(dsn)
+
+
+def test_readiness_open_bucket_at_exhausted_tier_lands_clean_budget_degrade_bucket(dsn: str) -> None:
+    """打满后缺口码必须是可以按桶聚合的 `BUDGET_DEGRADE…`，不能把准入字典拼进桶名。"""
+    import asyncio
+
+    from app.s2.budget import utcnow
+    from app.s2.budget_store import PostgresS2BudgetStore
+
+    _drop_today_budget(dsn)
+    try:
+        budget = PostgresS2BudgetStore(dsn)
+        snapshot = asyncio.run(budget.ensure("SCENARIO_DAY", WAREHOUSE, SCENARIO, utcnow())).snapshot
+        snapshot = asyncio.run(budget.consume(snapshot.guard_id, snapshot.token_limit))
+        assert snapshot.state == "DEGRADED_RULE_ONLY"
+
+        client = _client_with_real_budget(dsn)
+        proposal_id = _create(client)["proposal_id"]
+
+        summary = client.get(f"/agent/s2/readiness/summary?warehouse={WAREHOUSE}&scenario={SCENARIO}")
+        assert summary.status_code == 200, summary.text
+        data = summary.json()["data"]
+        assert data["budget"] == {"state": "DEGRADED_RULE_ONLY", "admission": "DEGRADE"}
+        budget_counts = [item for item in data["counts"] if item["code"] == "BUDGET_DEGRADE"]
+        assert budget_counts == [{"code": "BUDGET_DEGRADE", "proposals": data["evaluated"]}], data["counts"]
+        assert all("BUDGET_DEGRADE" in item["buckets"] for item in data["blocked_examples"])
+        assert not any("{" in str(item["code"]) for item in data["counts"])
+
+        detail = client.get(f"/agent/s2/proposals/{proposal_id}/readiness")
+        assert detail.status_code == 200, detail.text
+        codes = [item["code"] for item in detail.json()["data"]["blockers"] if str(item["code"]).startswith("BUDGET_")]
+        assert codes == ["BUDGET_DEGRADE（桶档位 DEGRADED_RULE_ONLY）"]
+    finally:
+        _drop_today_budget(dsn)

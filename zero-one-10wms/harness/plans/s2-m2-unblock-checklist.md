@@ -2,7 +2,7 @@
 
 > 用途：把「S2 什么时候能放开 live」变成一张能逐条打勾的单子，每条都有**命令**和**期望输出**，不靠记忆与口头结论。
 > 关联：`harness/plans/s2-open-signoffs.md`（B 区会签）、`harness/plans/M2-data-source-remediation-tracking.md`（数据源台账）、`harness/plans/s2-acceptance-write-contract.md`（写入契约）、PRD v1.1 §12–§13。
-> 快照日期：2026-12-05（网络中断，运行时命令均未能复跑，状态取自文档与既有证据）
+> 快照日期：2026-12-05 晚（虚拟机在线：G2 五个判据命令与 G4-1 的判据 SQL 均已实跑，结果就地记在各条下方；G1 未变，G3 记数据层进度）
 
 ---
 
@@ -13,8 +13,8 @@
 | 闸门 | 内容 | 当前状态 |
 |---|---|---|
 | G1 | 会签：B1 数值 / B3 外部配置 / B4（M2 账本 + 两列） | 🔴 未签 |
-| G2 | 数据源落地：两列补齐、账本表进真库、PG 服务库就绪 | 🔴 未闭环（两列缺、账本表缺、服务库可连） |
-| G3 | Java 侧 S2 写端点接 `doAccept`（V026） | 🔴 未开工 |
+| G2 | 数据源落地：两列补齐、账本表进真库、PG 服务库就绪 | 🔴 未闭环（两列仍缺、渠道映射 0 行；账本表已落 dev `zo_wms`、PG 服务库迁移齐） |
+| G3 | Java 侧 S2 写端点接 `doAccept`（V026） | 🟡 数据层已落地（提交 `d477e20`，13 例真库 IT 全绿）；HTTP 端点与 `doAccept` 服务方法未开工，闸门整体未过 |
 | G4 | 灰度与 live 判据：影子 4 周 + 真实数据反事实对照 + 7 项指标 | 🔴 未开始计时 |
 
 **为什么不能跳**：G3 写不进去是显性失败（可以修）；G1/G2 没做却「假装能跑」，系统会把缺列当 `UNKNOWN`、把无知价当 0，**不报错**——这是 M2 台账里写明的「本阶段最大的误判风险」。G4 不做就 live，等于拿合成数据证明 Agent 有增益。
@@ -65,6 +65,8 @@ python harness\tools\channel_mapping_gate.py
 # 期望：upstream.r4.channel_code 由 BLOCKED → PASS，退出码 0
 ```
 
+**2026-12-05 实跑**：结论 **BLOCKED**（退出码 2）——`s1_channel_mapping` 表存在、7 列齐，但 0 行，四条覆盖率判据无分母；`wm_om_notice_h.channel_code` 探测为**不存在**（表 35 列）。
+
 **不得做的事**：用 `store_code`/`om_plat_no` 猜渠道。猜错会让渠道规则命中错误渠道，且只在生产暴露。
 
 ### G2-2 `md_goods.unit_cost_ref`
@@ -80,12 +82,14 @@ python harness\tools\s1_a5_value_column_gate.py
 # 期望：结论 PASS，退出码 0；当前是 BLOCKED（列不存在）
 ```
 
+**2026-12-05 实跑**：结论 **BLOCKED**（退出码 2）——`a5.column.present`：`md_goods.unit_cost_ref` 仍不存在（表 54 列）。
+
 **过渡观察**：`--min-fill 0.95` 可看过半程状态，但**非 100% 时冻结判定不得引用该列**。
 
 ### G2-3 账本表进真库（R7）
 
-- [ ] `s1_stock_lot_balance`、`s1_stock_reservation_ledger`、幂等/执行表在 `zo_wms` 真实存在
-- [ ] 5 个 `migrate_s1_*.sql` 全部执行成功
+- [x] `s1_stock_lot_balance`、`s1_stock_reservation_ledger`、幂等/执行表在 `zo_wms` 真实存在 —— 2026-12-05 实测（dev `zo_wms`）：两张账本表存在、各 0 行；`s1_deploy_checklist.py` 判定 mysql 侧 **7/7 个迁移件已落地**
+- [x] `migrate_s1_*.sql` 全部执行成功 —— 同上 7/7（原文写「5 个」，清单已不止 5 个）；pg（`ragent`）侧 9/9
 
 **判据**：
 
@@ -94,9 +98,13 @@ python harness\tools\s1_deploy_checklist.py      # 待执行清单应为空
 python harness\tools\smoke_m2_ddl.py             # 一次性 schema 内 3 张表结构断言全绿
 ```
 
+**2026-12-05 实跑**：
+- `s1_deploy_checklist.py` → 退出码 0，「全部迁移件已落地」。
+- `smoke_m2_ddl.py` → **33 PASS / 1 FAIL，退出码 1**。唯一的 FAIL 是工具自己的前置断言「冒烟前 `zo_wms` 中不存在三张账本表」（`smoke_m2_ddl.py:222`）——它写于账本表落库之前，如今 dev 已落，前置自然不成立；临时 schema 内的结构断言全部通过，临时 schema 已销毁，`zo_wms` 未被触碰。**工具前置需要改**（应改成「冒烟前后 `zo_wms` 表清单一致」，结尾本来就有这条断言），本轮未改。
+
 ### G2-4 PG 服务库（R8）
 
-- [ ] 服务 DSN 指向的库存在，且 `V001~V027` 全部就绪
+- [x] 服务 DSN 指向的库存在，且 `V001~V027` 全部就绪 —— 2026-12-05 实测：`s1_pg_schema_preflight.py` → **READY（30/30 张 S1 表）**；另查服务库 `ragent`：`V001~V027` 共 26 个迁移件声明的 30 张表全部存在（S2 表只核了存在，未逐列比对）
 
 **判据**：
 
@@ -105,6 +113,8 @@ python harness\tools\s1_pg_schema_preflight.py   # 期望 READY
 ./init.sh --s1-gates                             # S1_GATES_STRICT=1 时只报告项也判失败
 ```
 
+**2026-12-05**：preflight 退出码 0；`./init.sh --s1-gates` 本轮**未跑**。
+
 ### G2-5 渠道映射装载
 
 - [ ] `s1_channel_mapping` 迁移执行
@@ -112,29 +122,41 @@ python harness\tools\s1_pg_schema_preflight.py   # 期望 READY
 
 **判据**：`channel_mapping_gate.py` 的装载三项全部 PASS。
 
+**2026-12-05 实跑**：`s1_channel_mapping` 0 行，装载三项无分母（BLOCKED）。
+
 ---
 
 ## G3 Java 侧 S2 写端点（V026，本仓开发）
+
+> **现状（2026-12-05）**：数据层已落地——`AcceptanceRecordRepository` INSERT 29 → 43 列、撞键回放（`findReplay()`）、`AcceptanceStateGate` 特采守卫，`S2AcceptanceWriteContractMySqlIT` 7 例 + `S2AcceptanceRecordMySqlIT` 6 例在 dev MySQL 上 13 passed / 0 skipped。**HTTP 端点、`doAccept` 服务方法、outbox 同事务未开工**，所以本闸门整体未过；下面的勾只代表数据层已被真库 IT 证明的部分。
 
 ### G3-1 端点与事务边界
 
 - [ ] `POST /s2/acceptance/{...}/decision`（或等价）落 `wm_s2_acceptance_record`
 - [ ] 与 `s2_conflict_outbox` **同事务**；连接用 `DataSourceUtils`，**禁止 try-with-resources**
-- [ ] 幂等：同 `idempotency_key` 同内容 → 200 重放；内容不同 → 409（现状是撞键一律 409，见契约 §4）
+- [ ] 幂等：同 `idempotency_key` 同内容 → 200 重放；内容不同 → 409
+  （数据层已落，2026-12-05：`findReplay()` 同键同内容回放既有行、不同才 409 且错误体带新旧 `B-0x`；HTTP 层的 200 / 409 要等端点）
 
 ### G3-2 列级完整性（按 F-139 契约）
 
 - [ ] A 类 13 列由调用方写入；B 类 12 列由决策引擎写入；C 类 3 列走 DB 默认；D 类 15 列**显式占位**
-- [ ] `decision_status` 初值按 `zone_result` 推导（`AcceptanceStateGate`），不得一律留 `OPEN`
-- [ ] 插入后回读，断言 15 个占位列不是 NULL
+  （部分已证，2026-12-05：D 组 15 列显式写入与 C 组默认由 `contract1` 回读证明；A / B 的写入方要等端点）
+- [x] `decision_status` 初值按 `zone_result` 推导，不得一律留 `OPEN`
+  （数据层已证，2026-12-05：`contract5a` GREEN 首写落 `DIRECT_ACCEPTED`、`contract5b` HOLD_GRAY 首写 `OPEN`；推导在仓储 INSERT 时做）
+- [x] 插入后按 `record_id` 回读，逐列断言 D 组 15 个占位值（`contract1`）
+  （2026-12-05 更正：原文写「断言 15 个占位列不是 NULL」，与契约 §2 不符——占位是 `NA` / 显式 NULL / 0 三种）
 
 **判据**：F-139 §7 列的 **6 条真库 IT** 全绿（临时 schema，用完即 DROP）。
+**2026-12-05**：`S2AcceptanceWriteContractMySqlIT` 7 例 + `S2AcceptanceRecordMySqlIT` 6 例，在 dev MySQL 上 **13 passed / 0 skipped**。
 
 ### G3-3 失败即响
 
 - [ ] 表缺失 → 503（不得静默降级）
 - [ ] 行锁超时/死锁 → 409 且错误码可区分
-- [ ] 否决（`vetoed_flag=1`）在锁内硬阻断，返回 `ACCEPTANCE_VETOED`
+- [x] 否决（`vetoed_flag=1`）在锁内硬阻断，返回 `ACCEPTANCE_VETOED`
+  （数据层已证，2026-12-05：`contract5b`——`AcceptanceStateGate.transition()` 到 `SPECIAL_ACCEPTED` 抛 409 `ACCEPTANCE_VETOED`，终态再跃迁抛 409 `INVALID_TRANSITION`；锁内语义见 F-128）
+
+前两条没有 HTTP 端点就无从触发，本轮未验证。
 
 **判据**：`mvn -o -pl wms-j6-stockln -am test '-Dtest=S2*IT' -DskipTests=false` 全绿，含新增的 6 条。
 
@@ -157,7 +179,7 @@ FROM agent_s1_tick_runs;
 -- 期望 days >= 28 且 last_day - first_day >= 27
 ```
 
-**当前**：未满（12-05 时点不足 7 天，且网络已断无法复跑）。
+**当前（2026-12-05 实跑判据 SQL）**：服务库 `ragent` 的 `wms_agent.agent_s1_tick_runs` 为 **0 行 → days = 0**，属正常：V023 是 12-02 09:40 停拍之后才建的，tick 至今未用新代码重启过，该表从未写入；停拍前的旧历史在 `agent_s1_snapshots`（实测 775 行，11-28 21:13 → 12-02 09:40）。本判据要等 tick 用新代码恢复后才会有数据，影子期从零起算。
 
 ### G4-2 反事实对照（真实数据）
 

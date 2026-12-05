@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "updated_at": "2026-12-05",
-  "next_candidate": "F-142",
+  "next_candidate": "无待开工片：S2 live 待四道闸门（s2-m2-unblock-checklist.md）",
   "features": [
 {"id":"F-001","area":"harness","title":"建立可执行的初始化、状态与验证入口","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-001.md"},
 {"id":"F-006","area":"ai-agent","title":"wms-agent Python 服务骨架与 /agent/health 健康检查","status":"passing","verification_level":"e2e_pass","adr_refs":["ADR-001","ADR-013","ADR-015"],"evidence_file":"harness/evidence/F-006.md"},
@@ -132,7 +132,7 @@
 {"id":"F-128","area":"ai-agent","title":"S2-M1 场景B决策单元状态门闩与 Fenced Outbox","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-128.md"},
 {"id":"F-129","area":"ai-agent","title":"S2-M0b 移库腾位草稿表与状态机（代码侧预研）","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-129.md","notes":"22 列；同 corr…"},
 {"id":"F-130","area":"ai-agent","title":"S2 证据 Manifest：V024 迁移与 app/s2 快照清单切片","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-130.md","notes":"11 列 + 唯一键；…"},
-{"id":"F-131","area":"ai-agent","title":"S2 V025 提案/会签槽位（agent_s2_proposals / revi…","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-131.md","verification":["补齐 v2.2 §2 未给出的列级 DDL（提案、修订、会签三表）并经评审","V025 up/down 在 dev ragent 与测试库幂等连跑两次","离线用例覆盖提案→修订→会签顺序、重复签章拒绝与非法跃迁","真 PG 用例覆盖并发会签与幂等重放","会签口径与 B1~B7 签署结论一致；未签则保持 not_started","S2 端点经 FastAPI TestClient + 真 PG 锁死 401/403/409/503 与五角色边界","s2_qa 只能会签/否决，审批落章仅 owner 角色","APPROVE_* 的 precondition_hash 由服务端在锁内回读修订计算并落库","网关 inner-paths 登记 /agent/s2/**、Nacos s2 角色声明、s2_qa 种子在 dev 幂等落一行","真实网关端到端：无令牌 401 / s1_cs 403 / s1_ops 200（inner-paths 生效）","授 s2_qa 后换发令牌 authorities 含 s2_qa，APPROVE 403、SIGN_OFF 201；8 路并发签章仅 1 条新章"],"notes":"V025 已…"},
+{"id":"F-131","area":"ai-agent","title":"S2 V025 提案/会签槽位（agent_s2_proposals / revi…","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-131.md","verification":"11 步见 F-131.md §5/§8/§9","notes":"V025 已…"},
 {"id":"F-132","area":"ai-agent","title":"S2 提案审批前端抽屉与通用抽屉壳","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-132.md","verification":"vitest…","notes":"只做用户可见界面；批准…"},
 {"id":"F-133","area":"ai-agent","title":"S2 预算三级熔断桶（V027）与只读端点","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-133.md"},
 {"id":"F-134","area":"S2 智能上架 Agent","title":"影子态提案生成：真实 LLM → 真实 Token 记账 → V025 提案","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-134.md","notes":"真实 LLM 生成 S…"},
@@ -140,10 +140,10 @@
 {"id":"F-136","area":"S2 智能上架 Agent","title":"首页待拣货/拣货中 bin_sta 按 PRD 对齐并清空 drift","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-136.md"},
 {"id":"F-137","area":"S2 智能上架 Agent","title":"预算三级熔断真实链路：80/95/100 落档与调用前拦截","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-137.md"},
 {"id":"F-138","area":"S2 智能上架 Agent","title":"live 放行预检：结构化缺口清单与只读端点","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-138.md","notes":"抽屉详情已渲…"},
-{"id":"F-139","area":"S2 智能上架 Agent","title":"验收记录写入契约：47 列归属与幂等口径","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-139.md","notes":"契约 §7 六条真库 IT 全绿"},
-{"id":"F-140","area":"S2 智能上架 Agent","title":"审批组合视图：缺口按桶聚合的只读端点","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-140.md","notes":"只读；未接前端"},
+{"id":"F-139","area":"S2 智能上架 Agent","title":"验收记录写入契约：47 列归属与幂等口径","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-139.md","notes":"契约 §7 已落 7 例真库 IT（与 F-127 合计 13 例全绿）；doAccept 未做"},
+{"id":"F-140","area":"S2 智能上架 Agent","title":"审批组合视图：缺口按桶聚合的只读端点","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-140.md","notes":"只读；前端与真实 e2e 见 F-142（含 12-05 准入字典勘误）"},
 {"id":"F-141","area":"S2 智能上架 Agent","title":"B4/A5 前置：货值口径门禁与上游补列请求书","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-141.md","notes":"真库列仍缺，结论 BLOCKED；本仓不 ALTER 共享表"},
 {"id":"F-143","area":"S2 智能上架 Agent","title":"C++ 4 处写口编译链接验证","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-143.md","notes":"runtime_unverified：未连真实库"},
-{"id":"F-142","area":"S2 智能上架 Agent","title":"前端 S2 就绪面板：审批缺口与预算总览","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-142.md","notes":"路由级未做浏览器 e2e；只验到构建产物与本页用例"}
+{"id":"F-142","area":"S2 智能上架 Agent","title":"前端 S2 就绪面板：审批缺口与预算总览","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-142.md","notes":"12-05 曾因真实 e2e 退回：无菜单行致 403、三区块按设想结构渲染；同轮修掉后端把准入字典当字符串的缺陷（波及 F-138/F-140）","verification":["vitest 18 passed；前端全量 170 passed / 10 failed（既有基线 10 例不变）","后端回归先红后绿 3 failed → 4 passed；--agent 1318 passed / 12 skipped","菜单种子 dev 幂等三次；子菜单绑定 == APPROVAL_ROLES 六角色，不含 cg","真实浏览器：s1_cs_acc 进 403 页且接口 403；ckjl001 / s1_ops_acc 四区块与接口一致，未开桶 + 真桶四档","夹具已删、Redis 与进程已还原；--frontend / --quick PASS"]}
   ]
 }

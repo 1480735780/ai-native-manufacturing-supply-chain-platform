@@ -3,9 +3,7 @@
 		<header class="s2-status__head">
 			<div>
 				<h2 class="s2-status__title">S2 审批就绪</h2>
-				<p class="s2-status__sub">
-					只读视图：显示待审批提案的放行缺口与预算档位。缺口不是故障，是待签署或待执行项。
-				</p>
+				<p class="s2-status__sub">只读视图：显示待审批提案的放行缺口与预算档位。缺口不是故障，是待签署或待执行项。</p>
 			</div>
 			<div class="s2-status__actions">
 				<el-input
@@ -52,24 +50,28 @@
 					<h3>缺口分布</h3>
 					<p v-if="!countRows.length" class="s2-status__empty">当前没有缺口。</p>
 					<ul v-else class="s2-status__counts">
-						<li v-for="[code, count] in countRows" :key="code">
-							<code>{{ code }}</code>
-							<span class="s2-status__count">{{ count }}</span>
+						<li v-for="row in countRows" :key="row.code">
+							<code>{{ row.code }}</code>
+							<span class="s2-status__count">{{ row.proposals }}</span>
 						</li>
 					</ul>
 				</article>
 
 				<article class="s2-status__card">
 					<h3>预算</h3>
-					<p v-if="!summary.budget" class="s2-status__empty">本次未返回预算（非 B 场景或未开桶）。</p>
+					<p v-if="!summary.budget?.state" class="s2-status__empty">
+						场景 {{ summary.scenario }} 今日尚未开桶（还没有模型调用记账），暂无档位。
+					</p>
 					<template v-else>
 						<p class="s2-status__budget-state">
 							<el-tag size="small" :type="budgetTagType">{{ summary.budget.state }}</el-tag>
-							<span class="s2-status__muted">场景 {{ summary.budget.scenario }}</span>
-						</p>
-						<p v-if="admissionRows.length" class="s2-status__admission">
-							<span v-for="[name, value] in admissionRows" :key="name" class="s2-status__admission-item">
-								{{ name }}：{{ value }}
+							<span class="s2-status__muted">场景 {{ summary.scenario }}</span>
+							<span
+								v-if="summary.budget.admission"
+								class="s2-status__admission-item"
+								:class="{ 's2-status__admission-item--degrade': summary.budget.admission !== 'ALLOW' }"
+							>
+								准入 {{ summary.budget.admission }}
 							</span>
 						</p>
 					</template>
@@ -81,12 +83,13 @@
 				<p v-if="!summary.blocked_examples.length" class="s2-status__empty">没有可展示的示例。</p>
 				<ul v-else class="s2-status__examples">
 					<li v-for="item in summary.blocked_examples" :key="item.proposal_id">
-						<span class="s2-status__action">{{ item.action_code }}</span>
-						<span class="s2-status__muted">{{ item.state }}</span>
-						<ul class="s2-status__reasons">
-							<li v-for="reason in item.blockers" :key="reason.code">
-								<code>{{ blockerBucket(reason.code) }}</code>
-								{{ reason.message }}
+						<p class="s2-status__example-head">
+							<span class="s2-status__state">{{ item.state }}</span>
+							<span class="s2-status__muted">{{ shortId(item.proposal_id) }}</span>
+						</p>
+						<ul class="s2-status__buckets">
+							<li v-for="bucket in item.buckets" :key="bucket">
+								<code>{{ bucket }}</code>
 							</li>
 						</ul>
 					</li>
@@ -101,12 +104,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import {
-	blockerBucket,
-	getReadinessSummary,
-	sortedCounts,
-	type S2ReadinessSummary,
-} from "apis/s2-readiness-summary";
+import { getReadinessSummary, sortedCounts, type S2ReadinessSummary } from "apis/s2-readiness-summary";
 
 definePage({
 	meta: {
@@ -122,15 +120,14 @@ const error = ref("");
 const summary = ref<S2ReadinessSummary | null>(null);
 
 const countRows = computed(() => (summary.value ? sortedCounts(summary.value.counts) : []));
-const admissionRows = computed(() =>
-	summary.value?.budget?.admission ? Object.entries(summary.value.budget.admission) : [],
-);
 const budgetTagType = computed(() => {
-	const state = summary.value?.budget?.state ?? "";
+	const state = summary.value?.budget?.state;
 	if (state === "DEGRADED_RULE_ONLY" || state === "DEGRADE_C") return "danger";
 	if (state === "WARN") return "warning";
 	return "success";
 });
+/** 提案号很长，示例里只留前 20 位便于和抽屉列表对照。 */
+const shortId = (id: string) => (id.length > 20 ? `${id.slice(0, 20)}…` : id);
 
 let inflight = 0;
 
@@ -258,7 +255,7 @@ onBeforeUnmount(() => {
 
 .s2-status__counts,
 .s2-status__examples,
-.s2-status__reasons {
+.s2-status__buckets {
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -282,18 +279,24 @@ onBeforeUnmount(() => {
 	border-bottom: 1px dashed var(--el-border-color-lighter);
 }
 
-.s2-status__action {
+.s2-status__example-head {
+	margin: 0;
+	font-size: 13px;
+}
+
+.s2-status__state {
 	font-weight: 600;
 	margin-right: 8px;
 }
 
-.s2-status__reasons li {
-	font-size: 12px;
-	color: var(--el-text-color-regular);
-	margin-top: 4px;
+.s2-status__buckets {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	margin-top: 6px;
 }
 
-.s2-status__reasons code,
+.s2-status__buckets code,
 .s2-status__counts code {
 	font-size: 12px;
 	color: var(--el-color-warning-dark-2);
@@ -326,5 +329,10 @@ onBeforeUnmount(() => {
 .s2-status__admission-item {
 	margin-right: 12px;
 	font-size: 12px;
+}
+
+.s2-status__admission-item--degrade {
+	color: var(--el-color-danger);
+	font-weight: 600;
 }
 </style>

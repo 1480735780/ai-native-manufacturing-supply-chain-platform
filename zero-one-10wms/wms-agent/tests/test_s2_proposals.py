@@ -534,3 +534,9 @@ def test_blocker_bucket_collapses_parameterised_codes():
 def test_blocker_bucket_keeps_aggregate_codes():
     assert blocker_bucket("MANIFEST_MISSING") == "MANIFEST_MISSING"
     assert blocker_bucket("BUDGET_DEGRADE") == "BUDGET_DEGRADE"
+
+
+def test_blocker_bucket_strips_budget_tier_suffix():
+    """预算缺口带展示后缀时仍要落回同一个桶，否则档位一变就拆成两个桶、没法聚合。"""
+    assert blocker_bucket("BUDGET_DEGRADE（桶档位 DEGRADE_C）") == "BUDGET_DEGRADE"
+    assert blocker_bucket("BUDGET_DEGRADE（桶档位 DEGRADED_RULE_ONLY）") == "BUDGET_DEGRADE"
