@@ -1,8 +1,8 @@
 {
-"schema_version":1,
-"updated_at":"2026-12-05",
-"next_candidate":"F-142",
-"features":[
+  "schema_version": 1,
+  "updated_at": "2026-12-05",
+  "next_candidate": "F-142",
+  "features": [
 {"id":"F-001","area":"harness","title":"建立可执行的初始化、状态与验证入口","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-001.md"},
 {"id":"F-006","area":"ai-agent","title":"wms-agent Python 服务骨架与 /agent/health 健康检查","status":"passing","verification_level":"e2e_pass","adr_refs":["ADR-001","ADR-013","ADR-015"],"evidence_file":"harness/evidence/F-006.md"},
 {"id":"F-007","area":"ai-agent","title":"网关 /agent/** 静态路由与前后端可达","status":"passing","verification_level":"e2e_pass","adr_refs":["ADR-003","ADR-006","ADR-015"],"evidence_file":"harness/evidence/F-007.md"},
@@ -140,10 +140,10 @@
 {"id":"F-136","area":"S2 智能上架 Agent","title":"首页待拣货/拣货中 bin_sta 按 PRD 对齐并清空 drift","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-136.md"},
 {"id":"F-137","area":"S2 智能上架 Agent","title":"预算三级熔断真实链路：80/95/100 落档与调用前拦截","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-137.md"},
 {"id":"F-138","area":"S2 智能上架 Agent","title":"live 放行预检：结构化缺口清单与只读端点","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-138.md","notes":"抽屉详情已渲…"},
-{"id":"F-139","area":"S2 智能上架 Agent","title":"验收记录写入契约：47 列归属与幂等口径","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-139.md","notes":"纯规格；§8…"},
+{"id":"F-139","area":"S2 智能上架 Agent","title":"验收记录写入契约：47 列归属与幂等口径","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-139.md","notes":"契约 §7 六条真库 IT 全绿"},
 {"id":"F-140","area":"S2 智能上架 Agent","title":"审批组合视图：缺口按桶聚合的只读端点","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-140.md","notes":"只读；未接前端"},
 {"id":"F-141","area":"S2 智能上架 Agent","title":"B4/A5 前置：货值口径门禁与上游补列请求书","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-141.md","notes":"真库列仍缺，结论 BLOCKED；本仓不 ALTER 共享表"},
 {"id":"F-143","area":"S2 智能上架 Agent","title":"C++ 4 处写口编译链接验证","status":"passing","verification_level":"static_pass","evidence_file":"harness/evidence/F-143.md","notes":"runtime_unverified：未连真实库"},
 {"id":"F-142","area":"S2 智能上架 Agent","title":"前端 S2 就绪面板：审批缺口与预算总览","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-142.md","notes":"路由级未做浏览器 e2e；只验到构建产物与本页用例"}
-]
+  ]
 }

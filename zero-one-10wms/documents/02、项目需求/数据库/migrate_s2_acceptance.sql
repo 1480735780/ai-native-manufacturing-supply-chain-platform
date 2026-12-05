@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS `wm_lot_channel_policy` (
     )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='S2-M1 库位+托盘+批次渠道隔离标(落 MySQL zo_wms)';
 
--- 落地核对：两张表都存在且列数分别为 48 / 17
+-- 落地核对：两张表都存在且列数分别为 47 / 17
 SELECT t.table_name, COUNT(*) AS column_count
 FROM information_schema.columns t
 WHERE t.table_schema = DATABASE()

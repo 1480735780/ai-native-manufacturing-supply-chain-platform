@@ -112,13 +112,21 @@ class S2AcceptanceRecordMySqlIT {
     }
 
     @Test
-    @DisplayName("重复幂等键必须被唯一键拦住，返回 409")
+    @DisplayName("重复幂等键：同内容回放既有行，不同内容才 409")
     void duplicateIdempotencyKeyRejected() {
-        recordRepository.insert(record("idem-dup", "B-05", "GREEN"));
+        String first = recordRepository.insert(record("idem-dup", "B-05", "GREEN"));
+
+        // 契约 §4 取代了「撞键一律 409」：同一次决策的重复投递必须可视作重放
+        String replayed = recordRepository.insert(record("idem-dup", "B-05", "GREEN"));
+        assertEquals(first, replayed, "重放必须返回既有行的 record_id");
+        assertEquals(1L, recordRepository.count());
+
         S2AcceptException e = assertThrows(S2AcceptException.class,
                 () -> recordRepository.insert(record("idem-dup", "B-07", "RED_REJECT")));
         assertEquals(409, e.httpStatus());
         assertEquals("DUPLICATE_IDEMPOTENCY_KEY", e.errorCode());
+        assertTrue(e.getMessage().contains("B-05") && e.getMessage().contains("B-07"),
+                "冲突错误体必须同时带旧码与新码: " + e.getMessage());
         assertEquals(1L, recordRepository.count());
     }
 

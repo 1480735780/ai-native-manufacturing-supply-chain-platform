@@ -35,11 +35,16 @@ public final class AcceptanceStateGate {
         private final DecisionStatus status;
         private final boolean vetoed;
         private final int version;
+        private final String proposalId;
+        private final Long approvalSeq;
 
-        RecordState(DecisionStatus status, boolean vetoed, int version) {
+        RecordState(DecisionStatus status, boolean vetoed, int version,
+                    String proposalId, Long approvalSeq) {
             this.status = status;
             this.vetoed = vetoed;
             this.version = version;
+            this.proposalId = proposalId;
+            this.approvalSeq = approvalSeq;
         }
 
         public DecisionStatus status() {
@@ -52,6 +57,14 @@ public final class AcceptanceStateGate {
 
         public int version() {
             return version;
+        }
+
+        public String proposalId() {
+            return proposalId;
+        }
+
+        public Long approvalSeq() {
+            return approvalSeq;
         }
     }
 
@@ -93,6 +106,13 @@ public final class AcceptanceStateGate {
             if (!state.status().canTransitionTo(target)) {
                 throw S2AcceptException.conflict("INVALID_TRANSITION",
                         "非法跃迁: " + state.status() + " -> " + target);
+            }
+            // 契约 §3 不变量 2：特采必须同时有 proposal_id 与 applied_approval_seq，否则追不到「谁批的、批的哪一版」
+            if (target == DecisionStatus.SPECIAL_ACCEPTED
+                    && (state.proposalId() == null || state.approvalSeq() == null)) {
+                throw S2AcceptException.conflict("SPECIAL_ACCEPT_WITHOUT_APPROVAL",
+                        "特采允收缺少审批溯源: proposal_id=" + state.proposalId()
+                                + ", applied_approval_seq=" + state.approvalSeq());
             }
             return updateStatus(connection, recordId, state, target);
         } finally {
@@ -142,7 +162,7 @@ public final class AcceptanceStateGate {
     }
 
     private RecordState lockState(Connection connection, String recordId) {
-        String sql = "SELECT decision_status, vetoed_flag, version"
+        String sql = "SELECT decision_status, vetoed_flag, version, proposal_id, applied_approval_seq"
                 + " FROM wm_s2_acceptance_record WHERE record_id = ? FOR UPDATE";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, recordId);
@@ -151,10 +171,14 @@ public final class AcceptanceStateGate {
                     throw S2AcceptException.conflict("RECORD_NOT_FOUND",
                             "决策单元不存在: " + recordId);
                 }
+                long seq = rs.getLong(5);
+                Long approvalSeq = rs.wasNull() ? null : Long.valueOf(seq);
                 return new RecordState(
                         DecisionStatus.parse(rs.getString(1)),
                         rs.getInt(2) != 0,
-                        rs.getInt(3));
+                        rs.getInt(3),
+                        rs.getString(4),
+                        approvalSeq);
             }
         } catch (SQLException e) {
             throw translate(e, recordId);

@@ -191,6 +191,7 @@ idempotency_key = "acc|" + warehouse_code + "|" + im_notice_item_id
 | 已否决仍要特采 | 409 | `ACCEPTANCE_VETOED` | `AcceptanceStateGate:90` |
 | 非 `OPEN` 行置否决 | 409 | `INVALID_VETO_STATE` | `AcceptanceStateGate:117` |
 | 记录不存在 | 409 | `RECORD_NOT_FOUND` | `AcceptanceStateGate:151` |
+| 特采缺审批溯源 | 409 | `SPECIAL_ACCEPT_WITHOUT_APPROVAL` | `AcceptanceStateGate.transition()`（2026-12-05 新增） |
 
 异常类型沿用 `S2AcceptException`（继承 `IllegalArgumentException`——j6 控制器只捕获它，F-114 踩过同一坑）。
 
@@ -211,10 +212,10 @@ idempotency_key = "acc|" + warehouse_code + "|" + im_notice_item_id
 
 ## 8. 未决项（需业务/上游签）
 
-1. **注释笔误**：`migrate_s2_acceptance.sql` 末尾写「列数分别为 48 / 17」，**实测 47 / 17**。改注释还是加列，需定。
+1. ~~**注释笔误**~~：已按「实测 47 / 17」改掉 `migrate_s2_acceptance.sql` 末尾注释（2026-12-05），不加列。
 2. `hold_cargo_mode`/`vehicle_wait_deadline_at`/`retest_deadline_at` 的默认时限（是否 24h/72h）没有事实源，本片一律留 NULL。
 3. `discount_rate` 的精度与上下限（`DECIMAL(6,4)` 可存 99.9999，语义上不该超过 1）。
-4. `applied_approval_seq` 的一致性校验是「拒绝写入」还是「告警后写入」，涉及线上排障口径。
+4. ~~`applied_approval_seq` 的一致性校验~~：已定为「**拒绝写入**」——`AcceptanceStateGate.transition()` 在缺 `proposal_id` 或 `applied_approval_seq` 时抛 409 `SPECIAL_ACCEPT_WITHOUT_APPROVAL`（2026-12-05）。
 5. `data_origin` 除 `REAL`/`LEGACY` 外是否还有 `MIGRATED`/`SIMULATED`（C++ 迁移批回填会用到）。
 6. 幂等键组成是否包含 `goods_batch`/`pro_data_norm`：不加则同批次不同日期会互相覆盖，加了则补录场景可能生成多行。**建议加**，但需业务确认补录流程。
 7. **状态机是单跳还是可续推**：`DecisionStatus` 实为「`OPEN` → 七终态」单跳，若业务要求 `RETEST_PASS → DIRECT_ACCEPTED`（复检通过后直收）或允许终态被否决改写，需要改枚举与 `canTransitionTo`，并同步 `tests` 与 F-127 证据。**本片不改，等业务确认**。
@@ -230,3 +231,23 @@ idempotency_key = "acc|" + warehouse_code + "|" + im_notice_item_id
 - 状态门闩：`.../project/s2/accept/AcceptanceStateGate.java`、`DecisionStatus.java`
 - outbox：`.../project/s2/accept/S2ConflictOutboxRepository.java`、`OutboxStatus.java`
 - 证据：`harness/evidence/F-127.md`、`F-128.md`、`F-139.md`
+
+---
+
+## 9. 实施落地记录（2026-12-05）
+
+§7 的 6 条真库 IT 已落地并通过，仓储与状态门同步改到位：
+
+| 契约要求 | 落地 | 证据 |
+|---|---|---|
+| D 组 15 列显式写入 | `AcceptanceRecordRepository.insert()` 的 INSERT 从 29 列扩到 43 列；`pallet_id` 一律落空串；`decision_status` 按 §3 由 `zone_result` 推导 | `S2AcceptanceWriteContractMySqlIT` §7-1、§7-5 前半 |
+| 撞键回放 | 新增 `findReplay()`；同 `rule_cell_code` + 同 `zone_result` 返回既有 `record_id`，不同则 409 且错误体带旧码/新码 | §7-2、§7-3 |
+| `SPECIAL_ACCEPTED` 必须可追溯 | `transition()` 锁内校验，缺审批溯源即 409 | §7-6 |
+| CHECK 不留半行 | 既有行为，契约 IT 复验 | §7-4 |
+
+**记录一次红**：这批 IT 首跑时 7 例中 2 绿 5 红——`decision_status` 实测为 DB 默认的 `OPEN`、
+撞键抛 409 而非回放、`SPECIAL_ACCEPTED` 无守卫也放行。这正是 §0 说的「静默落默认值」；
+该次提交的说明里保留了红的结果，不当作回归失败。
+
+**仍未落地**：`doAccept` 服务方法本身（HTTP 端点、outbox 同事务、与 `applyUpdate` 的调用顺序），
+它是 G3 的后半段，取决于 M2 冻结口径与两列落地。
