@@ -41,7 +41,7 @@
 {"id":"F-036","area":"ai-agent","title":"S1 M1b 第九片：渠道映射五级规则求值 + 抽样小样本兜底 + UNKNOWN 留痕","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-036.md"},
 {"id":"F-037","area":"ai-agent","title":"S1 M1b 第十片：渠道未映射占比并入每日 KPI rollup 观测","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-037.md"},
 {"id":"F-038","area":"ai-agent","title":"S1 M1b 第十一片：影子期每日观测登记与校验工具","status":"passing","verification_level":"e2e_pass","evidence_file":"harness/evidence/F-038.md"},
-{"id":"F-039","area":"ai-agent","title":"S1 M2 第一片：库存账本 DDL（余额主表 + 预留流水表 + 渠道映射表，默认不落库）","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-039.md"},
+{"id":"F-039","area":"ai-agent","title":"S1 M2 第一片：库存账本 DDL（余额主表 + 预留流水表 + 渠道映射表，默认不落库）","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-039.md","notes":"12-05 冒烟工具过期前置已修，33/0"},
 {"id":"F-040","area":"ai-agent","title":"S1 M2 切片 2：账本记账核心（余额 + 流水同事务，默认关闭）","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-040.md"},
 {"id":"F-041","area":"ai-agent","title":"S1 M2 切片 3：上架（PUTAWAY）钩子接入，账本与业务同事务","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-041.md"},
 {"id":"F-042","area":"ai-agent","title":"S1 M2 切片 4：分波次（ALLOCATE）钩子接入，账本与业务同事务；账本上…","status":"passing","verification_level":"unit_pass","evidence_file":"harness/evidence/F-042.md"},

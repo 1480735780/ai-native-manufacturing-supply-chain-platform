@@ -44,6 +44,8 @@
 - [ ] M2 账本 Q1~Q4 会签（含 `decision_status` 八态与 outbox 同事务要求）
 - [ ] 明确「两列未落地期间是否允许 live」——本仓建议：**不允许**（见 G2）
 
+**2026-12-05 核对**：M2 的 D1~D6 与 Q1~Q5 **已于 2026-11-30 22:44 由评审会主任终签**（带条件通过；Q2 的条件即整改项 R1），见 `harness/evidence/M2-freeze-signoff-2026-11-30.md` §3、§6。所以第一项里真正未闭环的不是「Q1~Q4」，而是：整改项 R1~R6（R1 `om_sta` 枚举、R2 渠道规则集、R3 `unit_cost_ref`、R4 `channel_code`、R5 TBD-1 生产窗口、R6 连续 7 天影子），以及 S2 写链新增两条口径（`decision_status` 八态、outbox 同事务）的会签。上面这条勾选文字写于该核对之前，待项目负责人改写。
+
 **判据**：`harness/plans/s1-open-signoffs.md` A5 与 `s2-open-signoffs.md` B4 的「状态」列改为已签，并写明日期与签署人。
 
 ---
@@ -100,7 +102,7 @@ python harness\tools\smoke_m2_ddl.py             # 一次性 schema 内 3 张表
 
 **2026-12-05 实跑**：
 - `s1_deploy_checklist.py` → 退出码 0，「全部迁移件已落地」。
-- `smoke_m2_ddl.py` → **33 PASS / 1 FAIL，退出码 1**。唯一的 FAIL 是工具自己的前置断言「冒烟前 `zo_wms` 中不存在三张账本表」（`smoke_m2_ddl.py:222`）——它写于账本表落库之前，如今 dev 已落，前置自然不成立；临时 schema 内的结构断言全部通过，临时 schema 已销毁，`zo_wms` 未被触碰。**工具前置需要改**（应改成「冒烟前后 `zo_wms` 表清单一致」，结尾本来就有这条断言），本轮未改。
+- `smoke_m2_ddl.py` → **33 PASS / 0 FAIL，退出码 0**（当晚修掉工具的过期前置之后）。原先它把「冒烟前 `zo_wms` 中不存在三张账本表」当前置断言——写于账本表落库之前，落库后必然 1 FAIL；现改为只报现状，「不触碰 `zo_wms`」统一由「冒烟前后表清单一致」证明（比对范围从 `s1_stock*` 两张扩到全库 263 张表）。修前 33 PASS / 1 FAIL；模拟清单漂移时守卫会点名报 FAIL 并以 1 退出。详见 `harness/evidence/F-039.md` §七。
 
 ### G2-4 PG 服务库（R8）
 
@@ -113,7 +115,7 @@ python harness\tools\s1_pg_schema_preflight.py   # 期望 READY
 ./init.sh --s1-gates                             # S1_GATES_STRICT=1 时只报告项也判失败
 ```
 
-**2026-12-05**：preflight 退出码 0；`./init.sh --s1-gates` 本轮**未跑**。
+**2026-12-05 晚**：preflight READY（退出码 0）；`./init.sh --s1-gates` 结果 **PASS**（`PASS_WITH_WARNINGS`，exit 0）——必过项 config / 写端点 / advice 全 PASS，MySQL 与 PG 两侧表体检 PASS；只报告项两条 WARN：渠道映射 BLOCKED（0 行）、影子窗口 INCOMPLETE（2026-11-28 ~ 12-04 缺 3 天，已观察 4/7）。发版前需用 `S1_GATES_STRICT=1` 复核。
 
 ### G2-5 渠道映射装载
 

@@ -6,6 +6,8 @@
   1. **不触碰 `zo_wms`**：迁移文件本身写的是 `USE zo_wms;`，本脚本执行前把这一行
      改写为临时 schema 名，因此仓库里的迁移文件仍是"原样可上线"的形态，
      而冒烟永远发生在一次性 schema 内；结束时 DROP，并断言 zo_wms 表清单未变。
+     「不触碰」只由**冒烟前后 `zo_wms` 表清单一致**这一条来证明；冒烟前账本表在不在
+     `zo_wms` 里只报现状、不判定——落库前（表不存在）和落库后（表已在）都要能跑。
   2. **断言结构而不是断言"能建表"**：主键列序、唯一键列序、DECIMAL(14,3)/DATETIME(3)
      等类型、CHECK 约束存在性与**实际生效**（插违规行必须报错）、非负与守恒红线。
   3. **失败即非 0 退出**：任何一条断言 FAIL，退出码 1，便于挂进门禁。
@@ -180,19 +182,24 @@ def expect_error(cur, sql: str, args: tuple, expected_code: int, label: str) -> 
         check(False, f"{label}：期望报错，实际插入成功")
 
 
-def snapshot_s1_tables(cur, schema: str) -> set[str]:
-    """列出目标 schema 里 `s1_stock*` 的表。
+def list_tables(cur, schema: str) -> set[str]:
+    """列出 schema 里的全部表名。
 
     注意：这里**不用 LIKE**。pymysql 在带参数时会走 `query % args`，
     SQL 里未被转义的 `%`（LIKE 通配符）会被当成格式占位符而抛
-    `not enough arguments for format string`。取全表名后在 Python 侧过滤，行为等价且无坑。
+    `not enough arguments for format string`。取全表名后在 Python 侧处理，行为等价且无坑。
     """
     rows = fetch_all(
         cur,
         "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s",
         (schema,),
     )
-    return {row[0] for row in rows if str(row[0]).startswith("s1_stock")}
+    return {str(row[0]) for row in rows}
+
+
+def table_list_diff(before: set[str], after: set[str]) -> tuple[list[str], list[str]]:
+    """返回 ``(新增的表, 消失的表)``；两者皆空即冒烟前后清单一致。"""
+    return sorted(after - before), sorted(before - after)
 
 
 def main() -> int:
@@ -218,8 +225,10 @@ def main() -> int:
     cur = conn.cursor()
     print(f"[INFO] MySQL={fetch_all(cur, 'select version()')[0][0]} target schema={schema}")
 
-    zo_before = snapshot_s1_tables(cur, "zo_wms")
-    check(LEDGER not in zo_before and BALANCE not in zo_before, "冒烟前 zo_wms 中不存在三张账本表")
+    zo_before = list_tables(cur, "zo_wms")
+    # 只报现状、不判定：账本表落库前「不存在」与落库后「已在」都是合法起点。
+    landed = sorted(zo_before & {BALANCE, LEDGER, MAPPING})
+    print(f"[INFO] 冒烟前 zo_wms 共 {len(zo_before)} 张表；三张账本表已在位的：{landed or '无'}")
 
     dropped_clean = False
     try:
@@ -413,10 +422,11 @@ def main() -> int:
         except pymysql.MySQLError as exc:
             check(False, f"销毁临时 schema 失败：{str(exc)[:160]}")
 
-        zo_after = snapshot_s1_tables(cur, "zo_wms")
+        added, removed = table_list_diff(zo_before, list_tables(cur, "zo_wms"))
         check(
-            zo_after == zo_before,
-            f"zo_wms 未被触碰（s1_stock* 表：{sorted(zo_before)}）",
+            not added and not removed,
+            f"冒烟前后 zo_wms 表清单一致（{len(zo_before)} → {len(zo_before) + len(added) - len(removed)} 张；"
+            f"新增 {added or '无'}，消失 {removed or '无'}）",
         )
         conn.close()
 
